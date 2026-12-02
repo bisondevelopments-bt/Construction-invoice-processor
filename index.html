@@ -182,6 +182,24 @@
   .connected-dot{width:9px;height:9px;border-radius:50%;background:var(--green);display:inline-block;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.12)}
   .divider{margin:20px 0;border:none;border-top:1px solid var(--border)}
 
+
+  /* Invoice queue */
+  .nav-btn .count{margin-left:auto;min-width:22px;padding:0 7px;border-radius:11px;background:var(--yellow);color:#1D2733;font:700 12px/20px var(--font);text-align:center}
+  .q-chips{display:flex;gap:4px;margin-top:16px;border-bottom:2px solid var(--border);flex-wrap:wrap}
+  .q-chip{background:none;border:0;border-radius:0;padding:10px 14px;font-weight:600;color:var(--text2);border-bottom:3px solid transparent;margin-bottom:-2px;min-height:44px}
+  .q-chip.on{color:var(--text);border-bottom-color:var(--yellow)}
+  .q-chip span{font-size:13px;color:var(--text2);margin-left:6px;font-weight:500}
+  .q-review{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px;padding:16px;scroll-margin-top:16px}
+  .q-file{background:var(--bg2);border:1px solid var(--border);border-radius:8px;min-height:320px;max-height:760px;overflow:auto}
+  .q-form{display:grid;gap:12px;align-content:start}
+  .q-form .fw{margin-bottom:0}.q-form .grid2{gap:12px 14px}
+  .q-why{background:var(--yellow-soft);border:1px solid var(--yellow);border-radius:6px;padding:10px 12px;font-size:15px}
+  .q-why p{margin-top:4px;color:var(--text)}
+  .q-lines summary{cursor:pointer;font-weight:600;color:var(--text2);min-height:28px}
+  .q-lines table td{padding:6px 8px;font-size:14px}
+  .q-table td b{font-weight:600}
+  input:disabled,select:disabled,textarea:disabled{background:var(--bg2);color:var(--text2)}
+  @media(max-width:1000px){.q-review{grid-template-columns:minmax(0,1fr)}.q-file{max-height:520px}}
   /* Dialogs and PDF pages */
   .bt-modal{position:fixed;inset:0;background:rgba(20,26,32,.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
   .bt-modal-card{background:var(--bg);color:var(--text);border-radius:10px;padding:20px 22px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
@@ -202,7 +220,7 @@
       <button class="nav-btn active" id="nav-dashboard" onclick="showTab('dashboard')"><i class="ti ti-chart-bar"></i>Dashboard</button>
       <button class="nav-btn" id="nav-projects" onclick="showTab('projects')"><i class="ti ti-home"></i>Projects</button>
       <div class="sub">Money in and out</div>
-      <button class="nav-btn" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoice Processor</button>
+      <button class="nav-btn" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoice Processor<span class="count" id="q-count" hidden></span></button>
       <button class="nav-btn" id="nav-ap" onclick="showTab('ap')"><i class="ti ti-cash"></i>Accounts Payable</button>
       <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change Orders</button>
       <div class="sub">Setup and imports</div>
@@ -232,7 +250,7 @@ const SH={};
 
 // ── Platform capabilities ────────────────────────────────────────────────────
 let BTDB=null,SAMPLE=null,DOWNLOADS=null;
-const BT_TABLES=["projects","cost_categories","cost_codes","invoices","budget_lines","change_orders"];
+const BT_TABLES=["projects","cost_categories","cost_codes","invoices","budget_lines","change_orders","inbox_queue"];
 const STORE={};BT_TABLES.forEach(t=>STORE[t]=new Map());
 const btCol=t=>"bt_"+t;
 const BT_DEFAULTS={
@@ -259,6 +277,7 @@ const btReady=(async()=>{
         const m=new Map();
         snap.docs.forEach(d=>{if(d.exists)m.set(d.id,{...d.data(),id:d.id});});
         STORE[t]=m;
+        try{window.btOnChange&&window.btOnChange(t);}catch(e){console.warn(e);}
         if(!snap.metadata.fromCache&&pending.delete(t)&&pending.size===0){clearTimeout(timer);resolve();}
       },e=>{clearTimeout(timer);reject(new Error(e.message||e.code));});
     });
@@ -806,12 +825,16 @@ function renderInvoice(){
   const varCodes=varCat?(VCAT.find(v=>v.c===varCat)?.codes||[]):[];
   const canApprove=selProjId&&selCodeId;
 
+  if(view==="queue"){renderQueue();return;}
   if(view==="upload"){
     const hasKey=!!SAMPLE;
     m.innerHTML=`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
       <h1 style="font-size:20px;font-weight:700">Invoice Processor</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn-primary" onclick="invState.view='queue';renderInvoice()"><i class="ti ti-inbox"></i> Invoice queue${qWaiting().length?` · ${qWaiting().length} waiting`:""}</button>
       ${ledger.length>0?`<button class="btn btn-sm" onclick="invState.view='ledger';renderInvoice()"><i class="ti ti-table" style="margin-right:4px"></i>Session ledger (${ledger.length})${ledger.filter(r=>r.ledgerStatus==="pending").length>0?` · <span style="color:var(--amber-text);font-weight:700">${ledger.filter(r=>r.ledgerStatus==="pending").length} pending</span>`:""}</button>`:""}
+      </div>
     </div>
 
     ${!hasKey?`<div class="alert alert-err" style="margin-bottom:16px"><i class="ti ti-alert-circle"></i><div>Invoice reading needs Claude, which isn't available in this view. Open BuildTrack on claude.ai while signed in. You can still enter invoices by hand below.</div></div>`:`<div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:13px;color:var(--text2)">
@@ -3418,11 +3441,267 @@ async function markAllPaidForProject(projectId, address){
   }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVOICE QUEUE: invoices Claude read from the accounting inbox, waiting for
+// the home's PM or Operations to approve. Rows live in bt_inbox_queue.
+// Email text and Claude's guesses are outside input: always escaped.
+// ─────────────────────────────────────────────────────────────────────────────
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let qState={filter:"waiting",selId:null,edit:null,busy:false,msg:"",rejecting:false};
+let VIEWER={isOps:false,name:"",id:null,ready:false};
+let ASSETS=null;
+
+(async()=>{
+  try{
+    const C=window.claude;if(!C?.use)return;
+    const [u,a]=await Promise.all([C.use("user").catch(()=>null),C.use("assets").catch(()=>null)]);
+    ASSETS=a;
+    if(u){
+      const me=await u.me();
+      VIEWER={isOps:!!(me.isOwner||me.canEdit),name:me.name||"",id:me.id,ready:true};
+    }else VIEWER.ready=true;
+    if(currentTab==="invoice"&&invState.view==="queue")renderQueue();
+  }catch(e){console.warn("viewer lookup",e);}
+})();
+
+const qItems=()=>[...(STORE.inbox_queue?.values()||[])];
+const qWaiting=()=>qItems().filter(q=>q.status==="queued");
+const normName=s=>String(s||"").trim().toLowerCase();
+function qCanApprove(item){
+  if(VIEWER.isOps)return true;
+  const p=STORE.projects.get(item.project_id);
+  return !!(p&&p.pm_name&&VIEWER.name&&normName(p.pm_name)===normName(VIEWER.name));
+}
+function qWho(item){
+  const p=STORE.projects.get(item.project_id);
+  return p?.pm_name?`${p.pm_name} or Operations`:"Operations";
+}
+function qDupes(item){
+  const inv=[...STORE.invoices.values()].filter(i=>i.status==="approved");
+  const n=String(item.invoice_number||"").trim().toLowerCase();
+  const v=normName(item.vendor);
+  return inv.filter(i=>(n&&String(i.invoice_number||"").trim().toLowerCase()===n&&normName(i.vendor)===v)
+    ||(i.project_id===item.project_id&&normName(i.vendor)===v&&Math.abs(num(i.amount)-num(item.amount))<0.005));
+}
+function qUpdateCount(){
+  const el=document.getElementById("q-count");if(!el)return;
+  const n=qWaiting().length;el.textContent=n?String(n):"";el.hidden=!n;
+}
+window.btOnChange=t=>{
+  if(t==="inbox_queue"||t==="projects"){qUpdateCount();
+    if(currentTab==="invoice"&&invState.view==="queue"&&!qState.edit)renderQueue();}
+};
+
+function qFmtDate(d){if(!d)return"—";const[y,m,dd]=String(d).slice(0,10).split("-");return y&&m&&dd?`${m}/${dd}/${y}`:esc(d);}
+const qConf=c=>c==="high"?`<span class="pill pill-green">High</span>`:c==="low"?`<span class="pill pill-red">Low</span>`:`<span class="pill pill-amber">Medium</span>`;
+
+function renderQueue(){
+  const m=document.getElementById("main-content");
+  const all=qItems().sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
+  const waiting=all.filter(q=>q.status==="queued");
+  const mine=waiting.filter(qCanApprove);
+  const lists={waiting,mine,approved:all.filter(q=>q.status==="approved"),rejected:all.filter(q=>q.status==="rejected")};
+  const rows=lists[qState.filter]||waiting;
+  const sel=qState.selId?STORE.inbox_queue.get(qState.selId):null;
+  const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span style="color:var(--red-text)">Not matched</span>';};
+  const codeName=id=>{const c=STORE.cost_codes.get(id);return c?esc(c.code+" "+c.name):'<span style="color:var(--red-text)">Not matched</span>';};
+  const chip=(k,l,n)=>`<button class="q-chip${qState.filter===k?" on":""}" onclick="qState.filter='${k}';qState.selId=null;qState.edit=null;renderQueue()">${l}<span>${n}</span></button>`;
+
+  m.innerHTML=`
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+    <div><h1>Invoice queue</h1>
+    <p style="color:var(--text2);margin-top:4px">Invoices Claude read from the accounting inbox. The home's PM or Operations approves each one before it counts as spent.</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-arrow-left"></i> Upload or enter by hand</button>
+      ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
+    </div>
+  </div>
+  ${qState.msg?`<div class="alert ${qState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${qState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(qState.msg.replace(/^!/,""))}</div></div>`:""}
+  <div class="q-chips">
+    ${chip("waiting","Waiting",waiting.length)}
+    ${VIEWER.isOps?"":chip("mine","Mine to approve",mine.length)}
+    ${chip("approved","Approved",lists.approved.length)}
+    ${chip("rejected","Rejected",lists.rejected.length)}
+  </div>
+  ${sel?qReviewHTML(sel):""}
+  <div class="tbl-wrap" style="margin-top:14px">
+    <table class="q-table"><thead><tr>
+      <th>Received</th><th>Vendor</th><th>Home</th><th>Cost code</th><th style="text-align:right">Amount</th><th>Claude</th><th>${qState.filter==="waiting"||qState.filter==="mine"?"Approver":"Decision"}</th>
+    </tr></thead><tbody>
+    ${rows.length===0?`<tr><td colspan="7"><div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)">
+      <i class="ti ti-inbox" style="font-size:34px;display:block;margin-bottom:8px"></i>
+      <b style="color:var(--text);font-family:var(--head);font-size:20px">${qState.filter==="waiting"?"Nothing waiting":"Nothing here yet"}</b>
+      <p style="margin-top:4px">${qState.filter==="waiting"?"New invoices from the accounting inbox show up here, checked every hour on workdays.":""}</p></div></td></tr>`
+    :rows.map(q=>{
+      const dup=q.status==="queued"&&qDupes(q).length;
+      return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
+        <td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>
+        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}</td>
+        <td>${projName(q.project_id)}</td>
+        <td>${codeName(q.cost_code_id)}</td>
+        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}</td>
+        <td>${qConf(q.confidence)}</td>
+        <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
+      </tr>`;}).join("")}
+    </tbody></table>
+  </div>`;
+  if(sel)qRenderFile(sel);
+}
+
+function qOpen(id){
+  if(qState.selId===id){qState.selId=null;qState.edit=null;renderQueue();return;}
+  const q=STORE.inbox_queue.get(id);if(!q)return;
+  qState.selId=id;qState.rejecting=false;qState.msg="";
+  const c=STORE.cost_codes.get(q.cost_code_id);
+  qState.edit={vendor:q.vendor||"",invoice_number:q.invoice_number||"",invoice_date:q.invoice_date||"",due_date:q.due_date||"",
+    amount:q.amount??"",project_id:q.project_id||"",cat_id:c?.category_id||"",cost_code_id:q.cost_code_id||"",notes:q.notes||""};
+  renderQueue();
+  document.getElementById("q-review")?.scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+function qReviewHTML(q){
+  const e=qState.edit||{};
+  const open=q.status==="queued";
+  const can=open&&qCanApprove(q);
+  const dupes=open?qDupes({...q,...e}):[];
+  const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
+  const dis=open?"":" disabled";
+  const projOpts=[...STORE.projects.values()].filter(p=>p.status!=="completed").sort((a,b)=>String(a.address).localeCompare(String(b.address)))
+    .map(p=>`<option value="${esc(p.id)}"${p.id===e.project_id?" selected":""}>${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
+  return`
+  <div class="q-review card" id="q-review">
+    <div class="q-file" id="q-file"><p style="color:var(--text2);text-align:center;padding:2rem">Loading the invoice…</p></div>
+    <div class="q-form">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+        <div><h2 style="font-size:22px">${esc(q.vendor||"Unknown vendor")}</h2>
+        <p style="color:var(--text2);font-size:14px;margin-top:2px">${q.source?.from?`From ${esc(q.source.from)}`:"Added by hand"}${q.source?.subject?` · “${esc(q.source.subject)}”`:""}</p></div>
+        <button class="btn btn-sm" onclick="qState.selId=null;qState.edit=null;renderQueue()" aria-label="Close review"><i class="ti ti-x"></i></button>
+      </div>
+      <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>
+      ${dupes.length?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Possible duplicate.</b> ${dupes.slice(0,3).map(d=>`${esc(d.vendor)} ${d.invoice_number?"#"+esc(d.invoice_number):""} · ${fmt(num(d.amount),2)} · ${qFmtDate(d.invoice_date)}`).join("<br>")}</div></div>`:""}
+      <div class="grid2">
+        <div class="fw"><label class="lbl" for="qe-vendor">Vendor</label><input id="qe-vendor" value="${esc(e.vendor)}"${dis} oninput="qState.edit.vendor=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-num">Invoice #</label><input id="qe-num" value="${esc(e.invoice_number)}"${dis} oninput="qState.edit.invoice_number=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-date">Invoice date</label><input id="qe-date" type="date" value="${esc(e.invoice_date)}"${dis} onchange="qState.edit.invoice_date=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-due">Due date</label><input id="qe-due" type="date" value="${esc(e.due_date)}"${dis} onchange="qState.edit.due_date=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-amt">Amount</label><input id="qe-amt" type="number" step="0.01" inputmode="decimal" value="${esc(e.amount)}"${dis} oninput="qState.edit.amount=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-proj">Home</label><select id="qe-proj"${dis} onchange="qState.edit.project_id=this.value;renderQueue()"><option value="">Choose a home</option>${projOpts}</select></div>
+        <div class="fw"><label class="lbl" for="qe-cat">Category</label><select id="qe-cat"${dis} onchange="qState.edit.cat_id=this.value;qState.edit.cost_code_id='';renderQueue()"><option value="">All categories</option>${DB.categories.map(c=>`<option value="${esc(c.id)}"${c.id===e.cat_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
+        <div class="fw"><label class="lbl" for="qe-code">Cost code</label><select id="qe-code"${dis} onchange="qState.edit.cost_code_id=this.value;const c=DB.codes.find(x=>x.id===this.value);if(c)qState.edit.cat_id=c.category_id;renderQueue()"><option value="">Choose a cost code</option>${codes.map(c=>`<option value="${esc(c.id)}"${c.id===e.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
+      </div>
+      <div class="fw"><label class="lbl" for="qe-notes">Notes</label><textarea id="qe-notes" rows="2"${dis} oninput="qState.edit.notes=this.value">${esc(e.notes)}</textarea></div>
+      ${Array.isArray(q.line_items)&&q.line_items.length?`<details class="q-lines"><summary>${q.line_items.length} line item${q.line_items.length>1?"s":""} on the invoice</summary><table>${q.line_items.map(l=>`<tr><td>${esc(l.description)}</td><td style="text-align:right;white-space:nowrap">${fmt(num(l.amount),2)}</td></tr>`).join("")}</table></details>`:""}
+      ${open?(qState.rejecting?`
+        <div class="fw"><label class="lbl" for="qe-rej">Why are you rejecting it?</label><input id="qe-rej" placeholder="e.g. Not our job, already paid, wrong amount"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-danger" ${qState.busy?"disabled":""} onclick="qReject('${esc(q.id)}')">Reject invoice</button><button class="btn" onclick="qState.rejecting=false;renderQueue()">Cancel</button></div>`
+      :`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn-primary" ${!can||qState.busy?"disabled":""} onclick="qApprove('${esc(q.id)}')"><i class="ti ti-check"></i> ${qState.busy?"Saving…":"Approve and save"}</button>
+        <button class="btn" ${!can||qState.busy?"disabled":""} onclick="qState.rejecting=true;renderQueue()">Reject</button>
+        ${!can?`<span style="color:var(--text2);font-size:14px">Waiting on ${esc(qWho({...q,...e}))} to approve</span>`:""}
+      </div>`)
+      :`<p style="color:var(--text2)">${q.status==="approved"?"Approved":"Rejected"} ${qFmtDate(q.decided_at)}${q.reject_reason?` · ${esc(q.reject_reason)}`:""}</p>`}
+    </div>
+  </div>`;
+}
+
+async function qRenderFile(q){
+  const box=document.getElementById("q-file");if(!box)return;
+  if(!q.file?.asset_id){box.innerHTML=`<div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)"><i class="ti ti-file-invoice" style="font-size:34px;display:block;margin-bottom:6px"></i>No invoice file attached</div>`;return;}
+  const url="/_blob/"+encodeURIComponent(q.file.asset_id);
+  const type=q.file.content_type||"";
+  try{
+    if(type.startsWith("image/")){box.innerHTML="";const img=document.createElement("img");img.src=url;img.alt="Invoice";img.style.cssText="width:100%;border-radius:6px";box.appendChild(img);return;}
+    const blob=await (await fetch(url)).blob();
+    const {canvases,numPages}=await pdfToCanvases(blob,6,1200);
+    if(qState.selId!==q.id)return;
+    box.innerHTML="";const wrap=document.createElement("div");wrap.className="pdf-pages";canvases.forEach(c=>wrap.appendChild(c));
+    if(numPages>canvases.length){const p=document.createElement("p");p.style.cssText="font-size:12px;color:var(--text3);text-align:center";p.textContent=`Showing ${canvases.length} of ${numPages} pages`;wrap.appendChild(p);}
+    box.appendChild(wrap);
+  }catch(e){box.innerHTML=`<p style="color:var(--text2);text-align:center;padding:2rem">Couldn't show the invoice file. <a href="${url}" target="_blank" rel="noopener">Open it</a></p>`;}
+}
+
+async function qApprove(id){
+  const q=STORE.inbox_queue.get(id);const e=qState.edit;if(!q||!e)return;
+  if(!qCanApprove({...q,...e})){qState.msg="!Only "+qWho({...q,...e})+" can approve this one.";renderQueue();return;}
+  const amount=parseFloat(e.amount);
+  if(!e.project_id){qState.msg="!Choose a home before approving.";renderQueue();return;}
+  if(!e.cost_code_id){qState.msg="!Choose a cost code before approving.";renderQueue();return;}
+  if(!(amount>0)){qState.msg="!Enter the invoice amount before approving.";renderQueue();return;}
+  if(qDupes({...q,...e}).length&&!await uiConfirm("This looks like an invoice that's already saved. Approve it anyway?"))return;
+  qState.busy=true;renderQueue();
+  try{
+    const now=new Date().toISOString();
+    const [inv]=await sbPost("invoices",{project_id:e.project_id,cost_code_id:e.cost_code_id,vendor:e.vendor.trim(),
+      invoice_number:e.invoice_number.trim()||null,invoice_date:e.invoice_date||null,due_date:e.due_date||null,amount,
+      notes:e.notes.trim()||null,status:"approved",payment_status:"unpaid",paid_date:null,
+      source:"inbox_queue",queue_id:q.id,file_asset_id:q.file?.asset_id||null});
+    await btWrite("inbox_queue",{...q,vendor:e.vendor.trim(),invoice_number:e.invoice_number.trim(),invoice_date:e.invoice_date,due_date:e.due_date,
+      amount,project_id:e.project_id,cost_code_id:e.cost_code_id,notes:e.notes,status:"approved",invoice_id:inv?.id||null,decided_by:VIEWER.id,decided_at:now});
+    const p=STORE.projects.get(e.project_id);
+    qState.msg=`Approved ${e.vendor||"invoice"} for ${fmt(amount,2)} on ${p?.address||"the home"}. It's now in Accounts Payable.`;
+    qState.selId=null;qState.edit=null;
+  }catch(err){qState.msg="!Couldn't approve: "+err.message;}
+  qState.busy=false;renderQueue();
+}
+
+async function qReject(id){
+  const q=STORE.inbox_queue.get(id);if(!q)return;
+  const reason=(document.getElementById("qe-rej")?.value||"").trim();
+  if(!reason){qState.msg="!Add a short reason so the team knows why.";renderQueue();return;}
+  qState.busy=true;renderQueue();
+  try{
+    await btWrite("inbox_queue",{...q,status:"rejected",reject_reason:reason,decided_by:VIEWER.id,decided_at:new Date().toISOString()});
+    qState.msg=`Rejected ${q.vendor||"the invoice"}.`;qState.selId=null;qState.edit=null;qState.rejecting=false;
+  }catch(err){qState.msg="!Couldn't reject: "+err.message;}
+  qState.busy=false;renderQueue();
+}
+
+// Read an invoice with Claude and return its fields, matched to homes and cost codes.
+async function qExtract(file){
+  let images;
+  if(file.type==="application/pdf"){const{canvases}=await pdfToCanvases(file,4,1600);images=await Promise.all(canvases.map(canvasToBlob));}
+  else images=[file];
+  const homes=[...STORE.projects.values()].filter(p=>p.status!=="completed").map(p=>p.address);
+  const prompt=`You are reading a construction invoice for Bison Developments, a home builder. The invoice pages are attached as images.
+Return ONLY a JSON object, no markdown:
+{"vendor":"string","invoiceNumber":"string or null","invoiceDate":"YYYY-MM-DD or null","dueDate":"YYYY-MM-DD or null","totalAmount":number,
+"home":"exactly one of: ${homes.join(" | ")} — or null if the invoice doesn't name one of these",
+"costCode":"exactly one of: ${DB.codes.map(c=>c.code+" "+c.name).join(" | ")}",
+"lineItems":[{"description":"string","amount":number}],"confidence":"high|medium|low",
+"reason":"one or two plain sentences: which home and cost code you picked and what on the invoice made you pick them"}`;
+  const res=await SAMPLE(prompt,{images,modelTier:"default"});
+  let t=(res.text||"").replace(/```json|```/g,"").trim();const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a>=0&&b>a)t=t.slice(a,b+1);
+  const d=JSON.parse(t);
+  const pr=[...STORE.projects.values()].find(p=>p.address===d.home);
+  const cc=DB.codes.find(c=>(c.code+" "+c.name)===d.costCode)||DB.codes.find(c=>String(d.costCode||"").startsWith(c.code+" "));
+  return{vendor:d.vendor||"",invoice_number:d.invoiceNumber||"",invoice_date:d.invoiceDate||"",due_date:d.dueDate||"",amount:Number(d.totalAmount)||0,
+    project_id:pr?.id||"",cost_code_id:cc?.id||"",line_items:Array.isArray(d.lineItems)?d.lineItems.slice(0,60):[],confidence:d.confidence||"medium",reason:d.reason||""};
+}
+
+async function qAddFile(file){
+  if(!file)return;
+  if(!ASSETS||!SAMPLE){qState.msg="!Adding files needs editor access and Claude in this view.";renderQueue();return;}
+  qState.msg="";qState.busy=true;
+  const m=document.getElementById("main-content");
+  m.insertAdjacentHTML("afterbegin",`<div class="alert alert-warn" id="q-reading"><i class="ti ti-loader"></i><div>Claude is reading ${esc(file.name)}…</div></div>`);
+  try{
+    const [asset,fields]=await Promise.all([ASSETS.upload(file),qExtract(file)]);
+    const id=crypto.randomUUID();const now=new Date().toISOString();
+    await btWrite("inbox_queue",{id,status:"queued",received_at:now,created_at:now,source:{from:"",subject:file.name,channel:"upload"},
+      file:{asset_id:asset.id,name:file.name,content_type:asset.contentType||file.type},notes:"",...fields});
+    qState.msg=`Added ${fields.vendor||file.name} to the queue.`;qState.filter="waiting";qState.selId=null;qState.edit=null;
+    qOpen(id);
+  }catch(err){qState.msg="!Couldn't add it: "+(err.message||err.code);renderQueue();}
+  qState.busy=false;
+}
+
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{
   try{
     await btReady;
     await loadRef();
+    qUpdateCount();
   }catch(e){
     document.getElementById("conn-dot").style.background="var(--red)";
     document.getElementById("conn-label").textContent=e.message||"Connection failed";
