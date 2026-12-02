@@ -6,8 +6,8 @@
 -- Who may do what (uses the hub's shared checks):
 --   admin (Operations)  everything
 --   accounting          everything in BuildTrack (owns the books)
---   project_manager     sees costs; approves invoices, creates and links POs, logs change orders
---                       on the jobs where they are the PM (jobs.pm_id). Budgets: view only for now.
+--   project_manager     sees costs; on the jobs where they are the PM (jobs.pm_id): sets and edits
+--                       budgets, approves invoices, creates and links POs, logs change orders.
 --   field_supervisor    never sees costs. Can send in an invoice or receipt for a job, and see
 --                       only what they sent in. It goes to that job's PM to approve.
 
@@ -95,15 +95,18 @@ create index if not exists bt_po_job_idx on public.bt_purchase_orders (job_id);
 
 -- The two-letter code for each street, set once by accounting (e.g. Northside Landing = NS).
 create table if not exists public.bt_street_codes (
-  street_key  text primary key,      -- street name without the house number, upper case: NORTHSIDE LANDING
+  street_key  text primary key,      -- street name only, upper case, no number or Ln/Rd/Hwy: NORTHSIDE LANDING, OAK KNOB
   code        text not null unique check (code ~ '^[A-Z]{2}$'),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid
 );
 create or replace function public.bt_street_key(p_job text) returns text
 language sql stable security definer set search_path = public as $$
-  select trim(regexp_replace(regexp_replace(regexp_replace(upper(coalesce(nullif(j.street,''), j.name, '')),
-           '\(.*?\)', '', 'g'), '^\s*\d+\s*', ''), '\s+', ' ', 'g'))
+  -- street name only: no house number, lot number, brackets or Ln/Rd/Hwy endings ("1180 Coconut Ridge (Lot 6)" -> COCONUT RIDGE)
+  select trim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+           upper(coalesce(nullif(j.street,''), j.name, '')),
+           '\(.*?\)', ' ', 'g'), '\mLOT\s*\d+\M', ' ', 'g'), '^\s*\d+\s*', ''),
+           '\m(LN|LANE|RD|ROAD|ST|STREET|DR|DRIVE|HWY|HIGHWAY|AVE|AVENUE|CT|COURT|WAY|BLVD)\M', ' ', 'g'), '[^A-Z ]|\s+', ' ', 'g'))
     from public.jobs j where j.id = p_job
 $$;
 
@@ -165,6 +168,7 @@ create table if not exists public.bt_invoices (
   paid_date         date,
   invoice_group_id  uuid,                  -- one bill split across codes or jobs
   document_id       text references public.documents (id) on delete set null,
+  file_asset_id     text,                  -- the invoice file in storage bucket "documents"
   queue_id          uuid,                  -- the queue item it came from
   source            text not null default 'manual',   -- manual / upload / inbox / field / import
   qb_id             text,                  -- QuickBooks bill id, once synced
@@ -227,6 +231,7 @@ create table if not exists public.bt_inbox_queue (
   updated_at timestamptz not null default now(), updated_by uuid
 );
 create index if not exists bt_q_status_idx on public.bt_inbox_queue (status, received_at desc);
+alter table public.bt_invoices add column if not exists file_asset_id text;
 alter table public.bt_invoices drop constraint if exists bt_invoices_queue_fk;
 alter table public.bt_invoices add constraint bt_invoices_queue_fk foreign key (queue_id) references public.bt_inbox_queue (id) on delete set null;
 
@@ -293,9 +298,11 @@ create policy bt_cat_write on public.bt_cost_categories for all to authenticated
 create policy bt_cc_read   on public.bt_cost_codes for select to authenticated using (public.my_role() is not null);
 create policy bt_cc_write  on public.bt_cost_codes for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
 
--- Budgets: cost roles read; books editors change (PMs view only until the budget split is decided)
-create policy bt_bl_read  on public.bt_budget_lines for select to authenticated using (public.can_see_costs());
-create policy bt_bl_write on public.bt_budget_lines for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+-- Budgets: cost roles read; books editors, or the job's PM, set and change them; books editors delete
+create policy bt_bl_read   on public.bt_budget_lines for select to authenticated using (public.can_see_costs());
+create policy bt_bl_insert on public.bt_budget_lines for insert to authenticated with check (public.bt_can_manage_job(job_id));
+create policy bt_bl_update on public.bt_budget_lines for update to authenticated using (public.bt_can_manage_job(job_id)) with check (public.bt_can_manage_job(job_id));
+create policy bt_bl_delete on public.bt_budget_lines for delete to authenticated using (public.can_edit_books());
 
 -- Street codes: staff read; books editors set them
 create policy bt_sc_read  on public.bt_street_codes for select to authenticated using (public.my_role() is not null);
@@ -336,6 +343,184 @@ create policy bt_q_decide on public.bt_inbox_queue for update to authenticated
   using (public.can_edit_books() or (public.my_role() = 'project_manager' and (job_id is null or public.bt_is_job_pm(job_id))))
   with check (public.can_edit_books() or (job_id is not null and public.bt_is_job_pm(job_id)));
 create policy bt_q_delete on public.bt_inbox_queue for delete to authenticated using (public.can_edit_books());
+
+-------------------------------------------------------------------------------
+-- Starting data: Bison's cost codes (Cost Codes - October 2025) and street codes.
+-- Only adds what's missing, so edits made in the app are kept.
+-------------------------------------------------------------------------------
+insert into public.bt_cost_categories (id, code, name, sort_order) values
+  ('cat-1000', '1000', 'Permits & Fees', 1),
+  ('cat-1100', '1100', 'Architectural & Engineering', 2),
+  ('cat-1200', '1200', 'Preliminary Setup', 3),
+  ('cat-2000', '2000', 'Footing & Foundation', 4),
+  ('cat-2100', '2100', 'Site Work', 5),
+  ('cat-2200', '2200', 'Concrete', 6),
+  ('cat-2300', '2300', 'Utility Connections', 7),
+  ('cat-3000', '3000', 'Steel', 8),
+  ('cat-3100', '3100', 'Framing', 9),
+  ('cat-3200', '3200', 'Roofing', 10),
+  ('cat-3300', '3300', 'Plumbing', 11),
+  ('cat-3400', '3400', 'Electrical', 12),
+  ('cat-3500', '3500', 'HVAC', 13),
+  ('cat-3600', '3600', 'Fireplace', 14),
+  ('cat-4100', '4100', 'Insulation', 15),
+  ('cat-4200', '4200', 'Drywall', 16),
+  ('cat-4300', '4300', 'Interior Paint', 17),
+  ('cat-4400', '4400', 'Cabinet Specifications', 18),
+  ('cat-4600', '4600', 'Interior Trim', 19),
+  ('cat-4700', '4700', 'Flooring', 20),
+  ('cat-4800', '4800', 'Tile', 21),
+  ('cat-4900', '4900', 'Bathroom Shower Glass', 22),
+  ('cat-4910', '4910', 'Closet Shelving & Hardware', 23),
+  ('cat-4920', '4920', 'Appliances', 24),
+  ('cat-5100', '5100', 'Exterior Trim', 25),
+  ('cat-5200', '5200', 'Exterior Paint/Stain', 26),
+  ('cat-6100', '6100', 'Landscaping', 27),
+  ('cat-6200', '6200', 'Cleaning', 28),
+  ('cat-6300', '6300', 'Pest Control', 29),
+  ('cat-6400', '6400', 'Fences', 30),
+  ('cat-7000', '7000', 'Overhead Costs', 31)
+on conflict (id) do nothing;
+insert into public.bt_cost_codes (id, category_id, code, name) values
+  ('cc-1001', 'cat-1000', '1001', 'Permits'),
+  ('cc-1101', 'cat-1100', '1101', 'Blueprints'),
+  ('cc-1102', 'cat-1100', '1102', 'Site Plans & Surveys'),
+  ('cc-1201', 'cat-1200', '1201', 'Dumpsters'),
+  ('cc-1202', 'cat-1200', '1202', 'Portable Toilets'),
+  ('cc-1203', 'cat-1200', '1203', 'Job Specific Insurance'),
+  ('cc-1204', 'cat-1200', '1204', 'Fuel'),
+  ('cc-1205', 'cat-1200', '1205', 'Temporary Utility Bills'),
+  ('cc-2001', 'cat-2000', '2001', 'Footers Material'),
+  ('cc-2002', 'cat-2000', '2002', 'Footers Labor'),
+  ('cc-2003', 'cat-2000', '2003', 'Concrete Blocks Material'),
+  ('cc-2004', 'cat-2000', '2004', 'Concrete Block Labor'),
+  ('cc-2005', 'cat-2000', '2005', 'Waterproofing/Crawlspace Prep'),
+  ('cc-2006', 'cat-2000', '2006', 'Fill Piers'),
+  ('cc-2007', 'cat-2000', '2007', 'Retainer Wall Install'),
+  ('cc-2101', 'cat-2100', '2101', 'Preliminary Site Grading - Machine'),
+  ('cc-2102', 'cat-2100', '2102', 'Preliminary Site Grading - Manual'),
+  ('cc-2104', 'cat-2100', '2104', 'Finish Grading - Machine'),
+  ('cc-2105', 'cat-2100', '2105', 'Finish Grading - Manual'),
+  ('cc-2107', 'cat-2100', '2107', 'Installing Culvert'),
+  ('cc-2108', 'cat-2100', '2108', 'Driveway Materials'),
+  ('cc-2109', 'cat-2100', '2109', 'Driveway Labor - Machine'),
+  ('cc-2110', 'cat-2100', '2110', 'Driveway Labor - Manual'),
+  ('cc-2112', 'cat-2100', '2112', 'Asphalt'),
+  ('cc-2113', 'cat-2100', '2113', 'Demolition'),
+  ('cc-2115', 'cat-2100', '2115', 'Rough Grading - Machine'),
+  ('cc-2116', 'cat-2100', '2116', 'Rough Grading - Manual'),
+  ('cc-2201', 'cat-2200', '2201', 'Structural Slab Material'),
+  ('cc-2202', 'cat-2200', '2202', 'Structural Slab Labor'),
+  ('cc-2203', 'cat-2200', '2203', 'Concrete Patio/HVAC Slab Material'),
+  ('cc-2204', 'cat-2200', '2204', 'Concrete Patio/HVAC Slab Labor'),
+  ('cc-2205', 'cat-2200', '2205', 'Garage/Carport Slab Material'),
+  ('cc-2206', 'cat-2200', '2206', 'Garage/Carport Slab Labor'),
+  ('cc-2210', 'cat-2200', '2210', 'Sidewalks Material'),
+  ('cc-2211', 'cat-2200', '2211', 'Sidewalks Labor'),
+  ('cc-2301', 'cat-2300', '2301', 'Temporary Electric'),
+  ('cc-2302', 'cat-2300', '2302', 'Water Tap Fee'),
+  ('cc-2303', 'cat-2300', '2303', 'Run Water Line'),
+  ('cc-2304', 'cat-2300', '2304', 'Install Septic System/Interceptor Drains'),
+  ('cc-2306', 'cat-2300', '2306', 'Sewer Fees'),
+  ('cc-2307', 'cat-2300', '2307', 'Sewer Lines - Excavation & Labor'),
+  ('cc-2308', 'cat-2300', '2308', 'NES Fees (Pole Sets)'),
+  ('cc-2309', 'cat-2300', '2309', 'Gas Service'),
+  ('cc-2310', 'cat-2300', '2310', 'Other Utility Connections'),
+  ('cc-3001', 'cat-3000', '3001', 'Steel'),
+  ('cc-3101', 'cat-3100', '3101', 'Framing Material'),
+  ('cc-3102', 'cat-3100', '3102', 'Framing Labor'),
+  ('cc-3104', 'cat-3100', '3104', 'Windows'),
+  ('cc-3106', 'cat-3100', '3106', 'Exterior/Garage Doors'),
+  ('cc-3110', 'cat-3100', '3110', 'Deck Material'),
+  ('cc-3111', 'cat-3100', '3111', 'Deck Labor'),
+  ('cc-3201', 'cat-3200', '3201', 'Roofing Material'),
+  ('cc-3202', 'cat-3200', '3202', 'Roofing Labor'),
+  ('cc-3301', 'cat-3300', '3301', 'Plumbing Labor'),
+  ('cc-3302', 'cat-3300', '3302', 'Tubs/Shower Kit'),
+  ('cc-3303', 'cat-3300', '3303', 'Toilets/Water Heater'),
+  ('cc-3304', 'cat-3300', '3304', 'Plumbing Package'),
+  ('cc-3401', 'cat-3400', '3401', 'Electrical Install'),
+  ('cc-3403', 'cat-3400', '3403', 'Lighting Package'),
+  ('cc-3501', 'cat-3500', '3501', 'HVAC Material'),
+  ('cc-3502', 'cat-3500', '3502', 'HVAC Labor'),
+  ('cc-3601', 'cat-3600', '3601', 'Fireplace Material'),
+  ('cc-3602', 'cat-3600', '3602', 'Fireplace Labor'),
+  ('cc-3604', 'cat-3600', '3604', 'Masonry Material'),
+  ('cc-3605', 'cat-3600', '3605', 'Masonry Labor'),
+  ('cc-4101', 'cat-4100', '4101', 'Insulation Material'),
+  ('cc-4103', 'cat-4100', '4103', 'Insulation Labor'),
+  ('cc-4201', 'cat-4200', '4201', 'Drywall Material'),
+  ('cc-4202', 'cat-4200', '4202', 'Drywall Labor - Hang & Finish'),
+  ('cc-4301', 'cat-4300', '4301', 'Interior Painting Material'),
+  ('cc-4302', 'cat-4300', '4302', 'Interior Painting Labor'),
+  ('cc-4401', 'cat-4400', '4401', 'Cabinets'),
+  ('cc-4402', 'cat-4400', '4402', 'Countertops'),
+  ('cc-4403', 'cat-4400', '4403', 'Vanities'),
+  ('cc-4601', 'cat-4600', '4601', 'Door/Trim Package'),
+  ('cc-4602', 'cat-4600', '4602', 'Door/Trim Installation'),
+  ('cc-4606', 'cat-4600', '4606', 'Baluster Railing Material'),
+  ('cc-4607', 'cat-4600', '4607', 'Baluster Railing Labor'),
+  ('cc-4609', 'cat-4600', '4609', 'Specialty Trim'),
+  ('cc-4701', 'cat-4700', '4701', 'Flooring Material'),
+  ('cc-4702', 'cat-4700', '4702', 'Flooring Labor'),
+  ('cc-4705', 'cat-4700', '4705', 'Flooring Subcontractor'),
+  ('cc-4801', 'cat-4800', '4801', 'Tile Material'),
+  ('cc-4802', 'cat-4800', '4802', 'Tile Labor'),
+  ('cc-4901', 'cat-4900', '4901', 'Shower Glass Doors'),
+  ('cc-4911', 'cat-4910', '4911', 'Closet Shelving Material'),
+  ('cc-4912', 'cat-4910', '4912', 'Punchout Material'),
+  ('cc-4913', 'cat-4910', '4913', 'Punchout Labor'),
+  ('cc-4921', 'cat-4920', '4921', 'Appliance Package'),
+  ('cc-4922', 'cat-4920', '4922', 'Appliances Installation'),
+  ('cc-5101', 'cat-5100', '5101', 'Siding'),
+  ('cc-5102', 'cat-5100', '5102', 'Brick/Stone Material (Sand/Cement/Etc)'),
+  ('cc-5103', 'cat-5100', '5103', 'Brick/Stone Labor'),
+  ('cc-5106', 'cat-5100', '5106', 'Shutters'),
+  ('cc-5107', 'cat-5100', '5107', 'Gutters'),
+  ('cc-5201', 'cat-5200', '5201', 'Exterior Paint/Stain Material'),
+  ('cc-5202', 'cat-5200', '5202', 'Exterior Paint/Stain Labor'),
+  ('cc-6101', 'cat-6100', '6101', 'Landscaping Material'),
+  ('cc-6102', 'cat-6100', '6102', 'Landscaping Installation'),
+  ('cc-6103', 'cat-6100', '6103', 'Mailboxes/Exterior Misc.'),
+  ('cc-6201', 'cat-6200', '6201', 'Construction Cleanup'),
+  ('cc-6203', 'cat-6200', '6203', 'Cleaning - Final'),
+  ('cc-6301', 'cat-6300', '6301', 'Termite Protection'),
+  ('cc-6302', 'cat-6300', '6302', 'Pest Control'),
+  ('cc-6401', 'cat-6400', '6401', 'Fences Materials'),
+  ('cc-6402', 'cat-6400', '6402', 'Fences Labor'),
+  ('cc-7001', 'cat-7000', '7001', 'General Labor'),
+  ('cc-7006', 'cat-7000', '7006', 'Management'),
+  ('cc-7003', 'cat-7000', '7003', 'Equipment Rental'),
+  ('cc-7004', 'cat-7000', '7004', 'Drive Time'),
+  ('cc-7005', 'cat-7000', '7005', 'Meeting Time'),
+  ('cc-7007', 'cat-7000', '7007', 'Code Not Found'),
+  ('cc-7008', 'cat-7000', '7008', 'Reinvestment'),
+  ('cc-7009', 'cat-7000', '7009', 'PTO'),
+  ('cc-7010', 'cat-7000', '7010', 'Withheld Taxes'),
+  ('cc-7011', 'cat-7000', '7011', 'Interest Payment'),
+  ('cc-7012', 'cat-7000', '7012', 'Overhead Insurance'),
+  ('cc-7013', 'cat-7000', '7013', 'Workman''s Comp'),
+  ('cc-7014', 'cat-7000', '7014', 'Auto/Equipment Maintenance'),
+  ('cc-7015', 'cat-7000', '7015', 'Storage'),
+  ('cc-7016', 'cat-7000', '7016', 'Subscriptions'),
+  ('cc-7017', 'cat-7000', '7017', 'Dues/Professional Fees'),
+  ('cc-7018', 'cat-7000', '7018', 'Office Rental'),
+  ('cc-7019', 'cat-7000', '7019', 'Phone/Internet Bills'),
+  ('cc-7020', 'cat-7000', '7020', 'Meals and Entertainment'),
+  ('cc-7021', 'cat-7000', '7021', 'Advertising/Marketing')
+on conflict (id) do nothing;
+insert into public.bt_street_codes (street_key, code) values
+  ('NORTHSIDE LANDING', 'NS'),
+  ('COCONUT RIDGE', 'CR'),
+  ('ANNIE HOLLOW', 'AH'),
+  ('OAKMERE', 'OA'),
+  ('OAK KNOB', 'OK'),
+  ('CLAY COUNTY', 'CC'),
+  ('DOG BRANCH', 'DB'),
+  ('CARTHAGE', 'CA'),
+  ('SMITH', 'SM'),
+  ('PLEASANT SHADE', 'PS')
+on conflict do nothing;
 
 grant execute on function public.bt_next_po_number(text, text) to authenticated;
 grant select on public.bt_budget_vs_actual, public.bt_job_summary to authenticated;

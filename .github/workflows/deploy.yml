@@ -1,0 +1,68 @@
+name: Deploy BuildTrack
+
+# Runs on every push to main, or by hand from the Actions tab.
+# Needs (Settings → Secrets and variables → Actions), the same values the Job Tracker repo uses:
+#   secret   SUPABASE_ACCESS_TOKEN   lets this workflow run supabase/bt.sql on the hub
+#   variable SUPABASE_URL            https://grvbeegfftueoyqxitwd.supabase.co
+#   variable SUPABASE_ANON_KEY       the hub's public (anon) key, for the website
+# And Settings → Pages → Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # 1. BuildTrack's tables, rules and starting cost codes in the Bison hub.
+  database:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run supabase/bt.sql on the hub
+        run: |
+          set -e
+          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Add the SUPABASE_ACCESS_TOKEN secret (same one the Job Tracker repo uses)"; exit 1; }
+          ref=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
+          test -n "$ref" || { echo "Set the SUPABASE_URL variable"; exit 1; }
+          # The hub's own tables must already exist (the Job Tracker deploy makes them).
+          jq -n --arg q "select to_regclass('public.people') is not null and to_regclass('public.jobs') is not null as ok" '{query:$q}' > /tmp/c.json
+          curl -sS -f -X POST "https://api.supabase.com/v1/projects/$ref/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/c.json | tee /tmp/c.out
+          grep -q '"ok":true' /tmp/c.out || { echo "The hub's people and jobs tables aren't there yet. Deploy the Job Tracker first."; exit 1; }
+          jq -n --rawfile q supabase/bt.sql '{query:$q}' > /tmp/q.json
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$ref/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/q.json)
+          cat /tmp/out.json; echo
+          test "$code" -lt 300
+
+  # 2. The website, on GitHub Pages.
+  site:
+    needs: database
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: python3 scripts/build.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - run: sleep 20
+      - id: deploy
+        uses: actions/deploy-pages@v4

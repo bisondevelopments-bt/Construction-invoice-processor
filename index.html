@@ -6,6 +6,9 @@
 <title>BuildTrack</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="bt-hub.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <style>@font-face{font-family:"tabler-icons";font-style:normal;font-weight:400;src:url(data:font/woff2;base64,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) format("woff2")}.ti{font-family:"tabler-icons"!important;speak:none;font-style:normal;font-weight:normal;font-variant:normal;text-transform:none;line-height:1;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.ti-alert-circle:before{content:"\ea05"}.ti-alert-triangle:before{content:"\ea06"}.ti-arrow-left:before{content:"\ea19"}.ti-cash:before{content:"\ea55"}.ti-chart-bar:before{content:"\ea59"}.ti-check:before{content:"\ea5e"}.ti-checks:before{content:"\ebaa"}.ti-circle-check:before{content:"\ea67"}.ti-circle-x:before{content:"\ea6a"}.ti-click:before{content:"\ebbc"}.ti-clock:before{content:"\ea70"}.ti-database:before{content:"\ea88"}.ti-download:before{content:"\ea96"}.ti-edit:before{content:"\ea98"}.ti-file-diff:before{content:"\ecf1"}.ti-file-invoice:before{content:"\eb67"}.ti-file-spreadsheet:before{content:"\f03e"}.ti-history:before{content:"\ebea"}.ti-home:before{content:"\eac1"}.ti-inbox:before{content:"\eac4"}.ti-info-circle:before{content:"\eac5"}.ti-key:before{content:"\eac7"}.ti-loader:before{content:"\eca3"}.ti-lock:before{content:"\eae2"}.ti-pencil-plus:before{content:"\f1ec"}.ti-plus:before{content:"\eb0b"}.ti-refresh:before{content:"\eb13"}.ti-scan:before{content:"\ebc8"}.ti-table:before{content:"\eba1"}.ti-table-import:before{content:"\eef9"}.ti-tag:before{content:"\eb34"}.ti-trash:before{content:"\eb41"}.ti-upload:before{content:"\eb47"}.ti-x:before{content:"\eb55"}.ti-sparkles:before{content:"\f6d7"}.ti-menu-2:before{content:"\ec42"}.ti-clipboard-list:before{content:"\ea6d"}</style>
@@ -238,9 +241,13 @@
       <button class="nav-btn" id="nav-spend" onclick="showTab('spend')"><i class="ti ti-history"></i>Spend Importer</button>
       <button class="nav-btn" id="nav-data" onclick="showTab('data')"><i class="ti ti-database"></i>Data Manager</button>
     </nav>
-    <div class="side-foot" id="conn-status">
+    <div class="side-foot" id="conn-status" style="flex-wrap:wrap">
       <span class="connected-dot" id="conn-dot" style="background:var(--amber)"></span>
       <span id="conn-label">Connecting…</span>
+      <div style="flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px">
+        <span id="bt-who" style="color:#D5DCE2;font-weight:600"></span>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);color:#E9EDF0" onclick="btSignOut()">Sign out</button>
+      </div>
     </div>
   </aside>
   <div class="content-col">
@@ -250,217 +257,7 @@
 </div>
 
 <script>
-// ── Config ───────────────────────────────────────────────────────────────────
-// BuildTrack runs as a Claude artifact. Data lives in the artifact's own
-// database; the old Supabase REST calls are answered by the small engine
-// below, so every screen keeps using the same queries. To point BuildTrack
-// at Supabase again, swap sbFetch for window.fetch.
-const SURL="https://buildtrack.db";
-const SH={};
-
-// ── Platform capabilities ────────────────────────────────────────────────────
-let BTDB=null,SAMPLE=null,DOWNLOADS=null;
-const BT_TABLES=["projects","cost_categories","cost_codes","invoices","budget_lines","change_orders","inbox_queue","purchase_orders"];
-const STORE={};BT_TABLES.forEach(t=>STORE[t]=new Map());
-const btCol=t=>"bt_"+t;
-const BT_DEFAULTS={
-  projects:{status:"active"},
-  invoices:{status:"pending",payment_status:"unpaid"},
-  budget_lines:{budgeted_amount:0},
-};
-
-const btReady=(async()=>{
-  const C=window.claude;
-  if(!C||!C.use)throw new Error("The artifact database isn't available in this view.");
-  const [db,sample,downloads]=await Promise.all([
-    C.use("db").catch(()=>null),
-    C.use("sample").catch(()=>null),
-    C.use("downloads").catch(()=>null),
-  ]);
-  BTDB=db;SAMPLE=sample;DOWNLOADS=downloads;
-  if(!BTDB)throw new Error("Sign in to Claude to load BuildTrack's data.");
-  await new Promise((resolve,reject)=>{
-    const pending=new Set(BT_TABLES);
-    const timer=setTimeout(()=>reject(new Error("The database didn't answer in time. Check your connection and reload.")),15000);
-    BT_TABLES.forEach(t=>{
-      BTDB.collection(btCol(t)).onSnapshot(snap=>{
-        const m=new Map();
-        snap.docs.forEach(d=>{if(d.exists)m.set(d.id,{...d.data(),id:d.id});});
-        STORE[t]=m;
-        try{window.btOnChange&&window.btOnChange(t);}catch(e){console.warn(e);}
-        if(!snap.metadata.fromCache&&pending.delete(t)&&pending.size===0){clearTimeout(timer);resolve();}
-      },e=>{clearTimeout(timer);reject(new Error(e.message||e.code));});
-    });
-  });
-})();
-
-// ── Views (were SQL views in Supabase) ───────────────────────────────────────
-const num=v=>Number(v)||0;
-function btView(name){
-  const projects=[...STORE.projects.values()];
-  const codes=STORE.cost_codes;
-  const approved=[...STORE.invoices.values()].filter(i=>i.status==="approved");
-  const lines=[...STORE.budget_lines.values()];
-  if(name==="project_summary"){
-    return projects.map(p=>{
-      const total_budget=lines.filter(l=>l.project_id===p.id).reduce((s,l)=>s+num(l.budgeted_amount),0);
-      const total_spent=approved.filter(i=>i.project_id===p.id).reduce((s,i)=>s+num(i.amount),0);
-      return{...p,total_budget,total_spent,remaining:total_budget-total_spent,
-        pct_spent:total_budget?Math.round(total_spent/total_budget*1000)/10:null};
-    });
-  }
-  if(name==="budget_vs_actual"){
-    const rows=new Map();
-    const key=(p,c)=>p+"|"+c;
-    lines.forEach(l=>rows.set(key(l.project_id,l.cost_code_id),{project_id:l.project_id,cost_code_id:l.cost_code_id,budgeted:num(l.budgeted_amount),actual:0}));
-    approved.forEach(i=>{
-      if(!i.cost_code_id)return;
-      const k=key(i.project_id,i.cost_code_id);
-      if(!rows.has(k))rows.set(k,{project_id:i.project_id,cost_code_id:i.cost_code_id,budgeted:0,actual:0});
-      rows.get(k).actual+=num(i.amount);
-    });
-    return[...rows.values()].map(r=>{
-      const p=STORE.projects.get(r.project_id),c=codes.get(r.cost_code_id);
-      return{...r,project:p?.address||"",cost_code:c?.code||"",cost_code_name:c?.name||"",
-        remaining:r.budgeted-r.actual,pct_spent:r.budgeted?Math.round(r.actual/r.budgeted*1000)/10:null};
-    });
-  }
-  return null;
-}
-
-// ── A small PostgREST-style query engine over STORE ──────────────────────────
-function btCmp(a,b){
-  if(a==null&&b==null)return 0;if(a==null)return 1;if(b==null)return -1;
-  const na=Number(a),nb=Number(b);
-  if(typeof a==="number"||(a!==""&&b!==""&&!isNaN(na)&&!isNaN(nb)&&typeof a!=="boolean"))return na-nb;
-  return String(a).localeCompare(String(b));
-}
-function btMatch(row,col,expr){
-  const i=expr.indexOf(".");const op=expr.slice(0,i),val=expr.slice(i+1);const v=row[col];
-  switch(op){
-    case"eq":return v!=null&&btCmp(v,val)===0;
-    case"neq":return v==null||btCmp(v,val)!==0;
-    case"gt":return v!=null&&btCmp(v,val)>0;
-    case"gte":return v!=null&&btCmp(v,val)>=0;
-    case"lt":return v!=null&&btCmp(v,val)<0;
-    case"lte":return v!=null&&btCmp(v,val)<=0;
-    case"is":return val==="null"?v==null:String(v)===val;
-    case"in":return val.replace(/^\(|\)$/g,"").split(",").some(x=>v!=null&&btCmp(v,x)===0);
-    case"like":case"ilike":{const re=new RegExp("^"+val.replace(/[.+?^${}()|[\]\\]/g,"\\$&").replace(/\*/g,".*")+"$",op==="ilike"?"i":"");return v!=null&&re.test(String(v));}
-    case"not":return!btMatch(row,col,val);
-  }
-  throw new Error("Unsupported filter: "+col+"="+expr);
-}
-const BT_RESERVED=new Set(["select","order","limit","offset","on_conflict"]);
-function btParse(url){
-  const u=new URL(url);
-  const table=decodeURIComponent(u.pathname.replace(/^\/rest\/v1\//,""));
-  const filters=[];
-  u.searchParams.forEach((v,k)=>{if(!BT_RESERVED.has(k))filters.push([k,v]);});
-  return{table,filters,params:u.searchParams};
-}
-function btRows(table){
-  const v=btView(table);if(v)return v;
-  if(!STORE[table])throw new Error(`Unknown table "${table}"`);
-  return[...STORE[table].values()];
-}
-function btSelect(q){
-  let rows=btRows(q.table).filter(r=>q.filters.every(([c,e])=>btMatch(r,c,e)));
-  const order=q.params.get("order");
-  if(order){
-    const keys=order.split(",").map(s=>{const[c,d]=s.split(".");return[c,d==="desc"?-1:1];});
-    rows.sort((a,b)=>{for(const[c,d]of keys){const x=btCmp(a[c],b[c]);if(x)return x*d;}return 0;});
-  }
-  const off=+q.params.get("offset")||0,lim=+q.params.get("limit")||0;
-  if(off||lim)rows=rows.slice(off,lim?off+lim:undefined);
-  const sel=q.params.get("select");
-  if(sel&&sel!=="*"){
-    const cols=sel.split(",").map(s=>s.trim()).filter(Boolean);
-    rows=rows.map(r=>{const o={};cols.forEach(c=>o[c]=r[c]===undefined?null:r[c]);return o;});
-  }else rows=rows.map(r=>({...r}));
-  return rows;
-}
-const btClean=o=>JSON.parse(JSON.stringify(o));
-async function btWrite(table,row){
-  const ref=BTDB.collection(btCol(table)).doc(row.id);
-  for(let a=0;;a++){
-    try{await ref.set(btClean(row));break;}
-    catch(e){
-      if((e.code==="resource_exhausted"||e.code==="unavailable")&&a<6){await new Promise(r=>setTimeout(r,400*2**a+Math.random()*300));continue;}
-      if(e.code==="quota_exceeded")throw new Error("The database is full: "+e.message);
-      if(e.code==="invalid_argument")throw new Error("You don't have permission to change BuildTrack data, or the record is invalid.");
-      throw new Error(e.message||e.code);
-    }
-  }
-  STORE[table].set(row.id,{...row});
-}
-async function btDelete(table,id){
-  for(let a=0;;a++){
-    try{await BTDB.collection(btCol(table)).doc(id).delete();break;}
-    catch(e){if((e.code==="resource_exhausted"||e.code==="unavailable")&&a<6){await new Promise(r=>setTimeout(r,400*2**a));continue;}throw new Error(e.message||e.code);}
-  }
-  STORE[table].delete(id);
-}
-async function btPool(items,fn,n=6){
-  let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k]);}};
-  await Promise.all(Array.from({length:Math.min(n,items.length)},run));
-}
-function btResponse(status,body){
-  return{ok:status<300,status,statusText:status<300?"OK":"Error",
-    json:async()=>body,text:async()=>body==null?"":JSON.stringify(body)};
-}
-async function sbFetch(url,opts={}){
-  try{
-    await btReady;
-    const method=(opts.method||"GET").toUpperCase();
-    const prefer=(opts.headers&&(opts.headers.Prefer||opts.headers.prefer))||"";
-    const wantRows=/return=representation/.test(prefer);
-    const q=btParse(url);
-    if(method==="GET")return btResponse(200,btSelect(q));
-    if(!STORE[q.table])throw new Error(`"${q.table}" is read-only`);
-    const now=new Date().toISOString();
-    if(method==="POST"){
-      const body=JSON.parse(opts.body||"[]");const list=Array.isArray(body)?body:[body];
-      const conflict=(q.params.get("on_conflict")||(/merge-duplicates/.test(prefer)?"id":"")).split(",").filter(Boolean);
-      const out=list.map(r=>{
-        const existing=conflict.length&&conflict.every(c=>r[c]!=null)
-          ?[...STORE[q.table].values()].find(x=>conflict.every(c=>String(x[c])===String(r[c]))):null;
-        return existing?{...existing,...r,id:existing.id,updated_at:now}
-          :{...(BT_DEFAULTS[q.table]||{}),...r,id:r.id||crypto.randomUUID(),created_at:r.created_at||now};
-      });
-      await btPool(out,r=>btWrite(q.table,r));
-      return btResponse(201,wantRows?out:null);
-    }
-    const hits=[...STORE[q.table].values()].filter(r=>q.filters.every(([c,e])=>btMatch(r,c,e)));
-    if(method==="PATCH"){
-      const patch=JSON.parse(opts.body||"{}");
-      const out=hits.map(r=>({...r,...patch,id:r.id,updated_at:now}));
-      await btPool(out,r=>btWrite(q.table,r));
-      return btResponse(200,wantRows?out:null);
-    }
-    if(method==="DELETE"){
-      await btPool(hits,r=>btDelete(q.table,r.id));
-      return btResponse(200,wantRows?hits:null);
-    }
-    throw new Error("Unsupported method "+method);
-  }catch(e){
-    console.error("BuildTrack data error:",e);
-    return btResponse(400,{message:e.message});
-  }
-}
-
-// ── Data helpers (same names the screens already use) ────────────────────────
-async function sbGet(path){
-  const r=await sbFetch(`${SURL}/rest/v1/${path}`,{headers:SH});
-  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||`HTTP ${r.status}`);}
-  return r.json();
-}
-async function sbPost(table,body){
-  const r=await sbFetch(`${SURL}/rest/v1/${table}`,{method:"POST",headers:{...SH,"Prefer":"resolution=merge-duplicates,return=representation"},body:JSON.stringify(body)});
-  const d=await r.json();
-  if(!r.ok)throw new Error(d.message||d.error||`HTTP ${r.status}`);
-  return d;
-}
+// Data, sign-in, Claude and files: see bt-hub.js (the Bison hub).
 
 // ── Dialogs (the artifact frame blocks alert/confirm) ────────────────────────
 function uiDialog(message,{ok="OK",cancel=null,danger=false}={}){
@@ -510,7 +307,7 @@ async function loadRef(){
   ]);
   DB={projects:proj,categories:cats,codes:codes,loaded:true};
   document.getElementById("conn-dot").style.background="var(--green)";
-  document.getElementById("conn-label").textContent=`Connected · ${proj.length} projects · ${codes.length} codes`;
+  document.getElementById("conn-label").textContent=`Connected to the Bison hub`;
 }
 
 // ── Formatting ───────────────────────────────────────────────────────────────
@@ -526,7 +323,8 @@ function showTab(tab){
   currentTab=tab;
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
-  document.getElementById("nav-"+tab).classList.add("active");
+  if(fieldMode()&&tab!=="field")tab="field";
+  document.getElementById("nav-"+tab)?.classList.add("active");
   const m=document.getElementById("main-content");
   m.style.animation="none";m.offsetHeight;m.style.animation="fadeIn .2s ease";
   if(tab==="dashboard")renderDashboard();
@@ -538,6 +336,7 @@ function showTab(tab){
   else if(tab==="co")renderCO();
   else if(tab==="ap")renderAP();
   else if(tab==="po")renderPO();
+  else if(tab==="field")renderField();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2241,9 +2040,7 @@ function buildProjects(){
       <h1 style="font-size:20px;font-weight:700">Projects</h1>
       <p style="font-size:13px;color:var(--text2);margin-top:2px">${activeCount} active · ${completedCount} completed</p>
     </div>
-    <button class="btn-primary" onclick="projState.showForm=true;projState.editingId=null;buildProjects()">
-      <i class="ti ti-plus" style="margin-right:6px"></i>Add project
-    </button>
+    <a class="btn" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" style="text-decoration:none">Homes are set up in the Job Tracker <i class="ti ti-arrow-left" style="transform:rotate(135deg)"></i></a>
   </div>
 
   ${error?`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${error}</div>`:""}
@@ -2273,10 +2070,10 @@ function buildProjects(){
   <div class="tbl-wrap">
     <table>
       <thead><tr>
-        <th>Address / job</th><th>Buyer</th><th>Lot</th><th>Start</th><th>Target close</th><th>Status</th><th style="text-align:right">Actions</th>
+        <th>Home</th><th>Subdivision</th><th>Type</th><th>Start</th><th>Closing</th><th>Status</th><th>PM</th>
       </tr></thead>
       <tbody>
-      ${allProjects.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">No projects yet. Click "Add project" to get started.</td></tr>`
+      ${allProjects.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">No homes yet. Homes are added in the Job Tracker.</td></tr>`
       :allProjects.map(p=>{
         const st=STATUSES.find(s=>s.v===p.status)||STATUSES[0];
         return`<tr>
@@ -2286,14 +2083,7 @@ function buildProjects(){
           <td style="color:var(--text2);white-space:nowrap">${p.start_date?new Date(p.start_date).toLocaleDateString():"—"}</td>
           <td style="color:var(--text2);white-space:nowrap">${p.target_close_date?new Date(p.target_close_date).toLocaleDateString():"—"}</td>
           <td><span class="pill ${st.cls}">${st.l}</span></td>
-          <td style="text-align:right;white-space:nowrap">
-            <button class="btn btn-sm" style="margin-right:6px" onclick="startEdit('${p.id}')"><i class="ti ti-edit" style="margin-right:4px"></i>Edit</button>
-            ${p.status==="active"
-              ?`<button class="btn btn-sm" style="margin-right:6px;color:var(--blue-text);border-color:var(--blue)" onclick="changeStatus('${p.id}','completed')"><i class="ti ti-circle-check" style="margin-right:4px"></i>Mark complete</button>`
-              :`<button class="btn btn-sm" style="margin-right:6px;color:var(--green-text);border-color:var(--green)" onclick="changeStatus('${p.id}','active')"><i class="ti ti-refresh" style="margin-right:4px"></i>Reactivate</button>`
-            }
-            <button class="btn btn-sm" style="color:var(--red-text);border-color:var(--red)" onclick="confirmDeleteProject('${p.id}','${p.address.replace(/'/g,"\\'")}')"><i class="ti ti-trash" style="margin-right:4px"></i>Delete</button>
-          </td>
+          <td style="color:var(--text2);white-space:nowrap">${esc(p.pm_name||"No PM")}</td>
         </tr>`;
       }).join("")}
       </tbody>
@@ -3460,29 +3250,13 @@ async function markAllPaidForProject(projectId, address){
 // ─────────────────────────────────────────────────────────────────────────────
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let qState={filter:"waiting",selId:null,edit:null,busy:false,msg:"",rejecting:false};
-let VIEWER={isOps:false,name:"",id:null,ready:false};
-let ASSETS=null;
-
-(async()=>{
-  try{
-    const C=window.claude;if(!C?.use)return;
-    const [u,a]=await Promise.all([C.use("user").catch(()=>null),C.use("assets").catch(()=>null)]);
-    ASSETS=a;
-    if(u){
-      const me=await u.me();
-      VIEWER={isOps:!!(me.isOwner||me.canEdit),name:me.name||"",id:me.id,ready:true};
-    }else VIEWER.ready=true;
-    if(currentTab==="invoice"&&invState.view==="queue")renderQueue();
-  }catch(e){console.warn("viewer lookup",e);}
-})();
-
 const qItems=()=>[...(STORE.inbox_queue?.values()||[])];
 const qWaiting=()=>qItems().filter(q=>q.status==="queued");
 const normName=s=>String(s||"").trim().toLowerCase();
 function qCanApprove(item){
   if(VIEWER.isOps)return true;
   const p=STORE.projects.get(item.project_id);
-  return !!(p&&p.pm_name&&VIEWER.name&&normName(p.pm_name)===normName(VIEWER.name));
+  return !!(p&&VIEWER.role==="project_manager"&&p.pm_id&&p.pm_id===VIEWER.id);
 }
 function qWho(item){
   const p=STORE.projects.get(item.project_id);
@@ -3523,7 +3297,7 @@ function renderQueue(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
     <div><h1>Invoice queue</h1>
-    <p style="color:var(--text2);margin-top:4px">Invoices Claude read from the accounting inbox. The home's PM or Operations approves each one before it counts as spent.</p></div>
+    <p style="color:var(--text2);margin-top:4px">Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent.</p></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-arrow-left"></i> Upload or enter by hand</button>
       ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
@@ -3532,7 +3306,7 @@ function renderQueue(){
   ${qState.msg?`<div class="alert ${qState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${qState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(qState.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="q-chips">
     ${chip("waiting","Waiting",waiting.length)}
-    ${VIEWER.isOps?"":chip("mine","Mine to approve",mine.length)}
+    ${VIEWER.role==="project_manager"?chip("mine","Mine to approve",mine.length):""}
     ${chip("approved","Approved",lists.approved.length)}
     ${chip("rejected","Rejected",lists.rejected.length)}
   </div>
@@ -3625,7 +3399,7 @@ function qReviewHTML(q){
 async function qRenderFile(q){
   const box=document.getElementById("q-file");if(!box)return;
   if(!q.file?.asset_id){box.innerHTML=`<div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)"><i class="ti ti-file-invoice" style="font-size:34px;display:block;margin-bottom:6px"></i>No invoice file attached</div>`;return;}
-  const url="/_blob/"+encodeURIComponent(q.file.asset_id);
+  let url;try{url=await btFileUrl(q.file.asset_id);}catch(e){box.innerHTML=`<p style="color:var(--text2);text-align:center;padding:2rem">Couldn't open the invoice file.</p>`;return;}
   const type=q.file.content_type||"";
   try{
     if(type.startsWith("image/")){box.innerHTML="";const img=document.createElement("img");img.src=url;img.alt="Invoice";img.style.cssText="width:100%;border-radius:6px";box.appendChild(img);return;}
@@ -3656,7 +3430,7 @@ async function qApprove(id){
     if(e.po_mode==="new"){
       const lines=Array.isArray(q.line_items)&&q.line_items.length&&Math.abs(q.line_items.reduce((s,l)=>s+num(l.amount),0)-amount)<0.02
         ?q.line_items.map(l=>({description:l.description,amount:num(l.amount)})):[{description:e.po_desc||e.vendor||"Invoice",amount}];
-      newPO=await poCreate({project_id:e.project_id,vendor:e.vendor,cost_code_id:e.cost_code_id,description:e.po_desc||"",lines,notes:"",source:"from_invoice"});
+      newPO=await poCreate({project_id:e.project_id,kind:e.po_kind||"material",reason:e.po_desc||("Invoice "+(e.invoice_number||"")+" from "+(e.vendor||"vendor")).trim(),vendor:e.vendor,cost_code_id:e.cost_code_id,lines,notes:"",source:"from_invoice"});
       poId=newPO.id;
     }
     const [inv]=await sbPost("invoices",{project_id:e.project_id,cost_code_id:e.cost_code_id,vendor:e.vendor.trim(),
@@ -3698,7 +3472,7 @@ Return ONLY a JSON object, no markdown:
 "costCode":"exactly one of: ${DB.codes.map(c=>c.code+" "+c.name).join(" | ")}",
 "lineItems":[{"description":"string","amount":number}],"confidence":"high|medium|low",
 "reason":"one or two plain sentences: which home and cost code you picked and what on the invoice made you pick them"}`;
-  const res=await SAMPLE(prompt,{images,modelTier:"default"});
+  const res=await SAMPLE(prompt,{images,modelTier:"default",json:true});
   let t=(res.text||"").replace(/```json|```/g,"").trim();const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a>=0&&b>a)t=t.slice(a,b+1);
   const d=JSON.parse(t);
   const pr=[...STORE.projects.values()].find(p=>p.address===d.home);
@@ -3716,7 +3490,7 @@ async function qAddFile(file){
   try{
     const [asset,fields]=await Promise.all([ASSETS.upload(file),qExtract(file)]);
     const id=crypto.randomUUID();const now=new Date().toISOString();
-    await btWrite("inbox_queue",{id,status:"queued",received_at:now,created_at:now,source:{from:"",subject:file.name,channel:"upload"},
+    await btWrite("inbox_queue",{id,status:"queued",channel:"upload",submitted_by:VIEWER.id,received_at:now,source:{from:"",subject:file.name},
       file:{asset_id:asset.id,name:file.name,content_type:asset.contentType||file.type},notes:"",...fields});
     qState.msg=`Added ${fields.vendor||file.name} to the queue.`;qState.filter="waiting";qState.selId=null;qState.edit=null;
     qOpen(id);
@@ -3725,26 +3499,12 @@ async function qAddFile(file){
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PURCHASE ORDERS: bt_purchase_orders. Numbered by home (e.g. 131NSL-001).
+// PURCHASE ORDERS: bt_purchase_orders. Numbered by the hub: street + job + L/M + count (e.g. NS01-M001).
 // Invoices point at a PO through po_id; what's invoiced is summed from them.
 // ─────────────────────────────────────────────────────────────────────────────
 let poState={filter:"open",home:"",selId:null,form:null,busy:false,msg:""};
 const poAll=()=>[...(STORE.purchase_orders?.values()||[])];
-function poPrefix(projectId){
-  const p=STORE.projects.get(projectId);if(!p)return"PO";
-  const a=String(p.address||"").replace(/\(.*?\)/g," ").trim();
-  const numPart=(a.match(/^\d+/)||[""])[0];
-  const words=a.replace(/^\d+\s*/,"").split(/\s+/).filter(w=>/^[A-Za-z]/.test(w));
-  let letters=words.map(w=>w[0].toUpperCase()).join("").slice(0,4);
-  if(!numPart&&words[0])letters=(words[0].slice(0,3)+words.slice(1).map(w=>w[0]).join("")).toUpperCase().slice(0,5);
-  const lot=String(p.lot_number||"").replace(/\D/g,"");
-  return (numPart||"")+(letters||"PO")+(!numPart&&lot?lot:"");
-}
-function poNextNumber(projectId){
-  const pre=poPrefix(projectId);
-  const used=poAll().filter(o=>String(o.po_number||"").startsWith(pre+"-")).map(o=>parseInt(String(o.po_number).split("-").pop(),10)||0);
-  return pre+"-"+String((used.length?Math.max(...used):0)+1).padStart(3,"0");
-}
+const PO_KIND={material:"Material",labor:"Labor"};
 function poInvoiced(poId){
   return [...STORE.invoices.values()].filter(i=>i.po_id===poId&&i.status==="approved").reduce((s,i)=>s+num(i.amount),0);
 }
@@ -3753,17 +3513,20 @@ function poLabel(po){
   return `${po.po_number} · ${po.vendor||"No vendor"} · ${fmt(poRemaining(po),2)} left of ${fmt(num(po.amount),2)}`;
 }
 async function poCreate(f){
+  const kind=f.kind==="labor"?"labor":"material";
+  const reason=String(f.reason||f.description||"").trim();
+  if(!reason)throw new Error("Say what the PO is for.");
   const lines=(f.lines||[]).map(l=>({description:String(l.description||"").trim(),amount:Math.round(num(l.amount)*100)/100})).filter(l=>l.description||l.amount);
   const amount=Math.round(lines.reduce((s,l)=>s+l.amount,0)*100)/100;
   if(!f.project_id)throw new Error("Choose a home for the PO.");
   if(!String(f.vendor||"").trim())throw new Error("Enter the vendor.");
   if(!(amount>0))throw new Error("Add at least one line with an amount.");
-  const now=new Date().toISOString();
-  const po={id:crypto.randomUUID(),po_number:poNextNumber(f.project_id),project_id:f.project_id,vendor:String(f.vendor).trim(),
-    cost_code_id:f.cost_code_id||null,description:String(f.description||"").trim(),lines,amount,status:"open",
-    notes:String(f.notes||"").trim(),created_at:now,created_by:VIEWER.id||null,source:f.source||"manual"};
-  await btWrite("purchase_orders",po);
-  return po;
+  const {data:num_,error}=await sb.rpc("bt_next_po_number",{p_job:f.project_id,p_kind:kind});
+  if(error)throw new Error(/Not allowed/.test(error.message)?"Only that home's PM, Operations or accounting can make a PO for it.":error.message);
+  const po={id:crypto.randomUUID(),po_number:num_,project_id:f.project_id,kind,vendor:String(f.vendor).trim(),
+    cost_code_id:f.cost_code_id||null,reason,lines,amount,status:"open",requested_by:VIEWER.id||null,
+    notes:String(f.notes||"").trim(),source:f.source||"manual"};
+  return await btWrite("purchase_orders",po);
 }
 async function poSetStatus(id,status){
   const po=STORE.purchase_orders.get(id);if(!po)return;
@@ -3783,8 +3546,9 @@ function poFormHTML(f,ns){
       <div class="fw"><label class="lbl" for="${ns}-proj">Home</label><select id="${ns}-proj" onchange="${ns}F().project_id=this.value;${ns}R()"><option value="">Choose a home</option>${projOpts}</select></div>
       <div class="fw"><label class="lbl" for="${ns}-vendor">Vendor</label><input id="${ns}-vendor" value="${esc(f.vendor||"")}" oninput="${ns}F().vendor=this.value"></div>
       <div class="fw"><label class="lbl" for="${ns}-code">Cost code</label><select id="${ns}-code" onchange="${ns}F().cost_code_id=this.value"><option value="">Choose a cost code</option>${DB.codes.map(c=>`<option value="${esc(c.id)}"${c.id===f.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
-      <div class="fw"><label class="lbl" for="${ns}-desc">What it's for</label><input id="${ns}-desc" placeholder="e.g. Framing lumber package" value="${esc(f.description||"")}" oninput="${ns}F().description=this.value"></div>
+      <div class="fw"><label class="lbl">Labor or material</label><div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button type="button" role="radio" aria-checked="${(f.kind||"material")===k}" class="${(f.kind||"material")===k?"on":""}" onclick="${ns}F().kind='${k}';${ns}R()">${PO_KIND[k]}</button>`).join("")}</div></div>
     </div>
+    <div class="fw"><label class="lbl" for="${ns}-desc">Why it's needed</label><input id="${ns}-desc" placeholder="e.g. Framing lumber package for the house" value="${esc(f.reason||f.description||"")}" oninput="${ns}F().reason=this.value"></div>
     <div class="po-lines">
       <div class="po-line po-line-h"><span>Line</span><span>Amount</span><span></span></div>
       ${(f.lines||[]).map((l,i)=>`<div class="po-line">
@@ -3815,7 +3579,7 @@ function renderPO(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div><h1>Purchase orders</h1><p style="color:var(--text2);margin-top:4px">POs numbered by home. Invoices linked to a PO count against it.</p></div>
-    <button class="btn-primary" onclick="poState.form={project_id:poState.home||'',vendor:'',cost_code_id:'',description:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO()"><i class="ti ti-plus"></i> New purchase order</button>
+    <button class="btn-primary" onclick="poState.form={project_id:poState.home||'',kind:'material',reason:'',vendor:'',cost_code_id:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO()"><i class="ti ti-plus"></i> New purchase order</button>
   </div>
   ${poState.msg?`<div class="alert ${poState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${poState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(poState.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="grid4" style="margin-top:16px">
@@ -3826,7 +3590,7 @@ function renderPO(){
   </div>
   ${poState.form?`<div class="card" style="margin-top:16px;border-color:var(--yellow)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
-      <h2 style="font-size:22px">New purchase order${poState.form.project_id?` <span style="color:var(--text2);font-size:17px">${esc(poNextNumber(poState.form.project_id))}</span>`:""}</h2>
+      <h2 style="font-size:22px">New purchase order <span style="color:var(--text2);font-size:15px;font-weight:500">gets the next ${esc((PO_KIND[poState.form.kind]||"Material").toLowerCase())} number for the home</span></h2>
       <button class="btn btn-sm" aria-label="Close" onclick="poState.form=null;renderPO()"><i class="ti ti-x"></i></button></div>
     ${poFormHTML(poState.form,"po")}
     <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;renderPO()">Cancel</button></div>
@@ -3841,7 +3605,7 @@ function renderPO(){
     ${rows.length===0?`<tr><td colspan="7"><div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)"><i class="ti ti-file-invoice" style="font-size:34px;display:block;margin-bottom:8px"></i><b style="color:var(--text);font-family:var(--head);font-size:20px">No ${poState.filter==="all"?"":poState.filter+" "}purchase orders</b><p style="margin-top:4px">Create one here, or from an invoice in the queue.</p></div></td></tr>`
     :rows.map(o=>{const p=STORE.projects.get(o.project_id),c=STORE.cost_codes.get(o.cost_code_id);const inv=poInvoiced(o.id),pct=num(o.amount)?Math.min(100,inv/num(o.amount)*100):0,over=inv>num(o.amount)+0.005;
       return`<tr class="clickable-row${o.id===poState.selId?" selected":""}" onclick="poState.selId=poState.selId==='${esc(o.id)}'?null:'${esc(o.id)}';poState.form=null;renderPO()">
-      <td><b>${esc(o.po_number)}</b></td><td>${p?esc(p.address):"—"}${p?.is_test?' <span class="pill pill-amber">Test</span>':""}</td><td>${esc(o.vendor)}</td><td>${c?esc(c.code+" "+c.name):"—"}</td>
+      <td style="white-space:nowrap"><b>${esc(o.po_number)}</b><small style="display:block;color:var(--text2)">${esc(PO_KIND[o.kind]||"")}</small></td><td>${p?esc(p.address):"—"}${p?.is_test?' <span class="pill pill-amber">Test</span>':""}</td><td>${esc(o.vendor)}</td><td>${c?esc(c.code+" "+c.name):"—"}</td>
       <td style="text-align:right;white-space:nowrap"><b>${fmt(num(o.amount),2)}</b></td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;background:${over?"var(--red)":"var(--green)"}"></div></div><span style="white-space:nowrap;font-size:14px;${over?"color:var(--red-text);font-weight:600":""}">${fmt(inv,2)}</span></div></td>
       <td>${o.status==="open"?'<span class="pill pill-blue">Open</span>':o.status==="closed"?'<span class="pill pill-green">Closed</span>':'<span class="pill">Void</span>'}</td></tr>`;}).join("")}
@@ -3854,7 +3618,9 @@ function poDetailHTML(o){
   return`<div class="card" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div><h2 style="font-size:24px">${esc(o.po_number)} <span style="font-size:17px;color:var(--text2)">· ${esc(o.vendor)}</span></h2>
-      <p style="color:var(--text2)">${p?esc(p.address):""}${c?` · ${esc(c.code+" "+c.name)}`:""}${o.description?` · ${esc(o.description)}`:""} · created ${qFmtDate(o.created_at)}</p></div>
+      <p style="color:var(--text2)">${p?esc(p.address):""} · ${esc(PO_KIND[o.kind]||"")}${c?` · ${esc(c.code+" "+c.name)}`:""}</p>
+      <p style="margin-top:4px">${esc(o.reason||"")}</p>
+      <p style="color:var(--text2);font-size:14px;margin-top:2px">Requested by ${esc(PEOPLE.get(o.requested_by)?.name||"someone")} · ${qFmtDate(o.created_at)}</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${o.status==="open"?`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','closed')">Close PO</button><button class="btn btn-sm" style="color:var(--red-text)" onclick="poSetStatus('${esc(o.id)}','void')">Void</button>`:`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','open')">Reopen</button>`}
         <button class="btn btn-sm" aria-label="Close details" onclick="poState.selId=null;renderPO()"><i class="ti ti-x"></i></button>
@@ -3895,8 +3661,9 @@ function qPOSectionHTML(q,e,open){
         ${over?`<p class="q-warn">This invoice is ${fmt(amt-poRemaining(linked),2)} more than what's left on ${esc(linked.po_number)}.</p>`:""}`
       :`<p style="color:var(--text2);font-size:14px">No open POs for this home yet. Pick "Create a PO from this invoice" instead.</p>`)
       :`<p style="color:var(--text2);font-size:14px">Choose the home first.</p>`):""}
-    ${mode==="new"?(e.project_id?`<p style="font-size:14px;color:var(--text2)">Approving creates <b style="color:var(--text)">${esc(poNextNumber(e.project_id))}</b> for ${fmt(amt,2)} to ${esc(e.vendor||"this vendor")}, using this invoice's home, cost code and line items, and links the invoice to it.</p>
-      <input aria-label="What the PO is for" placeholder="What it's for (optional)" value="${esc(e.po_desc||"")}" oninput="qState.edit.po_desc=this.value">`
+    ${mode==="new"?(e.project_id?`<div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button role="radio" aria-checked="${(e.po_kind||"material")===k}" class="${(e.po_kind||"material")===k?"on":""}" onclick="qState.edit.po_kind='${k}';renderQueue()">${PO_KIND[k]}</button>`).join("")}</div>
+      <input aria-label="Why it's needed" placeholder="Why it's needed, e.g. Trusses for the house" value="${esc(e.po_desc||"")}" oninput="qState.edit.po_desc=this.value">
+      <p style="font-size:14px;color:var(--text2)">Approving creates the next ${esc((PO_KIND[e.po_kind]||"Material").toLowerCase())} PO for this home for ${fmt(amt,2)} to ${esc(e.vendor||"this vendor")}, with this invoice's cost code and line items, and links the invoice to it.</p>`
       :`<p style="color:var(--text2);font-size:14px">Choose the home first.</p>`):""}
   </div>`;
 }
@@ -3917,17 +3684,98 @@ function qSuggestPO(item){
   return{po,why:same.length>1?`Closest of ${same.length} open POs from ${po.vendor} on this home, by amount left.`:`Open PO from ${po.vendor} on this home.`};
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// FIELD: field supervisors send in invoices and receipts. They never see costs:
+// only the form and what they sent in themselves. Each one goes to the home's PM.
+// ─────────────────────────────────────────────────────────────────────────────
+let fState={file:null,project_id:"",vendor:"",amount:"",date:"",note:"",busy:false,msg:"",reading:false};
+function fieldMode(){return VIEWER.role==="field_supervisor";}
+function applyRoleNav(){
+  const rail=document.querySelector("#rail nav");if(!rail)return;
+  const who=document.getElementById("bt-who");
+  if(who)who.textContent=(VIEWER.name||"Signed in")+" · "+({admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor"}[VIEWER.role]||"");
+  if(!fieldMode())return;
+  rail.innerHTML=`<div class="sub">Field</div>
+    <button class="nav-btn active" id="nav-field" onclick="showTab('field')"><i class="ti ti-upload"></i>Send in a receipt</button>`;
+}
+function renderField(){
+  const m=document.getElementById("main-content");
+  const homes=[...STORE.projects.values()].filter(p=>p.status==="active").sort((a,b)=>String(a.address).localeCompare(String(b.address)));
+  const mine=[...STORE.inbox_queue.values()].filter(q=>q.submitted_by===VIEWER.id).sort((a,b)=>String(b.received_at||"").localeCompare(String(a.received_at||""))).slice(0,30);
+  const pmFor=id=>STORE.projects.get(id)?.pm_name;
+  m.innerHTML=`
+  <h1>Send in a receipt</h1>
+  <p style="color:var(--text2);margin-top:4px">Take a photo of the invoice or receipt, pick the home, and send it. It goes to that home's PM to approve.</p>
+  ${fState.msg?`<div class="alert ${fState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:14px"><i class="ti ${fState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(fState.msg.replace(/^!/,""))}</div></div>`:""}
+  <div class="card" style="margin-top:16px;max-width:640px">
+    <label class="dropzone" style="display:block;padding:1.6rem">
+      <i class="ti ti-upload"></i>
+      <b style="font:700 20px var(--head)">${fState.file?esc(fState.file.name):"Take a photo or choose a file"}</b>
+      <p style="color:var(--text2);margin-top:4px">${fState.file?"Tap to choose a different one":"Photo or PDF"}</p>
+      <input type="file" accept="image/*,application/pdf" capture="environment" style="display:none" onchange="fPick(this.files[0])">
+    </label>
+    ${fState.reading?`<p style="margin-top:10px;color:var(--text2)"><i class="ti ti-loader"></i> Reading it…</p>`:""}
+    <div class="fw" style="margin-top:14px"><label class="lbl" for="f-home">Home</label>
+      <select id="f-home" onchange="fState.project_id=this.value;renderField()"><option value="">Choose the home</option>${homes.map(p=>`<option value="${esc(p.id)}"${p.id===fState.project_id?" selected":""}>${esc(p.address)}</option>`).join("")}</select>
+      ${fState.project_id?`<small style="color:var(--text2)">Goes to ${esc(pmFor(fState.project_id)||"Operations")} to approve</small>`:""}</div>
+    <div class="grid2">
+      <div class="fw"><label class="lbl" for="f-vendor">Store or vendor</label><input id="f-vendor" value="${esc(fState.vendor)}" oninput="fState.vendor=this.value"></div>
+      <div class="fw"><label class="lbl" for="f-amt">Total</label><input id="f-amt" type="number" step="0.01" inputmode="decimal" value="${esc(fState.amount)}" oninput="fState.amount=this.value"></div>
+      <div class="fw"><label class="lbl" for="f-date">Date</label><input id="f-date" type="date" value="${esc(fState.date)}" onchange="fState.date=this.value"></div>
+    </div>
+    <div class="fw"><label class="lbl" for="f-note">What was it for?</label><textarea id="f-note" rows="2" placeholder="e.g. Extra screws and caulk for trim" oninput="fState.note=this.value">${esc(fState.note)}</textarea></div>
+    <button class="btn-primary" ${fState.busy?"disabled":""} onclick="fSend()">${fState.busy?"Sending…":"Send to the PM"}</button>
+  </div>
+  <h2 style="font-size:20px;margin-top:26px">What you've sent in</h2>
+  <div class="tbl-wrap" style="margin-top:10px;max-width:820px"><table><thead><tr><th>Sent</th><th>Home</th><th>Vendor</th><th>Status</th></tr></thead><tbody>
+  ${mine.length?mine.map(q=>`<tr><td style="white-space:nowrap">${qFmtDate(q.received_at)}</td><td>${esc(STORE.projects.get(q.project_id)?.address||"—")}</td><td>${esc(q.vendor||"—")}</td>
+    <td>${q.status==="queued"?'<span class="pill pill-amber">Waiting on the PM</span>':q.status==="approved"?'<span class="pill pill-green">Approved</span>':`<span class="pill pill-red">Sent back</span> ${esc(q.reject_reason||"")}`}</td></tr>`).join("")
+  :`<tr><td colspan="4" style="text-align:center;padding:1.6rem;color:var(--text2)">Nothing sent in yet.</td></tr>`}
+  </tbody></table></div>`;
+}
+async function fPick(file){
+  if(!file)return;
+  fState.file=file;fState.msg="";fState.reading=true;renderField();
+  try{
+    const d=await qExtract(file);
+    if(!fState.vendor)fState.vendor=d.vendor;
+    if(!fState.amount&&d.amount)fState.amount=String(d.amount);
+    if(!fState.date)fState.date=d.invoice_date||"";
+    if(!fState.project_id&&d.project_id)fState.project_id=d.project_id;
+    fState.extracted=d;
+  }catch(e){console.warn("read receipt",e);}
+  fState.reading=false;renderField();
+}
+async function fSend(){
+  if(!fState.file){fState.msg="!Add a photo or file of the receipt first.";renderField();return;}
+  if(!fState.project_id){fState.msg="!Choose the home it's for.";renderField();return;}
+  fState.busy=true;fState.msg="";renderField();
+  try{
+    const asset=await ASSETS.upload(fState.file);
+    const d=fState.extracted||{};
+    await btWrite("inbox_queue",{id:crypto.randomUUID(),status:"queued",channel:"field",submitted_by:VIEWER.id,received_at:new Date().toISOString(),
+      source:{from:VIEWER.name,subject:"Sent in from the field"},file:{asset_id:asset.id,name:fState.file.name,content_type:asset.contentType||fState.file.type},
+      vendor:fState.vendor.trim(),amount:parseFloat(fState.amount)||null,invoice_date:fState.date||null,invoice_number:d.invoice_number||null,due_date:d.due_date||null,
+      project_id:fState.project_id,cost_code_id:d.cost_code_id||null,line_items:d.line_items||[],po_ref:d.po_ref||null,
+      notes:fState.note.trim(),confidence:d.confidence||null,reason:d.reason||null});
+    const pm=STORE.projects.get(fState.project_id)?.pm_name;
+    fState={file:null,project_id:"",vendor:"",amount:"",date:"",note:"",busy:false,reading:false,msg:`Sent. ${pm||"The PM"} will review it.`};
+  }catch(e){fState.busy=false;fState.msg="!Couldn't send it: "+e.message;}
+  renderField();
+}
+
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{
   try{
     await btReady;
     await loadRef();
+    applyRoleNav();
     qUpdateCount();
   }catch(e){
     document.getElementById("conn-dot").style.background="var(--red)";
     document.getElementById("conn-label").textContent=e.message||"Connection failed";
   }
-  showTab("dashboard");
+  showTab(fieldMode()?"field":"dashboard");
 })();
 </script>
 <!-- Bison app switcher: click the B mark to switch apps. Same block in every Bison app; only data-current differs. -->
@@ -3972,8 +3820,8 @@ function qSuggestPO(item){
 <script>
 {
   const APPS=[
-    {id:"jobtracker",name:"Job Tracker",desc:"Builds, tasks, inspections",url:"https://claude.ai/artifact/7YqZQWsXYSMy1GWHHsR6cr",ic:"JT",bg:"#2F5F8A",fg:"#fff"},
-    {id:"buildtrack",name:"BuildTrack",desc:"Job costs, invoices, budgets",url:"https://claude.ai/artifact/5VZWNbFeLumsu8DRTQCv9K",ic:"BT",bg:"#2E7D4F",fg:"#fff"},
+    {id:"jobtracker",name:"Job Tracker",desc:"Builds, tasks, inspections",url:"https://bisondevelopments-bt.github.io/bison-job-tracker/",ic:"JT",bg:"#2F5F8A",fg:"#fff"},
+    {id:"buildtrack",name:"BuildTrack",desc:"Job costs, invoices, budgets",url:"https://bisondevelopments-bt.github.io/Construction-invoice-processor/",ic:"BT",bg:"#2E7D4F",fg:"#fff"},
     {id:"leadgen",name:"Lot Pipeline",desc:"Lead gen: lots and deals",url:"https://claude.ai/artifact/Jq1oQk5tejbRUp5WAYiNbo",ic:"LP",bg:"#F5B700",fg:"#1D2733"},
   ];
   const root=document.getElementById("bxsw-root");
