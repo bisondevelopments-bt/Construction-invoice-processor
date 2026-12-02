@@ -234,7 +234,7 @@ const LOGIN_CSS = `<style>
 #bt-login .b{display:flex;align-items:center;gap:10px;font:700 24px "Barlow Semi Condensed","Barlow",system-ui,sans-serif}
 #bt-login .m{width:32px;height:32px;background:#F5B700;border-radius:5px;display:grid;place-items:center;font-size:19px}
 #bt-login label{display:grid;gap:4px;font-size:14px;font-weight:600;color:#5C6975}
-#bt-login input{font:inherit;padding:10px 12px;border:1px solid #D2D8D5;border-radius:6px;color:#1D2733;min-height:44px}
+#bt-login input{font:inherit;padding:10px 12px;border:1px solid #D2D8D5;border-radius:6px;color:#1D2733;background:#fff;min-height:44px;width:100%;color-scheme:light}
 #bt-login button{font:inherit;font-weight:700;border:0;border-radius:6px;padding:11px;background:#F5B700;color:#1D2733;min-height:44px;cursor:pointer}
 #bt-login .link{background:none;color:#2F5F8A;font-weight:600;padding:4px;min-height:0}
 #bt-login .msg{font-size:14px;color:#B83227;min-height:1em;margin:0}
