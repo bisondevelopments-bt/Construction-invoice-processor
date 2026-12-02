@@ -212,6 +212,12 @@
   .po-lines{display:grid;gap:6px}
   .po-line{display:grid;grid-template-columns:minmax(0,1fr) 150px 44px;gap:8px;align-items:center}
   .po-line-h{font-size:13px;font-weight:600;color:var(--text2)}
+  /* Vendor picker */
+  .vp-box{position:fixed;z-index:1500;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px;max-height:320px;overflow:auto}
+  .vp-it{padding:8px 10px;border-radius:6px;cursor:pointer;min-height:40px;display:flex;flex-direction:column;justify-content:center}
+  .vp-it b{font-weight:600}.vp-it small{color:var(--text2);font-size:13px}
+  .vp-it.on,.vp-it:hover{background:var(--yellow-soft)}
+  .vp-add{flex-direction:row;align-items:center;gap:6px;color:var(--blue-text);font-weight:600;border-top:1px solid var(--border);margin-top:2px}
   /* Dialogs and PDF pages */
   .bt-modal{position:fixed;inset:0;background:rgba(20,26,32,.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
   .bt-modal-card{background:var(--bg);color:var(--text);border-radius:10px;padding:20px 22px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
@@ -694,7 +700,7 @@ function renderInvoice(){
     <div class="card" style="margin-bottom:14px">
       <p class="section-label">Charge details</p>
       <div class="grid2">
-        <div class="fw"><label class="lbl">Vendor / payee *</label><input id="m-vendor" placeholder="e.g. Home Depot, John Smith" value="${md.vendor||""}" oninput="updateManualBtn()"></div>
+        <div class="fw"><label class="lbl">Vendor / payee *</label><input id="m-vendor" data-vendor placeholder="e.g. Home Depot, John Smith" value="${md.vendor||""}" oninput="updateManualBtn()"></div>
         <div class="fw"><label class="lbl">Reference # <span style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">(optional)</span></label><input id="m-ref" placeholder="Receipt #, check #, etc." value="${md.ref||""}"></div>
         <div class="fw"><label class="lbl">Date *</label><input id="m-date" type="date" value="${md.date||new Date().toISOString().split('T')[0]}"></div>
         <div class="fw"><label class="lbl">Amount *</label><input id="m-amount" type="number" step="0.01" placeholder="0.00" value="${md.totalAmount||""}" style="font-weight:700;font-size:16px" oninput="updateManualBtn()"></div>
@@ -830,7 +836,7 @@ function renderInvoice(){
         <div class="card" style="margin-bottom:14px">
           <p class="section-label">Invoice details</p>
           <div class="grid2">
-            <div class="fw"><label class="lbl">Vendor</label><input id="f-v" value="${editData.vendor||""}"></div>
+            <div class="fw"><label class="lbl">Vendor</label><input id="f-v" data-vendor value="${editData.vendor||""}"></div>
             <div class="fw"><label class="lbl">Invoice #</label><input id="f-n" value="${editData.invoiceNumber||""}" placeholder="—"></div>
             <div class="fw"><label class="lbl">Invoice date</label><input id="f-d" value="${editData.invoiceDate||""}" placeholder="MM/DD/YYYY"></div>
             <div class="fw"><label class="lbl">Due date</label><input id="f-dd" value="${editData.dueDate||""}" placeholder="MM/DD/YYYY"></div>
@@ -3370,7 +3376,7 @@ function qReviewHTML(q){
       <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>
       ${dupes.length?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Possible duplicate.</b> ${dupes.slice(0,3).map(d=>`${esc(d.vendor)} ${d.invoice_number?"#"+esc(d.invoice_number):""} · ${fmt(num(d.amount),2)} · ${qFmtDate(d.invoice_date)}`).join("<br>")}</div></div>`:""}
       <div class="grid2">
-        <div class="fw"><label class="lbl" for="qe-vendor">Vendor</label><input id="qe-vendor" value="${esc(e.vendor)}"${dis} oninput="qState.edit.vendor=this.value"></div>
+        <div class="fw"><label class="lbl" for="qe-vendor">Vendor</label><input id="qe-vendor" data-vendor value="${esc(e.vendor)}"${dis} oninput="qState.edit.vendor=this.value"></div>
         <div class="fw"><label class="lbl" for="qe-num">Invoice #</label><input id="qe-num" value="${esc(e.invoice_number)}"${dis} oninput="qState.edit.invoice_number=this.value"></div>
         <div class="fw"><label class="lbl" for="qe-date">Invoice date</label><input id="qe-date" type="date" value="${esc(e.invoice_date)}"${dis} onchange="qState.edit.invoice_date=this.value"></div>
         <div class="fw"><label class="lbl" for="qe-due">Due date</label><input id="qe-due" type="date" value="${esc(e.due_date)}"${dis} onchange="qState.edit.due_date=this.value"></div>
@@ -3544,7 +3550,7 @@ function poFormHTML(f,ns){
   return`
     <div class="grid2">
       <div class="fw"><label class="lbl" for="${ns}-proj">Home</label><select id="${ns}-proj" onchange="${ns}F().project_id=this.value;${ns}R()"><option value="">Choose a home</option>${projOpts}</select></div>
-      <div class="fw"><label class="lbl" for="${ns}-vendor">Vendor</label><input id="${ns}-vendor" value="${esc(f.vendor||"")}" oninput="${ns}F().vendor=this.value"></div>
+      <div class="fw"><label class="lbl" for="${ns}-vendor">Vendor</label><input id="${ns}-vendor" data-vendor value="${esc(f.vendor||"")}" oninput="${ns}F().vendor=this.value"></div>
       <div class="fw"><label class="lbl" for="${ns}-code">Cost code</label><select id="${ns}-code" onchange="${ns}F().cost_code_id=this.value"><option value="">Choose a cost code</option>${DB.codes.map(c=>`<option value="${esc(c.id)}"${c.id===f.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
       <div class="fw"><label class="lbl">Labor or material</label><div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button type="button" role="radio" aria-checked="${(f.kind||"material")===k}" class="${(f.kind||"material")===k?"on":""}" onclick="${ns}F().kind='${k}';${ns}R()">${PO_KIND[k]}</button>`).join("")}</div></div>
     </div>
@@ -3719,7 +3725,7 @@ function renderField(){
       <select id="f-home" onchange="fState.project_id=this.value;renderField()"><option value="">Choose the home</option>${homes.map(p=>`<option value="${esc(p.id)}"${p.id===fState.project_id?" selected":""}>${esc(p.address)}</option>`).join("")}</select>
       ${fState.project_id?`<small style="color:var(--text2)">Goes to ${esc(pmFor(fState.project_id)||"Operations")} to approve</small>`:""}</div>
     <div class="grid2">
-      <div class="fw"><label class="lbl" for="f-vendor">Store or vendor</label><input id="f-vendor" value="${esc(fState.vendor)}" oninput="fState.vendor=this.value"></div>
+      <div class="fw"><label class="lbl" for="f-vendor">Store or vendor</label><input id="f-vendor" data-vendor value="${esc(fState.vendor)}" oninput="fState.vendor=this.value"></div>
       <div class="fw"><label class="lbl" for="f-amt">Total</label><input id="f-amt" type="number" step="0.01" inputmode="decimal" value="${esc(fState.amount)}" oninput="fState.amount=this.value"></div>
       <div class="fw"><label class="lbl" for="f-date">Date</label><input id="f-date" type="date" value="${esc(fState.date)}" onchange="fState.date=this.value"></div>
     </div>
@@ -3763,6 +3769,68 @@ async function fSend(){
   }catch(e){fState.busy=false;fState.msg="!Couldn't send it: "+e.message;}
   renderField();
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VENDOR PICKER: any <input data-vendor> suggests vendors from the hub's shared
+// master list as you type ("Cu…" → Cumberland Supply). Pick one, or add a new one.
+// ─────────────────────────────────────────────────────────────────────────────
+const VP={input:null,box:null,items:[],sel:-1};
+function vpMatches(q){
+  const k=String(q||"").trim().toLowerCase();
+  const all=[...(STORE.vendors?.values()||[])].filter(v=>v.company);
+  if(!k)return all.sort((a,b)=>String(a.company).localeCompare(String(b.company))).slice(0,8);
+  const starts=[],words=[],has=[];
+  for(const v of all){
+    const c=String(v.company).toLowerCase(),ct=String(v.contact||"").toLowerCase();
+    if(c.startsWith(k))starts.push(v);
+    else if(c.split(/[\s&,.-]+/).some(w=>w.startsWith(k)))words.push(v);
+    else if(c.includes(k)||ct.includes(k))has.push(v);
+  }
+  const by=(a,b)=>String(a.company).localeCompare(String(b.company));
+  return [...starts.sort(by),...words.sort(by),...has.sort(by)].slice(0,8);
+}
+function vpClose(){VP.box?.remove();VP.box=null;VP.items=[];VP.sel=-1;if(VP.input)VP.input.setAttribute("aria-expanded","false");}
+function vpOpen(input){
+  VP.input=input;
+  const q=input.value.trim();
+  const list=vpMatches(q);
+  const exact=q&&vendorByName(q);
+  VP.items=list.map(v=>({type:"v",v}));
+  if(q&&!exact)VP.items.push({type:"add",name:q});
+  if(!VP.items.length){vpClose();return;}
+  if(!VP.box){VP.box=document.createElement("div");VP.box.className="vp-box";VP.box.id="vp-box";VP.box.setAttribute("role","listbox");document.body.appendChild(VP.box);
+    VP.box.addEventListener("mousedown",e=>{e.preventDefault();const it=e.target.closest("[data-i]");if(it)vpPick(+it.dataset.i);});}
+  VP.sel=Math.min(VP.sel,VP.items.length-1);
+  VP.box.innerHTML=VP.items.map((it,i)=>it.type==="v"
+    ?`<div class="vp-it${i===VP.sel?" on":""}" role="option" aria-selected="${i===VP.sel}" data-i="${i}"><b>${esc(it.v.company)}</b>${it.v.contact||it.v.area||(it.v.types||[]).length?`<small>${esc([it.v.contact,it.v.area,(it.v.types||[]).slice(0,2).join(", ")].filter(Boolean).join(" · "))}</small>`:""}</div>`
+    :`<div class="vp-it vp-add${i===VP.sel?" on":""}" role="option" aria-selected="${i===VP.sel}" data-i="${i}"><i class="ti ti-plus"></i> Add “${esc(it.name)}” as a new vendor</div>`).join("");
+  const r=input.getBoundingClientRect();
+  Object.assign(VP.box.style,{left:r.left+"px",top:(r.bottom+4)+"px",width:Math.max(r.width,260)+"px"});
+  input.setAttribute("aria-expanded","true");input.setAttribute("aria-controls","vp-box");
+}
+async function vpPick(i){
+  const it=VP.items[i],input=VP.input;if(!it||!input)return;
+  let name;
+  if(it.type==="add"){
+    try{const v=await addVendor(it.name);name=v.company;}
+    catch(e){vpClose();uiAlert(e.message);return;}
+  }else name=it.v.company;
+  input.value=name;
+  vpClose();
+  input.dispatchEvent(new Event("input",{bubbles:true}));
+  input.dispatchEvent(new Event("change",{bubbles:true}));
+}
+document.addEventListener("focusin",e=>{const t=e.target.closest?.("input[data-vendor]");if(t&&!t.disabled){t.setAttribute("autocomplete","off");t.setAttribute("role","combobox");VP.sel=-1;vpOpen(t);}});
+document.addEventListener("input",e=>{const t=e.target.closest?.("input[data-vendor]");if(t&&e.isTrusted){VP.sel=-1;vpOpen(t);}});
+document.addEventListener("focusout",e=>{if(e.target.closest?.("input[data-vendor]"))setTimeout(()=>{if(document.activeElement!==VP.input)vpClose();},120);});
+document.addEventListener("keydown",e=>{
+  if(!VP.box||e.target!==VP.input)return;
+  if(e.key==="ArrowDown"){e.preventDefault();VP.sel=(VP.sel+1)%VP.items.length;vpOpen(VP.input);}
+  else if(e.key==="ArrowUp"){e.preventDefault();VP.sel=(VP.sel-1+VP.items.length)%VP.items.length;vpOpen(VP.input);}
+  else if(e.key==="Enter"&&VP.sel>=0){e.preventDefault();vpPick(VP.sel);}
+  else if(e.key==="Escape"){vpClose();}
+});
+window.addEventListener("scroll",()=>{if(VP.box&&VP.input)vpOpen(VP.input);},true);
 
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{

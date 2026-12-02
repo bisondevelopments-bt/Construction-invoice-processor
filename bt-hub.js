@@ -18,12 +18,12 @@ let BTDB = null, SAMPLE = null, DOWNLOADS = null, ASSETS = null;
 let ME = null;                                   // the signed-in person (hub people row)
 let VIEWER = { isOps: false, name: "", id: null, role: null, ready: false };
 const STORE = {};
-const BT_TABLES = ["projects", "cost_categories", "cost_codes", "invoices", "budget_lines", "change_orders", "inbox_queue", "purchase_orders"];
+const BT_TABLES = ["projects", "cost_categories", "cost_codes", "invoices", "budget_lines", "change_orders", "inbox_queue", "purchase_orders", "vendors"];
 BT_TABLES.forEach(t => STORE[t] = new Map());
 const num = v => Number(v) || 0;
 
 /* ---------- table and column names: app <-> hub ---------- */
-const HUB_TABLE = { projects: "jobs", project_summary: "bt_job_summary", budget_vs_actual: "bt_budget_vs_actual" };
+const HUB_TABLE = { projects: "jobs", project_summary: "bt_job_summary", budget_vs_actual: "bt_budget_vs_actual", vendors: "vendors" };
 const hubTable = t => HUB_TABLE[t] || ("bt_" + t);
 const IS_JOBS = t => t === "projects" || t === "project_summary";
 const COLS = {
@@ -76,9 +76,26 @@ function rowToHub(table, r) {
     if (allow && !allow.has(hk)) continue;
     o[hk] = (v === "" && (DATE_COLS.has(hk) || hk.endsWith("_id"))) ? null : v;
   }
+  if (allow && allow.has("vendor_id") && o.vendor && !o.vendor_id) { const v = vendorByName(o.vendor); if (v) o.vendor_id = v.id; }
   if (table === "invoices" && o.source && typeof o.source !== "string") o.source = "manual";
   if (table === "invoices" && o.source === "inbox_queue") o.source = "inbox";
   return o;
+}
+
+/* ---------- vendors: the hub's shared master list ---------- */
+const vKey = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+function vendorByName(name) {
+  const k = vKey(name); if (!k) return null;
+  for (const v of (STORE.vendors || new Map()).values()) if (vKey(v.company) === k) return v;
+  return null;
+}
+async function addVendor(company) {
+  const name = String(company || "").trim(); if (!name) throw new Error("Type the vendor's name first.");
+  const have = vendorByName(name); if (have) return have;
+  const { data, error } = await sb.from("vendors").insert({ company: name }).select().single();
+  if (error) throw new Error(/row-level security/i.test(error.message) ? "You don't have permission to add vendors." : error.message);
+  STORE.vendors.set(String(data.id), data);
+  return data;
 }
 
 /* ---------- REST calls in the old style, sent to the hub ---------- */
