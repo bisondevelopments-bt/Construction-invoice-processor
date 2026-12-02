@@ -543,16 +543,17 @@ function getStatus(p){
 function buildDashboard(){
   const m=document.getElementById("main-content");
   const{projects,breakdown}=dashData;
-  const totalBudget=projects.reduce((s,p)=>s+Number(p.total_budget||0),0);
-  const totalSpent=projects.reduce((s,p)=>s+Number(p.total_spent||0),0);
-  const attn=projects.filter(p=>["over","risk"].includes(getStatus(p))).length;
+  const real=projects.filter(p=>!p.is_test),nTest=projects.length-real.length;
+  const totalBudget=real.reduce((s,p)=>s+Number(p.total_budget||0),0);
+  const totalSpent=real.reduce((s,p)=>s+Number(p.total_spent||0),0);
+  const attn=real.filter(p=>["over","risk"].includes(getStatus(p))).length;
   const selP=projects.find(p=>p.id===dashSelId);
   const selRows=breakdown.filter(r=>r.project===selP?.address&&Number(r.budgeted)>0);
 
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
     <div><h1 style="font-size:20px;font-weight:700">Project Cost Dashboard</h1>
-    <p style="font-size:13px;color:var(--text2);margin-top:2px">Live · ${projects.length} active projects · ${new Date().toLocaleTimeString()}</p></div>
+    <p style="font-size:13px;color:var(--text2);margin-top:2px">Live · ${real.length} active projects${nTest?` · ${nTest} test home${nTest>1?"s":""} not counted in totals`:""} · ${new Date().toLocaleTimeString()}</p></div>
     <button class="btn btn-sm" onclick="renderDashboard()"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh</button>
   </div>
 
@@ -613,7 +614,7 @@ function buildDashboard(){
     const tr=document.createElement("tr");
     tr.className="clickable-row"+(p.id===dashSelId?" selected":"");
     tr.innerHTML=`
-      <td style="font-weight:600">${p.address}</td>
+      <td style="font-weight:600">${p.address}${p.is_test?' <span class="pill pill-amber">Test</span>':""}</td>
       <td>${fmt(p.total_budget)}</td>
       <td>${fmt(p.total_spent)}</td>
       <td><div style="display:flex;align-items:center;gap:10px">
@@ -2178,7 +2179,7 @@ let projState={allProjects:[],editingId:null,showForm:false,saving:false,error:"
 const STATUSES=[{v:"active",l:"Active",cls:"pill-green"},{v:"completed",l:"Completed",cls:"pill-blue"},{v:"on_hold",l:"On hold",cls:"pill-amber"}];
 
 async function loadAllProjects(){
-  const data=await sbGet("projects?order=status.asc,address.asc&select=id,address,buyer_name,lot_number,start_date,target_close_date,status,created_at");
+  const data=await sbGet("projects?order=status.asc,address.asc&select=id,address,buyer_name,lot_number,start_date,target_close_date,status,created_at,is_test");
   projState.allProjects=data;
 }
 
@@ -2228,6 +2229,7 @@ function buildProjects(){
       <div class="fw"><label class="lbl">Start date</label><input id="pf-start" type="date" value="${editing?.start_date||""}"></div>
       <div class="fw"><label class="lbl">Target close date</label><input id="pf-close" type="date" value="${editing?.target_close_date||""}"></div>
     </div>
+    <label style="display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:15px;cursor:pointer"><input id="pf-test" type="checkbox"${editing?.is_test?" checked":""}> Test home: use it for practice, leave it out of totals and reports</label>
     <div style="display:flex;gap:10px;margin-top:4px">
       <button class="btn-success" ${saving?"disabled":""} onclick="saveProject('${editing?.id||""}')">${saving?"Saving…":editing?"Save changes":"Create project"}</button>
       <button class="btn" onclick="projState.showForm=false;projState.editingId=null;projState.error='';buildProjects()">Cancel</button>
@@ -2244,7 +2246,7 @@ function buildProjects(){
       :allProjects.map(p=>{
         const st=STATUSES.find(s=>s.v===p.status)||STATUSES[0];
         return`<tr>
-          <td style="font-weight:600">${p.address}</td>
+          <td style="font-weight:600">${p.address}${p.is_test?' <span class="pill pill-amber">Test</span>':""}</td>
           <td style="color:var(--text2)">${p.buyer_name||"—"}</td>
           <td style="color:var(--text2)">${p.lot_number||"—"}</td>
           <td style="color:var(--text2);white-space:nowrap">${p.start_date?new Date(p.start_date).toLocaleDateString():"—"}</td>
@@ -2386,6 +2388,7 @@ async function saveProject(existingId){
     status:g("pf-status")||"active",
     start_date:g("pf-start")||null,
     target_close_date:g("pf-close")||null,
+    is_test:!!document.getElementById("pf-test")?.checked,
   };
 
   projState.saving=true;projState.error="";buildProjects();
@@ -3275,7 +3278,7 @@ async function renderAP(){
   try{
     const[invoices,projects,codes]=await Promise.all([
       sbGet(`invoices?payment_status=eq.unpaid&status=eq.approved&order=invoice_date.asc&select=id,project_id,cost_code_id,vendor,invoice_number,invoice_date,due_date,amount,notes`),
-      sbGet(`projects?select=id,address`),
+      sbGet(`projects?select=id,address,is_test`),
       sbGet(`cost_codes?select=id,name`),
     ]);
     buildAP(invoices,projects,codes);
@@ -3286,9 +3289,10 @@ async function renderAP(){
 
 function buildAP(invoices, projects, codes){
   const m=document.getElementById("main-content");
-  const projMap={};projects.forEach(p=>projMap[p.id]=p.address);
+  const projMap={};projects.forEach(p=>projMap[p.id]=p.address+(p.is_test?" (test)":""));
+  const testIds=new Set(projects.filter(p=>p.is_test).map(p=>p.id));
   const codeMap={};codes.forEach(c=>codeMap[c.id]=c.name);
-  const total=invoices.reduce((s,r)=>s+Number(r.amount||0),0);
+  const total=invoices.filter(r=>!testIds.has(r.project_id)).reduce((s,r)=>s+Number(r.amount||0),0);
 
   // Group by project
   const byProj={};
