@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Construction Cost Tracker</title>
+<title>BuildTrack</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
@@ -42,7 +42,7 @@
   .logo{font-size:15px;font-weight:600;color:var(--text);padding:16px 0;margin-right:32px;white-space:nowrap}
   .logo span{color:var(--blue)}
   nav{display:flex;gap:0}
-  .nav-btn{padding:18px 18px;font-size:13px;font-weight:500;color:var(--text2);background:none;border:none;cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;white-space:nowrap}
+  .nav-btn{padding:18px 10px;font-size:13px;font-weight:500;color:var(--text2);background:none;border:none;cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;white-space:nowrap}
   .nav-btn:hover{color:var(--text)}
   .nav-btn.active{color:var(--blue);border-bottom-color:var(--blue)}
   .nav-btn i{margin-right:6px;font-size:15px;vertical-align:-2px}
@@ -88,6 +88,29 @@
   .alert-warn{background:var(--amber-bg);color:var(--amber-text)}
   .alert-err{background:var(--red-bg);color:var(--red-text)}
   .alert-ok{background:var(--green-bg);color:var(--green-text)}
+  .alert-info{background:var(--blue-bg);color:var(--blue-text)}
+
+  /* Sign-in */
+  #auth-screen{display:none;min-height:100vh;align-items:center;justify-content:center;background:var(--bg2);padding:24px}
+  .auth-card{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-lg);padding:28px;width:100%;max-width:360px}
+  .auth-card .logo{padding:0;margin:0}
+  .auth-sub{color:var(--text2);font-size:13px;margin-bottom:18px}
+  .auth-label{display:block;font-size:12px;font-weight:500;color:var(--text2);margin-bottom:12px}
+  .auth-label input{display:block;width:100%;margin-top:4px;padding:9px 11px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:14px}
+  .auth-link{display:block;margin:14px auto 0;background:none;border:none;color:var(--blue);font-size:13px;cursor:pointer}
+  #conn-label{display:none}
+  #conn-status{flex-shrink:0}
+  header nav{min-width:0;overflow-x:auto;scrollbar-width:none}
+  #user-chip{flex-shrink:0;white-space:nowrap;position:relative;margin-left:16px;cursor:pointer;font-size:12px;text-align:right;line-height:1.3;padding:6px 8px;border-radius:var(--radius)}
+  #user-chip:hover{background:var(--bg2)}
+  #user-name{font-weight:600;color:var(--text)}
+  #user-role{color:var(--text3)}
+  #user-menu{display:none;position:absolute;right:0;top:100%;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius);min-width:180px;box-shadow:0 6px 20px rgba(0,0,0,.12);z-index:200;text-align:left}
+  #user-menu button{display:block;width:100%;padding:10px 14px;background:none;border:none;color:var(--text);font-size:13px;text-align:left;cursor:pointer}
+  #user-menu button:hover{background:var(--bg2)}
+  .po-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:300;padding:20px}
+  .po-dialog{background:var(--bg);border-radius:var(--radius-lg);padding:24px;width:100%;max-width:460px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .team-input{padding:6px 8px;border:1px solid var(--border2);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;width:100%}
 
   /* Tables */
   .tbl-wrap{border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
@@ -132,7 +155,8 @@
 </style>
 </head>
 <body>
-<div class="app">
+<div id="auth-screen"></div>
+<div class="app" style="display:none">
   <header>
     <div class="logo">Build<span>Track</span></div>
     <nav>
@@ -144,10 +168,19 @@
       <button class="nav-btn" id="nav-data" onclick="showTab('data')"><i class="ti ti-database"></i>Data Manager</button>
       <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change Orders</button>
       <button class="nav-btn" id="nav-ap" onclick="showTab('ap')"><i class="ti ti-cash"></i>Accounts Payable</button>
+      <button class="nav-btn" id="nav-po" onclick="showTab('po')"><i class="ti ti-receipt"></i>POs</button>
+      <button class="nav-btn" id="nav-team" onclick="showTab('team')" style="display:none"><i class="ti ti-users"></i>Team</button>
     </nav>
     <div style="margin-left:auto;font-size:12px;color:var(--text2);display:flex;align-items:center" id="conn-status">
       <span class="connected-dot" id="conn-dot" style="background:var(--amber)"></span>
       <span id="conn-label">Connecting…</span>
+    </div>
+    <div id="user-chip" onclick="toggleUserMenu()">
+      <div id="user-name"></div><div id="user-role"></div>
+      <div id="user-menu">
+        <button onclick="showSetPassword('Choose a new password.')"><i class="ti ti-key" style="margin-right:6px"></i>Change password</button>
+        <button onclick="signOut()"><i class="ti ti-logout" style="margin-right:6px"></i>Sign out</button>
+      </div>
     </div>
   </header>
   <main id="main-content"></main>
@@ -170,6 +203,244 @@ async function sbPost(table,body){
   const d=await r.json();
   if(!r.ok)throw new Error(d.message||d.error||`HTTP ${r.status}`);
   return d;
+}
+
+// ── Sign-in (individual accounts) ───────────────────────────────────────────
+// Each person signs in with their own email and password (Supabase Auth).
+// Their role lives in the shared "people" table used by every Bison app.
+// The database rules are what actually protect the data; hiding tabs here
+// just keeps the screen simple.
+const ROLE_LABEL={admin:"Admin",accounting:"Accounting",project_manager:"Project Manager",field_supervisor:"Field Supervisor"};
+const ALL_TABS=["dashboard","invoice","budget","projects","spend","data","co","ap","po"];
+const TABS_BY_ROLE={
+  admin:[...ALL_TABS,"team"],
+  accounting:ALL_TABS,
+  project_manager:["dashboard","projects","co","po"],   // view only for now, but can create POs
+};
+const CAN_EDIT=r=>r==="admin"||r==="accounting";
+const AUTH={s:null,me:null,refreshing:null};
+const SESSION_KEY="bt_session";
+
+function saveSession(s){
+  AUTH.s=s;
+  try{s?localStorage.setItem(SESSION_KEY,JSON.stringify(s)):localStorage.removeItem(SESSION_KEY);}catch(e){}
+}
+function loadSession(){try{return JSON.parse(localStorage.getItem(SESSION_KEY)||"null");}catch(e){return null;}}
+function jwtSub(t){try{return JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub;}catch(e){return null;}}
+function toSession(d){return{access_token:d.access_token,refresh_token:d.refresh_token,expires_at:d.expires_at||Math.floor(Date.now()/1000)+(+d.expires_in||3600)};}
+
+const _fetch=window.fetch.bind(window);
+async function authCall(path,body,method="POST",token){
+  const h={"apikey":SKEY,"Content-Type":"application/json"};
+  if(token)h.Authorization="Bearer "+token;
+  const r=await _fetch(`${SURL}/auth/v1/${path}`,{method,headers:h,body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error_description||d.msg||d.message||d.error||`HTTP ${r.status}`);
+  return d;
+}
+async function refreshSession(){
+  if(!AUTH.s||!AUTH.s.refresh_token)return false;
+  if(!AUTH.refreshing){
+    AUTH.refreshing=authCall("token?grant_type=refresh_token",{refresh_token:AUTH.s.refresh_token})
+      .then(d=>{saveSession(toSession(d));return true;})
+      .catch(()=>false)
+      .finally(()=>{AUTH.refreshing=null;});
+  }
+  return AUTH.refreshing;
+}
+async function ensureFresh(){
+  if(AUTH.s&&AUTH.s.expires_at-Date.now()/1000<120)await refreshSession();
+}
+
+// Every database call goes out as the signed-in person.
+window.fetch=async(url,opts={})=>{
+  if(typeof url!=="string"||!url.startsWith(SURL+"/rest/v1/"))return _fetch(url,opts);
+  const method=(opts.method||"GET").toUpperCase();
+  const isPeople=url.startsWith(SURL+"/rest/v1/people");
+  const isPO=url.startsWith(SURL+"/rest/v1/rpc/create_po");  // the database checks who may create POs
+  if(method!=="GET"&&AUTH.me&&!CAN_EDIT(AUTH.me.role)&&!isPeople&&!isPO){
+    return new Response(JSON.stringify({message:"View only: ask accounting to make this change."}),{status:403,headers:{"Content-Type":"application/json"}});
+  }
+  await ensureFresh();
+  const go=()=>_fetch(url,{...opts,headers:{...(opts.headers||{}),"apikey":SKEY,"Authorization":"Bearer "+(AUTH.s?AUTH.s.access_token:"")}});
+  let r=await go();
+  if(r.status===401){
+    if(await refreshSession())r=await go();
+    else showLogin("Your sign-in expired. Please sign in again.");
+  }
+  return r;
+};
+
+// ── Sign-in screens ─────────────────────────────────────────────────────────
+function authShell(inner){
+  document.getElementById("auth-screen").innerHTML=`<div class="auth-card"><div class="logo" style="font-size:22px;margin-bottom:4px">Build<span>Track</span></div>${inner}</div>`;
+  document.getElementById("auth-screen").style.display="flex";
+  document.querySelector(".app").style.display="none";
+}
+function authMsg(html,kind="err"){const el=document.getElementById("auth-msg");if(el)el.innerHTML=html?`<div class="alert alert-${kind}">${html}</div>`:"";}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function showLogin(note){
+  saveSession(null);AUTH.me=null;
+  authShell(`<p class="auth-sub">Sign in with your own Bison account.</p>
+    <div id="auth-msg">${note?`<div class="alert alert-warn">${esc(note)}</div>`:""}</div>
+    <form onsubmit="doLogin(event)">
+      <label class="auth-label">Email<input id="auth-email" type="email" autocomplete="username" required></label>
+      <label class="auth-label">Password<input id="auth-pass" type="password" autocomplete="current-password" required></label>
+      <button class="btn-primary" style="width:100%;margin-top:6px" id="auth-btn">Sign in</button>
+    </form>
+    <button class="auth-link" onclick="showForgot()">Forgot password?</button>`);
+  setTimeout(()=>{const e=document.getElementById("auth-email");if(e)e.focus();},0);
+}
+async function doLogin(ev){
+  ev.preventDefault();
+  const btn=document.getElementById("auth-btn");btn.disabled=true;btn.textContent="Signing in…";
+  try{
+    const d=await authCall("token?grant_type=password",{email:document.getElementById("auth-email").value.trim(),password:document.getElementById("auth-pass").value});
+    saveSession(toSession(d));
+    await enterApp();
+  }catch(e){
+    authMsg(/invalid/i.test(e.message)?"Wrong email or password.":esc(e.message));
+    btn.disabled=false;btn.textContent="Sign in";
+  }
+}
+function showForgot(){
+  authShell(`<p class="auth-sub">We'll email you a link to set a new password.</p>
+    <div id="auth-msg"></div>
+    <form onsubmit="doForgot(event)">
+      <label class="auth-label">Email<input id="auth-email" type="email" required></label>
+      <button class="btn-primary" style="width:100%;margin-top:6px" id="auth-btn">Send link</button>
+    </form>
+    <button class="auth-link" onclick="showLogin()">Back to sign in</button>`);
+}
+async function doForgot(ev){
+  ev.preventDefault();
+  const btn=document.getElementById("auth-btn");btn.disabled=true;
+  try{
+    const back=encodeURIComponent(location.origin+location.pathname);
+    await authCall(`recover?redirect_to=${back}`,{email:document.getElementById("auth-email").value.trim()});
+    authMsg("If that email has an account, a link is on its way. Open it on this computer.","ok");
+  }catch(e){authMsg(esc(e.message));btn.disabled=false;}
+}
+function showSetPassword(title){
+  authShell(`<p class="auth-sub">${esc(title||"Choose a new password.")}</p>
+    <div id="auth-msg"></div>
+    <form onsubmit="doSetPassword(event)">
+      <label class="auth-label">New password<input id="auth-p1" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="auth-label">Type it again<input id="auth-p2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="btn-primary" style="width:100%;margin-top:6px" id="auth-btn">Save password</button>
+    </form>
+    ${AUTH.me?`<button class="auth-link" onclick="closeAuth()">Cancel</button>`:""}`);
+}
+async function doSetPassword(ev){
+  ev.preventDefault();
+  const p1=document.getElementById("auth-p1").value,p2=document.getElementById("auth-p2").value;
+  if(p1!==p2){authMsg("The two passwords don't match.");return;}
+  const btn=document.getElementById("auth-btn");btn.disabled=true;
+  try{
+    await ensureFresh();
+    await authCall("user",{password:p1},"PUT",AUTH.s&&AUTH.s.access_token);
+    if(AUTH.me){closeAuth();}else{await enterApp();}
+  }catch(e){authMsg(esc(e.message));btn.disabled=false;}
+}
+function closeAuth(){
+  document.getElementById("auth-screen").style.display="none";
+  document.querySelector(".app").style.display="";
+}
+function showNoAccess(me){
+  const why=me&&me.role==="field_supervisor"
+    ?"BuildTrack holds costs and budgets, which field supervisors don't see. Use the Job Tracker for your jobs."
+    :me&&me.active===false
+      ?"Your account is switched off. Ask Allen if this is a mistake."
+      :"Your account doesn't have a role yet. Ask Allen to set it, then sign in again.";
+  authShell(`<p class="auth-sub">Signed in as ${esc(me&&me.email||"")}</p>
+    <div class="alert alert-warn">${why}</div>
+    <button class="btn" style="width:100%" onclick="signOut()">Sign out</button>`);
+}
+async function signOut(){
+  try{if(AUTH.s)await authCall("logout",null,"POST",AUTH.s.access_token);}catch(e){}
+  saveSession(null);location.reload();
+}
+function toggleUserMenu(){const m=document.getElementById("user-menu");m.style.display=m.style.display==="block"?"none":"block";}
+document.addEventListener("click",e=>{const m=document.getElementById("user-menu");if(m&&!e.target.closest("#user-chip"))m.style.display="none";});
+
+// ── After sign-in ───────────────────────────────────────────────────────────
+async function enterApp(){
+  const id=jwtSub(AUTH.s.access_token);
+  let rows=[];
+  try{rows=await sbGet(`people?id=eq.${id}&select=id,email,full_name,role,active`);}
+  catch(e){authShell(`<div class="alert alert-err">Couldn't load your account: ${esc(e.message)}</div><button class="btn" style="width:100%" onclick="signOut()">Sign out</button>`);return;}
+  const me=rows[0];
+  if(!me||!me.active||!TABS_BY_ROLE[me.role]){AUTH.me=me||null;showNoAccess(me);return;}
+  AUTH.me=me;
+  history.replaceState(null,"",location.pathname+location.search);
+  const allowed=TABS_BY_ROLE[me.role];
+  document.querySelectorAll(".nav-btn").forEach(b=>{b.style.display=allowed.includes(b.id.replace("nav-",""))?"":"none";});
+  document.getElementById("user-name").textContent=me.full_name||me.email;
+  document.getElementById("user-role").textContent=ROLE_LABEL[me.role]+(CAN_EDIT(me.role)?"":" · view only");
+  closeAuth();
+  try{await loadRef();}catch(e){
+    document.getElementById("conn-dot").style.background="var(--red)";
+    document.getElementById("conn-label").textContent="Connection failed";
+  }
+  document.getElementById("conn-status").title=document.getElementById("conn-label").textContent;
+  showTab(allowed[0]);
+}
+
+async function startAuth(){
+  // Coming back from a "set your password" email link
+  const h=new URLSearchParams(location.hash.slice(1));
+  if(h.get("access_token")){
+    saveSession(toSession({access_token:h.get("access_token"),refresh_token:h.get("refresh_token"),expires_in:h.get("expires_in"),expires_at:+h.get("expires_at")||undefined}));
+    history.replaceState(null,"",location.pathname+location.search);
+    if(["recovery","invite","signup"].includes(h.get("type"))){showSetPassword(h.get("type")==="recovery"?"Choose a new password.":"Welcome! Choose a password for your account.");return;}
+  }else if(h.get("error_description")){
+    history.replaceState(null,"",location.pathname+location.search);
+    showLogin(h.get("error_description").replace(/\+/g," ")+". Ask for a new link.");return;
+  }else{
+    AUTH.s=loadSession();
+  }
+  if(!AUTH.s){showLogin();return;}
+  await ensureFresh();
+  if(AUTH.s.expires_at<Date.now()/1000){showLogin("Please sign in again.");return;}
+  await enterApp();
+}
+
+// ── Team (admins only): pick each person's role ─────────────────────────────
+async function renderTeam(){
+  const m=document.getElementById("main-content");
+  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+  try{
+    const people=await sbGet("people?select=id,email,full_name,role,active&order=full_name.asc.nullslast,email.asc");
+    const opt=(v,cur)=>`<option value="${v}"${v===cur?" selected":""}>${v?ROLE_LABEL[v]:"No access"}</option>`;
+    m.innerHTML=`<div class="card">
+      <h2 style="font-size:18px;margin-bottom:4px">Team</h2>
+      <p style="color:var(--text2);font-size:13px;margin-bottom:16px">One account per person, shared by every Bison app. The role decides what each person sees.</p>
+      <div id="team-msg"></div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <thead><tr style="text-align:left;color:var(--text2)"><th style="padding:8px">Name</th><th style="padding:8px">Email</th><th style="padding:8px">Role</th><th style="padding:8px">On</th><th></th></tr></thead>
+        <tbody>${people.map(p=>{const self=p.id===AUTH.me.id;return`<tr style="border-top:1px solid var(--border)">
+          <td style="padding:8px"><input id="tn-${p.id}" value="${esc(p.full_name)}" placeholder="Full name" class="team-input"></td>
+          <td style="padding:8px;color:var(--text2)">${esc(p.email)}</td>
+          <td style="padding:8px"><select id="tr-${p.id}" class="team-input"${self?" disabled title=\"Another admin has to change your role\"":""}>${["admin","accounting","project_manager","field_supervisor",""].map(v=>opt(v,p.role||"")).join("")}</select></td>
+          <td style="padding:8px"><input type="checkbox" id="ta-${p.id}"${p.active?" checked":""}${self?" disabled":""}></td>
+          <td style="padding:8px"><button class="btn btn-sm" onclick="saveTeamRow('${p.id}')">Save</button></td></tr>`;}).join("")}</tbody>
+      </table>
+      <div class="alert alert-info" style="margin-top:16px"><i class="ti ti-info-circle"></i><div><strong>Adding someone:</strong> in Supabase, go to Authentication → Users → Add user → Create new user. Enter their email and a temporary password, and leave Auto Confirm on. They show up here with no access: pick their role and Save. They can change the password from their name in the top right.</div></div>
+    </div>`;
+  }catch(e){m.innerHTML=`<div class="alert alert-err">${esc(e.message)}</div>`;}
+}
+async function saveTeamRow(id){
+  const msg=document.getElementById("team-msg");
+  const body={full_name:document.getElementById("tn-"+id).value.trim()||null};
+  if(id!==AUTH.me.id){body.role=document.getElementById("tr-"+id).value||null;body.active=document.getElementById("ta-"+id).checked;}
+  try{
+    const r=await fetch(`${SURL}/rest/v1/people?id=eq.${id}`,{method:"PATCH",headers:{...SH,"Prefer":"return=representation"},body:JSON.stringify(body)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.length)throw new Error(d.message||"Not saved");
+    msg.innerHTML=`<div class="alert alert-ok"><i class="ti ti-circle-check"></i>Saved ${esc(d[0].full_name||d[0].email)}.</div>`;
+    if(id===AUTH.me.id){AUTH.me.full_name=d[0].full_name;document.getElementById("user-name").textContent=d[0].full_name||d[0].email;}
+  }catch(e){msg.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
 
 // ── Shared state ─────────────────────────────────────────────────────────────
@@ -200,6 +471,9 @@ function saveAnthropicKey(k){ANTHROPIC_KEY=k.trim();localStorage.setItem("anthro
 
 let currentTab="dashboard";
 function showTab(tab){
+  const allowed=AUTH.me?TABS_BY_ROLE[AUTH.me.role]||[]:[];
+  if(!allowed.includes(tab))tab=allowed[0];
+  if(!tab)return;
   currentTab=tab;
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
   document.getElementById("nav-"+tab).classList.add("active");
@@ -213,6 +487,8 @@ function showTab(tab){
   else if(tab==="data")renderData();
   else if(tab==="co")renderCO();
   else if(tab==="ap")renderAP();
+  else if(tab==="po")renderPO();
+  else if(tab==="team")renderTeam();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3154,15 +3430,118 @@ async function markAllPaidForProject(projectId, address){
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────────
-(async()=>{
+// ────────────────────────────────────────────────────────────────────────────
+// PURCHASE ORDERS
+// The PO number is made by the database (create_po), so two people can never
+// get the same number: 2 street letters (+ a number when jobs share them),
+// a dash, then that job's next PO number. Example: OA-001, MA2-004.
+// ────────────────────────────────────────────────────────────────────────────
+let poState={rows:[],jobFilter:""};
+
+async function renderPO(){
+  const m=document.getElementById("main-content");
+  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading purchase orders…</p></div>`;
   try{
-    await loadRef();
+    poState.rows=await sbGet("purchase_orders?select=po_number,project_id,reason,requested_by_name,created_at,projects(address)&order=created_at.desc&limit=1000");
+    buildPO();
   }catch(e){
-    document.getElementById("conn-dot").style.background="var(--red)";
-    document.getElementById("conn-label").textContent="Connection failed";
+    m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i><div><strong>Couldn't load purchase orders:</strong> ${esc(e.message)}<br><small>If this is the first time, run supabase/03_purchase_orders.sql in Supabase.</small></div></div>
+    <button class="btn btn-sm" onclick="renderPO()">Retry</button>`;
   }
-  showTab("dashboard");
-})();
+}
+
+function buildPO(){
+  const m=document.getElementById("main-content");
+  const rows=poState.jobFilter?poState.rows.filter(r=>String(r.project_id)===poState.jobFilter):poState.rows;
+  const jobs=[...new Map(poState.rows.map(r=>[String(r.project_id),r.projects?r.projects.address:"(job removed)"])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+  const when=d=>new Date(d).toLocaleString("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+  m.innerHTML=`
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap">
+      <div><h2 style="font-size:20px;font-weight:700">Purchase Orders</h2>
+        <p style="color:var(--text2);font-size:13px;margin-top:2px">Every PO number given out, who asked for it and what it's for.</p></div>
+      <button class="btn-primary" onclick="openCreatePO()"><i class="ti ti-plus" style="margin-right:6px"></i>Create PO</button>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center">
+        <select style="max-width:320px" onchange="poState.jobFilter=this.value;buildPO()">
+          <option value="">All jobs</option>
+          ${jobs.map(([id,a])=>`<option value="${esc(id)}"${id===poState.jobFilter?" selected":""}>${esc(a)}</option>`).join("")}
+        </select>
+        <span style="color:var(--text3);font-size:12px">${rows.length} PO${rows.length===1?"":"s"}</span>
+      </div>
+      ${rows.length?`<table style="width:100%;border-collapse:collapse;font-size:13px">
+        <thead><tr style="text-align:left;color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.05em">
+          <th style="padding:10px 16px">PO #</th><th style="padding:10px 16px">Job</th><th style="padding:10px 16px">What it's for</th><th style="padding:10px 16px">Requested by</th><th style="padding:10px 16px">Date</th></tr></thead>
+        <tbody>${rows.map(r=>`<tr style="border-top:1px solid var(--border)">
+          <td style="padding:10px 16px;font-weight:700;font-family:ui-monospace,Menlo,monospace;white-space:nowrap">${esc(r.po_number)}</td>
+          <td style="padding:10px 16px">${esc(r.projects?r.projects.address:"(job removed)")}</td>
+          <td style="padding:10px 16px;white-space:pre-wrap">${esc(r.reason)}</td>
+          <td style="padding:10px 16px">${esc(r.requested_by_name||"—")}</td>
+          <td style="padding:10px 16px;color:var(--text2);white-space:nowrap">${when(r.created_at)}</td></tr>`).join("")}</tbody>
+      </table>`:`<p style="padding:2.5rem;text-align:center;color:var(--text2)">No purchase orders yet. Click <strong>Create PO</strong> to make the first one.</p>`}
+    </div>`;
+}
+
+function poModal(inner){
+  let o=document.getElementById("po-modal");
+  if(!o){o=document.createElement("div");o.id="po-modal";o.className="po-overlay";o.onclick=e=>{if(e.target===o)closeCreatePO();};document.body.appendChild(o);}
+  o.innerHTML=`<div class="po-dialog">${inner}</div>`;
+}
+function closeCreatePO(){const o=document.getElementById("po-modal");if(o)o.remove();}
+
+function openCreatePO(){
+  const jobs=[...DB.projects].sort((a,b)=>String(a.address).localeCompare(String(b.address)));
+  const pre=poState.jobFilter&&jobs.some(j=>String(j.id)===poState.jobFilter)?poState.jobFilter:"";
+  poModal(`
+    <h3 style="font-size:17px;font-weight:700;margin-bottom:16px">Create PO</h3>
+    <div id="po-msg"></div>
+    <label class="lbl" for="po-job">1. What job is this for?</label>
+    <select id="po-job" style="margin-bottom:14px">
+      <option value="">Pick a job…</option>
+      ${jobs.map(j=>`<option value="${esc(j.id)}"${String(j.id)===pre?" selected":""}>${esc(j.address)}</option>`).join("")}
+    </select>
+    <label class="lbl" for="po-reason">2. What is this for?</label>
+    <textarea id="po-reason" rows="3" placeholder="e.g. Lumber package for framing"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
+      <button class="btn" onclick="closeCreatePO()">Cancel</button>
+      <button class="btn-primary" id="po-go" onclick="submitCreatePO()">Create PO number</button>
+    </div>`);
+  if(!jobs.length)document.getElementById("po-msg").innerHTML=`<div class="alert alert-warn">No active jobs are loaded yet.</div>`;
+  setTimeout(()=>document.getElementById(pre?"po-reason":"po-job").focus(),0);
+}
+
+async function submitCreatePO(){
+  const job=document.getElementById("po-job").value;
+  const reason=document.getElementById("po-reason").value.trim();
+  const msg=document.getElementById("po-msg");
+  if(!job){msg.innerHTML=`<div class="alert alert-err">Pick the job this is for.</div>`;return;}
+  if(!reason){msg.innerHTML=`<div class="alert alert-err">Say what the purchase is for.</div>`;return;}
+  const btn=document.getElementById("po-go");btn.disabled=true;btn.textContent="Creating…";
+  try{
+    const r=await fetch(`${SURL}/rest/v1/rpc/create_po`,{method:"POST",headers:SH,body:JSON.stringify({p_project_id:String(job),p_reason:reason})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.message||`HTTP ${r.status}`);
+    const po=Array.isArray(d)?d[0]:d;
+    const addr=(DB.projects.find(p=>String(p.id)===String(job))||{}).address||"";
+    poModal(`
+      <div style="text-align:center">
+        <p style="color:var(--text2);font-size:13px">PO number for ${esc(addr)}</p>
+        <div style="font-size:34px;font-weight:800;letter-spacing:.04em;font-family:ui-monospace,Menlo,monospace;margin:8px 0 4px">${esc(po.po_number)}</div>
+        <p style="color:var(--text2);font-size:13px;margin-bottom:18px">${esc(reason)}</p>
+        <div style="display:flex;gap:8px;justify-content:center">
+          <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(po.po_number)}');this.textContent='Copied'"><i class="ti ti-copy" style="margin-right:4px"></i>Copy</button>
+          <button class="btn" onclick="openCreatePO()">Create another</button>
+          <button class="btn-primary" onclick="closeCreatePO()">Done</button>
+        </div>
+      </div>`);
+    if(currentTab==="po")renderPO();
+  }catch(e){
+    msg.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;
+    btn.disabled=false;btn.textContent="Create PO number";
+  }
+}
+
+startAuth();
 </script>
 </body>
 </html>
