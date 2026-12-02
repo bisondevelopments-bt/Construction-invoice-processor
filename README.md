@@ -33,18 +33,20 @@ The database rules in `supabase/` enforce this. Hiding tabs is only there to kee
 
 ## Purchase orders
 
-**POs → Create PO** asks which job the PO is for (from the loaded jobs) and what the purchase is for. It then gives a PO number and logs it with who asked for it and when.
+**POs → Create PO** asks three things: which job (from the loaded jobs), labor or material, and what the purchase is for. It shows the PO number before you create it, then logs it with who asked for it and when.
 
-PO number = 2 letters from the job's street, then a number only when more than one job shares those letters, then a dash and that job's next PO number:
+**PO number: `NS01-M001`**
 
-| Job | POs |
+| Part | Means |
 |---|---|
-| 123 Oak Street (the only "OA" job) | OA-001, OA-002 … |
-| 110 Maple Dr and 140 Maple Dr | MA1-001 …, MA2-001 … (lowest house number first) |
+| `NS` | 2 letters for the job's street |
+| `01` | Which job on that street: 01, 02, 03 … in the order each job gets its first PO |
+| `-` | Dash |
+| `M` / `L` | Material or labor |
+| `001` | That job's next material (or labor) PO. Labor and material count separately: one job can have M001 and L001. |
 
-- House numbers, "Lot 12" and N/S/E/W are skipped when picking the 2 letters.
-- Streets that start with the same 2 letters count as one group (Oak St and Oakland Ct become OA1 and OA2), so no two jobs ever share a PO number.
-- A job keeps its letters once its first PO is made, so a new job on the same street never changes old numbers.
+Examples: 123 Northside Dr → `NS01-M001`, `NS01-M002`, `NS01-L001`. 140 Northside Dr → `NS02-M001`.
+
+- **Street letters** are suggested from the address (Northside → NS, Lakeview → LV, Oak Ridge → OR, Oak St → OA), skipping the house number, "Lot 12" and N/S/E/W. On a job's first PO, the person can change them. After that the job keeps them, so its numbers never change.
 - The database hands out the numbers, so two people creating POs at once never get the same one. POs can't be edited or deleted, so a number is never reused.
-
-Both SQL files are safe to run again.
+- Admins, accounting and project managers can create POs and see the list. Field supervisors can't.

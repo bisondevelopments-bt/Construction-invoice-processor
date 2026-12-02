@@ -110,6 +110,12 @@
   #user-menu button:hover{background:var(--bg2)}
   .po-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:300;padding:20px}
   .po-dialog{background:var(--bg);border-radius:var(--radius-lg);padding:24px;width:100%;max-width:460px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .po-type{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .po-type button{padding:12px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);cursor:pointer;text-align:left;display:flex;justify-content:space-between;align-items:center;font-size:14px}
+  .po-type button small{font-family:ui-monospace,Menlo,monospace;color:var(--text3);font-weight:700}
+  .po-type button.on{border-color:var(--blue);background:var(--blue-bg);box-shadow:0 0 0 2px rgba(55,138,221,.18)}
+  .po-preview{margin-top:16px;padding:10px 12px;border-radius:var(--radius);background:var(--bg2);font-size:13px;color:var(--text2)}
+  .po-preview strong{font-family:ui-monospace,Menlo,monospace;font-size:15px;color:var(--text);letter-spacing:.04em}
   .team-input{padding:6px 8px;border:1px solid var(--border2);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;width:100%}
 
   /* Tables */
@@ -257,7 +263,7 @@ window.fetch=async(url,opts={})=>{
   if(typeof url!=="string"||!url.startsWith(SURL+"/rest/v1/"))return _fetch(url,opts);
   const method=(opts.method||"GET").toUpperCase();
   const isPeople=url.startsWith(SURL+"/rest/v1/people");
-  const isPO=url.startsWith(SURL+"/rest/v1/rpc/create_po");  // the database checks who may create POs
+  const isPO=url.startsWith(SURL+"/rest/v1/rpc/create_po")||url.startsWith(SURL+"/rest/v1/rpc/po_preview");  // the database checks who may create POs
   if(method!=="GET"&&AUTH.me&&!CAN_EDIT(AUTH.me.role)&&!isPeople&&!isPO){
     return new Response(JSON.stringify({message:"View only: ask accounting to make this change."}),{status:403,headers:{"Content-Type":"application/json"}});
   }
@@ -3433,8 +3439,9 @@ async function markAllPaidForProject(projectId, address){
 // ────────────────────────────────────────────────────────────────────────────
 // PURCHASE ORDERS
 // The PO number is made by the database (create_po), so two people can never
-// get the same number: 2 street letters (+ a number when jobs share them),
-// a dash, then that job's next PO number. Example: OA-001, MA2-004.
+// get the same number: 2 street letters + 2-digit job number on that street,
+// a dash, L (labor) or M (material), then that job's next number of that kind.
+// Example: NS01-M001, NS02-L003.
 // ────────────────────────────────────────────────────────────────────────────
 let poState={rows:[],jobFilter:""};
 
@@ -3442,7 +3449,7 @@ async function renderPO(){
   const m=document.getElementById("main-content");
   m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading purchase orders…</p></div>`;
   try{
-    poState.rows=await sbGet("purchase_orders?select=po_number,project_id,reason,requested_by_name,created_at,projects(address)&order=created_at.desc&limit=1000");
+    poState.rows=await sbGet("purchase_orders?select=po_number,project_id,po_type,reason,requested_by_name,created_at,projects(address)&order=created_at.desc&limit=1000");
     buildPO();
   }catch(e){
     m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i><div><strong>Couldn't load purchase orders:</strong> ${esc(e.message)}<br><small>If this is the first time, run supabase/03_purchase_orders.sql in Supabase.</small></div></div>
@@ -3471,9 +3478,10 @@ function buildPO(){
       </div>
       ${rows.length?`<table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="text-align:left;color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.05em">
-          <th style="padding:10px 16px">PO #</th><th style="padding:10px 16px">Job</th><th style="padding:10px 16px">What it's for</th><th style="padding:10px 16px">Requested by</th><th style="padding:10px 16px">Date</th></tr></thead>
+          <th style="padding:10px 16px">PO #</th><th style="padding:10px 16px">Type</th><th style="padding:10px 16px">Job</th><th style="padding:10px 16px">What it's for</th><th style="padding:10px 16px">Requested by</th><th style="padding:10px 16px">Date</th></tr></thead>
         <tbody>${rows.map(r=>`<tr style="border-top:1px solid var(--border)">
           <td style="padding:10px 16px;font-weight:700;font-family:ui-monospace,Menlo,monospace;white-space:nowrap">${esc(r.po_number)}</td>
+          <td style="padding:10px 16px">${r.po_type==="L"?"Labor":r.po_type==="M"?"Material":"—"}</td>
           <td style="padding:10px 16px">${esc(r.projects?r.projects.address:"(job removed)")}</td>
           <td style="padding:10px 16px;white-space:pre-wrap">${esc(r.reason)}</td>
           <td style="padding:10px 16px">${esc(r.requested_by_name||"—")}</td>
@@ -3489,43 +3497,94 @@ function poModal(inner){
 }
 function closeCreatePO(){const o=document.getElementById("po-modal");if(o)o.remove();}
 
+let poForm={job:"",type:"",letters:"",reason:"",locked:false,preview:null,timer:null};
+
 function openCreatePO(){
   const jobs=[...DB.projects].sort((a,b)=>String(a.address).localeCompare(String(b.address)));
   const pre=poState.jobFilter&&jobs.some(j=>String(j.id)===poState.jobFilter)?poState.jobFilter:"";
+  poForm={job:pre,type:"",letters:"",reason:"",locked:false,preview:null,timer:null};
   poModal(`
     <h3 style="font-size:17px;font-weight:700;margin-bottom:16px">Create PO</h3>
     <div id="po-msg"></div>
     <label class="lbl" for="po-job">1. What job is this for?</label>
-    <select id="po-job" style="margin-bottom:14px">
+    <select id="po-job" style="margin-bottom:14px" onchange="poForm.job=this.value;poForm.letters='';poRefresh()">
       <option value="">Pick a job…</option>
       ${jobs.map(j=>`<option value="${esc(j.id)}"${String(j.id)===pre?" selected":""}>${esc(j.address)}</option>`).join("")}
     </select>
-    <label class="lbl" for="po-reason">2. What is this for?</label>
-    <textarea id="po-reason" rows="3" placeholder="e.g. Lumber package for framing"></textarea>
+    <label class="lbl">2. Is this labor or material?</label>
+    <div class="po-type" style="margin-bottom:14px">
+      <button type="button" id="po-type-L" onclick="poSetType('L')"><strong>Labor</strong><small>L</small></button>
+      <button type="button" id="po-type-M" onclick="poSetType('M')"><strong>Material</strong><small>M</small></button>
+    </div>
+    <label class="lbl" for="po-reason">3. What is this for?</label>
+    <textarea id="po-reason" rows="3" placeholder="e.g. Lumber package for framing" oninput="poForm.reason=this.value"></textarea>
+    <div id="po-letters-row" style="display:none;margin-top:14px">
+      <label class="lbl" for="po-letters">Street letters <span style="text-transform:none;letter-spacing:0;color:var(--text3)">(first PO for this job: change if you like)</span></label>
+      <input id="po-letters" maxlength="2" style="width:80px;text-transform:uppercase;font-weight:700;letter-spacing:.1em" oninput="poForm.letters=this.value.toUpperCase();poRefresh(300)">
+    </div>
+    <div class="po-preview" id="po-preview">PO number: <strong>—</strong></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
       <button class="btn" onclick="closeCreatePO()">Cancel</button>
       <button class="btn-primary" id="po-go" onclick="submitCreatePO()">Create PO number</button>
     </div>`);
   if(!jobs.length)document.getElementById("po-msg").innerHTML=`<div class="alert alert-warn">No active jobs are loaded yet.</div>`;
-  setTimeout(()=>document.getElementById(pre?"po-reason":"po-job").focus(),0);
+  if(pre)poRefresh();
+  setTimeout(()=>document.getElementById("po-job").focus(),0);
+}
+
+function poSetType(t){
+  poForm.type=t;
+  const msg=document.getElementById("po-msg");if(msg)msg.innerHTML="";
+  ["L","M"].forEach(x=>document.getElementById("po-type-"+x).classList.toggle("on",x===t));
+  poRefresh();
+}
+
+// Ask the database what the number would be, so the screen always matches.
+function poRefresh(delay){
+  clearTimeout(poForm.timer);
+  poForm.timer=setTimeout(async()=>{
+    const out=document.getElementById("po-preview");
+    if(!out)return;
+    if(!poForm.job){out.innerHTML="PO number: <strong>—</strong>";document.getElementById("po-letters-row").style.display="none";return;}
+    const want={job:poForm.job,type:poForm.type,letters:poForm.letters};
+    try{
+      const r=await fetch(`${SURL}/rest/v1/rpc/po_preview`,{method:"POST",headers:SH,
+        body:JSON.stringify({p_project_id:String(want.job),p_type:want.type||"",p_letters:want.letters||null})});
+      const d=await r.json().catch(()=>({}));
+      if(want.job!==poForm.job||want.type!==poForm.type||want.letters!==poForm.letters)return; // changed while asking
+      if(!r.ok){out.innerHTML=`<span style="color:var(--red)">${esc(d.message||"Couldn't work out the number")}</span>`;poForm.preview=null;return;}
+      poForm.locked=d.letters_locked;
+      const row=document.getElementById("po-letters-row"),inp=document.getElementById("po-letters");
+      row.style.display=d.letters_locked?"none":"";
+      if(!d.letters_locked&&!poForm.letters){inp.value=d.letters;}
+      poForm.preview=d.po_number;
+      out.innerHTML=d.po_number
+        ?`PO number will be: <strong>${esc(d.po_number)}</strong>`
+        :`PO number: <strong>${esc(d.letters)}··-?···</strong> <span style="color:var(--text3)">pick labor or material</span>`;
+    }catch(e){out.textContent="";}
+  },delay||0);
 }
 
 async function submitCreatePO(){
-  const job=document.getElementById("po-job").value;
+  const job=poForm.job, type=poForm.type;
   const reason=document.getElementById("po-reason").value.trim();
+  const letters=poForm.locked?null:(document.getElementById("po-letters").value.trim().toUpperCase()||null);
   const msg=document.getElementById("po-msg");
   if(!job){msg.innerHTML=`<div class="alert alert-err">Pick the job this is for.</div>`;return;}
+  if(!type){msg.innerHTML=`<div class="alert alert-err">Pick labor or material.</div>`;return;}
   if(!reason){msg.innerHTML=`<div class="alert alert-err">Say what the purchase is for.</div>`;return;}
+  if(letters&&!/^[A-Z0-9]{2}$/.test(letters)){msg.innerHTML=`<div class="alert alert-err">Street letters must be exactly 2 letters, like NS.</div>`;return;}
   const btn=document.getElementById("po-go");btn.disabled=true;btn.textContent="Creating…";
   try{
-    const r=await fetch(`${SURL}/rest/v1/rpc/create_po`,{method:"POST",headers:SH,body:JSON.stringify({p_project_id:String(job),p_reason:reason})});
+    const r=await fetch(`${SURL}/rest/v1/rpc/create_po`,{method:"POST",headers:SH,
+      body:JSON.stringify({p_project_id:String(job),p_type:type,p_reason:reason,p_letters:letters})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.message||`HTTP ${r.status}`);
     const po=Array.isArray(d)?d[0]:d;
     const addr=(DB.projects.find(p=>String(p.id)===String(job))||{}).address||"";
     poModal(`
       <div style="text-align:center">
-        <p style="color:var(--text2);font-size:13px">PO number for ${esc(addr)}</p>
+        <p style="color:var(--text2);font-size:13px">${type==="L"?"Labor":"Material"} PO for ${esc(addr)}</p>
         <div style="font-size:34px;font-weight:800;letter-spacing:.04em;font-family:ui-monospace,Menlo,monospace;margin:8px 0 4px">${esc(po.po_number)}</div>
         <p style="color:var(--text2);font-size:13px;margin-bottom:18px">${esc(reason)}</p>
         <div style="display:flex;gap:8px;justify-content:center">
