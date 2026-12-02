@@ -3426,5 +3426,89 @@ async function markAllPaidForProject(projectId, address){
   showTab("dashboard");
 })();
 </script>
+<!-- Bison app switcher: click the B mark to switch apps. Same block in every Bison app; only data-current differs. -->
+<style>
+.brand .mark{cursor:pointer;transition:box-shadow .15s,transform .15s}
+.brand .mark:hover{box-shadow:0 0 0 3px rgba(245,183,0,.35)}
+.brand .mark:focus-visible{outline:3px solid #F5B700;outline-offset:2px}
+.bxsw-back{position:fixed;inset:0;background:rgba(14,19,23,.45);z-index:2000;opacity:0;pointer-events:none;transition:opacity .18s}
+.bxsw{position:fixed;top:0;left:0;bottom:0;width:min(320px,88vw);z-index:2001;background:#243140;color:#E9EDF0;
+  box-shadow:12px 0 30px rgba(0,0,0,.35);transform:translateX(-105%);transition:transform .2s ease;display:flex;flex-direction:column;
+  font-family:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding-top:env(safe-area-inset-top,0px)}
+.bxsw-open .bxsw{transform:none}.bxsw-open .bxsw-back{opacity:1;pointer-events:auto}
+.bxsw-h{display:flex;align-items:center;gap:10px;padding:20px 18px 12px}
+.bxsw-h .bxsw-m{width:30px;height:30px;background:#F5B700;border-radius:4px;display:grid;place-items:center;color:#1D2733;font:700 18px "Barlow Semi Condensed","Barlow",system-ui,sans-serif;flex:none}
+.bxsw-h b{font:700 20px/1.1 "Barlow Semi Condensed","Barlow",system-ui,sans-serif;color:#fff}
+.bxsw-h small{display:block;font-size:12px;color:#8FA0AE;font-weight:500}
+.bxsw-x{margin-left:auto;background:none;border:0;color:#9FB0BE;font-size:26px;line-height:1;width:40px;height:40px;border-radius:6px;cursor:pointer}
+.bxsw-x:hover{background:rgba(255,255,255,.08);color:#fff}
+.bxsw-l{list-style:none;margin:0;padding:6px 10px;display:grid;gap:4px}
+.bxsw-a{display:flex;align-items:center;gap:12px;padding:10px;border-radius:8px;text-decoration:none;color:#E9EDF0;min-height:56px;width:100%;box-sizing:border-box;border:0;background:none;font:inherit;text-align:left;cursor:pointer;margin:0}
+.bxsw-a:hover{background:rgba(255,255,255,.07)}
+.bxsw-a:focus-visible{outline:3px solid #F5B700;outline-offset:-1px}
+.bxsw-a.on{background:rgba(245,183,0,.16);box-shadow:inset 3px 0 0 #F5B700}
+.bxsw-i{width:38px;height:38px;border-radius:8px;display:grid;place-items:center;flex:none;font:700 15px "Barlow Semi Condensed","Barlow",system-ui,sans-serif}
+.bxsw-t{min-width:0;flex:1}
+.bxsw-t b{display:block;font-weight:600;font-size:16px}
+.bxsw-t small{display:block;font-size:13px;color:#9FB0BE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bxsw-here{font-size:11px;font-weight:700;color:#F5B700;white-space:nowrap}
+.bxsw-go{color:#8FA0AE;flex:none}
+.bxsw-f{margin-top:auto;padding:12px 18px 16px;font-size:12px;color:#8FA0AE;border-top:1px solid rgba(255,255,255,.1)}
+@media (prefers-reduced-motion:reduce){.bxsw,.bxsw-back{transition:none}}
+</style>
+<div class="bxsw-root" id="bxsw-root" data-current="buildtrack">
+  <div class="bxsw-back" data-bxsw-close></div>
+  <div class="bxsw" id="bxsw" role="dialog" aria-label="Bison apps" aria-hidden="true">
+    <div class="bxsw-h"><div class="bxsw-m">B</div><div><b>Bison apps</b><small>Switch to another app</small></div>
+      <button class="bxsw-x" type="button" aria-label="Close" data-bxsw-close>×</button></div>
+    <ul class="bxsw-l" id="bxsw-list"></ul>
+    <div class="bxsw-f">Bison Developments</div>
+  </div>
+</div>
+<script>
+{
+  const APPS=[
+    {id:"jobtracker",name:"Job Tracker",desc:"Builds, tasks, inspections",url:"https://claude.ai/artifact/7YqZQWsXYSMy1GWHHsR6cr",ic:"JT",bg:"#2F5F8A",fg:"#fff"},
+    {id:"buildtrack",name:"BuildTrack",desc:"Job costs, invoices, budgets",url:"https://claude.ai/artifact/5VZWNbFeLumsu8DRTQCv9K",ic:"BT",bg:"#2E7D4F",fg:"#fff"},
+    {id:"leadgen",name:"Lot Pipeline",desc:"Lead gen: lots and deals",url:"https://claude.ai/artifact/Jq1oQk5tejbRUp5WAYiNbo",ic:"LP",bg:"#F5B700",fg:"#1D2733"},
+  ];
+  const root=document.getElementById("bxsw-root");
+  const panel=document.getElementById("bxsw");
+  const cur=root.dataset.current;
+  const go='<svg class="bxsw-go" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+  const list=document.getElementById("bxsw-list");
+  APPS.forEach(a=>{
+    const li=document.createElement("li");
+    const el=document.createElement(a.id===cur?"button":"a");
+    el.className="bxsw-a"+(a.id===cur?" on":"");
+    if(a.id===cur){el.type="button";el.setAttribute("data-bxsw-close","");el.setAttribute("aria-current","page");}
+    else el.href=a.url;
+    const ic=document.createElement("span");ic.className="bxsw-i";ic.textContent=a.ic;ic.style.background=a.bg;ic.style.color=a.fg;
+    const t=document.createElement("span");t.className="bxsw-t";
+    const b=document.createElement("b");b.textContent=a.name;const s=document.createElement("small");s.textContent=a.desc;
+    t.append(b,s);el.append(ic,t);
+    if(a.id===cur){const h=document.createElement("span");h.className="bxsw-here";h.textContent="You're here";el.append(h);}
+    else el.insertAdjacentHTML("beforeend",go);
+    li.append(el);list.append(li);
+  });
+  let opener=null;
+  const open=()=>{opener=document.activeElement;root.classList.add("bxsw-open");panel.setAttribute("aria-hidden","false");
+    (panel.querySelector("a.bxsw-a")||panel.querySelector(".bxsw-x")).focus();};
+  const close=()=>{if(!root.classList.contains("bxsw-open"))return;root.classList.remove("bxsw-open");panel.setAttribute("aria-hidden","true");opener&&opener.focus&&opener.focus();};
+  const prep=m=>{if(m.dataset.bxsw)return;m.dataset.bxsw="1";m.setAttribute("role","button");m.setAttribute("tabindex","0");
+    m.setAttribute("aria-label","Switch Bison apps");m.setAttribute("title","Switch apps");m.setAttribute("aria-controls","bxsw");};
+  const scan=()=>document.querySelectorAll(".brand .mark").forEach(prep);
+  let queued=false;const later=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;scan();});};
+  scan();const bxswObs=new MutationObserver(later);bxswObs.observe(document.body,{childList:true,subtree:true});
+  document.addEventListener("click",e=>{
+    if(e.target.closest(".brand .mark")){e.preventDefault();root.classList.contains("bxsw-open")?close():open();return;}
+    if(e.target.closest("[data-bxsw-close]"))close();
+  });
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape")close();
+    else if((e.key==="Enter"||e.key===" ")&&e.target.closest&&e.target.closest(".brand .mark")){e.preventDefault();open();}
+  });
+}
+</script>
 </body>
 </html>
