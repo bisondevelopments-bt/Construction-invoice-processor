@@ -218,6 +218,21 @@
   .vp-it b{font-weight:600}.vp-it small{color:var(--text2);font-size:13px}
   .vp-it.on,.vp-it:hover{background:var(--yellow-soft)}
   .vp-add{flex-direction:row;align-items:center;gap:6px;color:var(--blue-text);font-weight:600;border-top:1px solid var(--border);margin-top:2px}
+  /* Bill pay */
+  .ap-pay{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px 24px;margin-top:10px}
+  .ap-pay div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:15px}
+  .ap-pay b{font-variant-numeric:tabular-nums}.ap-pay .ap-tot{border-bottom:0;font-weight:700}
+  .ap-list{display:grid;gap:8px;margin-top:12px}
+  .ap-v{background:var(--bg);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .ap-vh{display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer;min-height:52px}
+  .ap-vh:hover{background:var(--bg2)}
+  .ap-vh>b{font:700 18px var(--head)}.ap-vh small{color:var(--text2);font-size:13px}
+  .ap-vh input{width:20px;height:20px;min-height:0;flex:none}
+  .ap-amt{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ap-car{color:var(--text2);transform:rotate(-90deg);transition:transform .15s}.ap-v.open .ap-car{transform:rotate(90deg)}
+  .ap-t{border-top:1px solid var(--border)}.ap-t td,.ap-t th{padding:8px 14px}.ap-t input{width:18px;height:18px;min-height:0}
+  .ap-t tr.sel td{background:var(--green-bg)}
+  @media(max-width:700px){.ap-vh{flex-wrap:wrap}.ap-amt{margin-left:0}.ap-t th:nth-child(3),.ap-t td:nth-child(3),.ap-t th:nth-child(4),.ap-t td:nth-child(4){display:none}}
   /* Dialogs and PDF pages */
   .bt-modal{position:fixed;inset:0;background:rgba(20,26,32,.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
   .bt-modal-card{background:var(--bg);color:var(--text);border-radius:10px;padding:20px 22px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
@@ -317,7 +332,7 @@ async function loadRef(){
 }
 
 // ── Formatting ───────────────────────────────────────────────────────────────
-const fmt=(n,d=0)=>n||n===0?"$"+Number(n).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const fmt=(n,d=0)=>n||n===0?(Number(n)<0?"-$":"$")+Math.abs(Number(n)).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
 const fmtVar=n=>n||n===0?(n>0?"-":"+")+"$"+Math.abs(Math.round(n)).toLocaleString():"—";
 const parseDate=s=>{if(!s)return null;const[m,d,y]=s.split("/");return m&&d&&y?`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`:null;};
 
@@ -3102,7 +3117,7 @@ async function deleteInvoice(invoiceId, projectId, costCode, costCodeName, vendo
 // ─────────────────────────────────────────────────────────────────────────────
 // ACCOUNTS PAYABLE
 // ─────────────────────────────────────────────────────────────────────────────
-async function renderAP(){
+async function renderAPInvoices(){
   const m=document.getElementById("main-content");
   m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading unpaid invoices…</p></div>`;
   try{
@@ -3136,10 +3151,13 @@ function buildAP(invoices, projects, codes){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
     <div>
-      <h1 style="font-size:20px;font-weight:700">Accounts Payable</h1>
-      <p style="font-size:13px;color:var(--text2);margin-top:2px">All unpaid invoices across active projects</p>
+      <h1 style="font-size:20px;font-weight:700">BuildTrack invoices</h1>
+      <p style="font-size:13px;color:var(--text2);margin-top:2px">Invoices approved in BuildTrack and not yet marked paid</p>
     </div>
-    <button class="btn btn-sm" onclick="renderAP()"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh</button>
+    <div style="display:flex;gap:8px">
+      ${VIEWER.isOps?`<button class="btn btn-sm" onclick="apState.view='bills';renderAP()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>Bill pay</button>`:""}
+      <button class="btn btn-sm" onclick="renderAPInvoices()"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh</button>
+    </div>
   </div>
 
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:24px">
@@ -3831,6 +3849,230 @@ document.addEventListener("keydown",e=>{
   else if(e.key==="Escape"){vpClose();}
 });
 window.addEventListener("scroll",()=>{if(VP.box&&VP.input)vpOpen(VP.input);},true);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BILL PAY (Accounts Payable): QuickBooks' open bills, uploaded weekly from the
+// Unpaid Bills report. Operations marks what to pay against the cash available;
+// accounting pays in QuickBooks and marks them paid. Mirrors the Bill Pay Sheet.
+// ─────────────────────────────────────────────────────────────────────────────
+let apState={bills:[],settings:null,loaded:false,filter:"open",q:"",open:new Set(),busy:false,msg:"",view:"bills"};
+const apCanMark=()=>VIEWER.role==="admin";
+const apCanPay=()=>VIEWER.role==="admin"||VIEWER.role==="accounting";
+const apDate=d=>d?qFmtDate(d):"—";
+
+async function renderAP(){
+  const m=document.getElementById("main-content");
+  if(apState.view==="invoices")return renderAPInvoices();
+  if(!VIEWER.isOps)return renderAPInvoices();
+  if(!apState.loaded)m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading open bills…</p></div>`;
+  try{await apLoad();}catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;return;}
+  buildBillPay();
+}
+async function apLoad(){
+  const [bills,set]=await Promise.all([fetchAll("bt_ap_bills"),sb.from("bt_ap_settings").select("*").eq("id","main").maybeSingle()]);
+  apState.bills=bills.filter(b=>b.status!=="cleared");apState.settings=set.data||{id:"main"};apState.loaded=true;
+}
+function apPay(b){return b.pay_amount!=null?num(b.pay_amount):num(b.open_balance);}
+
+function buildBillPay(){
+  const m=document.getElementById("main-content");
+  const S=apState,set=S.settings||{};
+  const open=S.bills.filter(b=>b.status==="open");
+  const selected=open.filter(b=>b.to_pay);
+  const cash=set.available_cash!=null?num(set.available_cash):null;
+  const selTotal=selected.reduce((s,b)=>s+apPay(b),0);
+  const openTotal=open.reduce((s,b)=>s+num(b.open_balance),0);
+  const pastDue=open.filter(b=>num(b.past_due)>0&&num(b.open_balance)>0);
+  const pastDueTotal=pastDue.reduce((s,b)=>s+num(b.open_balance),0);
+  const q=S.q.trim().toLowerCase();
+  let rows=S.filter==="selected"?selected:S.filter==="pastdue"?pastDue:S.filter==="paid"?S.bills.filter(b=>b.status==="paid"):open;
+  if(q)rows=rows.filter(b=>[b.vendor,b.num,b.customer].some(x=>String(x||"").toLowerCase().includes(q)));
+  const groups=new Map();
+  rows.forEach(b=>{if(!groups.has(b.vendor))groups.set(b.vendor,[]);groups.get(b.vendor).push(b);});
+  const vlist=[...groups.entries()].map(([v,bs])=>({v,bs:bs.sort((a,b)=>String(a.txn_date||"").localeCompare(String(b.txn_date||""))),
+    total:bs.reduce((s,b)=>s+num(b.open_balance),0),sel:bs.filter(b=>b.to_pay&&b.status==="open").reduce((s,b)=>s+apPay(b),0),
+    oldest:Math.max(0,...bs.map(b=>num(b.past_due)))})).sort((a,b)=>b.total-a.total);
+  const byVendorSel=[...new Set(selected.map(b=>b.vendor))].map(v=>({v,t:selected.filter(b=>b.vendor===v).reduce((s,b)=>s+apPay(b),0)})).sort((a,b)=>b.t-a.t);
+  const left=cash!=null?cash-selTotal:null;
+  const chip=(k,l,n)=>`<button class="q-chip${S.filter===k?" on":""}" onclick="apState.filter='${k}';buildBillPay()">${l}<span>${n}</span></button>`;
+  m.innerHTML=`
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+    <div><h1>Bill pay</h1>
+      <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="apState.view='invoices';renderAP()">BuildTrack invoices</button>
+      <label class="btn-primary" style="cursor:pointer"><i class="ti ti-upload"></i> Upload Unpaid Bills report<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="apUpload(this.files[0]);this.value=''"></label>
+    </div>
+  </div>
+  ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
+  ${!S.bills.length?`<div class="card" style="margin-top:16px;text-align:center;padding:2.5rem 1rem">
+      <i class="ti ti-file-spreadsheet" style="font-size:36px;display:block;margin-bottom:8px"></i>
+      <b style="font:700 22px var(--head)">No bills yet</b>
+      <p style="color:var(--text2);margin-top:6px">In QuickBooks, run <b>Reports → Unpaid Bills</b>, export it to Excel, and upload it here. Your Bill Pay Sheet workbook works too.</p></div>`:`
+  <div class="grid4" style="margin-top:16px">
+    <div class="metric" style="background:var(--yellow-soft);border-color:var(--yellow)"><div class="metric-label">Available cash</div>
+      ${apCanMark()?`<div style="display:flex;align-items:center;gap:6px"><span class="metric-val">$</span><input aria-label="Available cash" type="number" step="0.01" inputmode="decimal" value="${cash??""}" placeholder="0" style="font:700 26px var(--head);border:0;background:transparent;padding:0;min-height:0" onchange="apSetCash(this.value)"></div>`
+      :`<div class="metric-val">${cash!=null?fmt(cash):"—"}</div>`}</div>
+    <div class="metric"><div class="metric-label">Bill pay amount</div><div class="metric-val">${fmt(selTotal,2)}</div><small style="color:var(--text2)">${selected.length} bill${selected.length===1?"":"s"} checked</small></div>
+    <div class="metric"><div class="metric-label">Left after paying</div><div class="metric-val" style="color:${left!=null&&left<0?"var(--red-text)":"inherit"}">${left!=null?fmt(left,2):"—"}</div></div>
+    <div class="metric"><div class="metric-label">Past due</div><div class="metric-val" style="color:${pastDueTotal>0?"var(--red-text)":"inherit"}">${fmt(pastDueTotal)}</div><small style="color:var(--text2)">of ${fmt(openTotal)} open</small></div>
+  </div>
+  ${byVendorSel.length?`<div class="card" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <p class="section-label" style="margin:0">Bill payment by vendor</p>
+      ${apCanPay()?`<button class="btn-success btn-sm" ${S.busy?"disabled":""} onclick="apMarkPaid()"><i class="ti ti-check"></i> Mark all ${selected.length} paid</button>`:""}
+    </div>
+    <div class="ap-pay">${byVendorSel.map(x=>`<div><span>${esc(x.v)}</span><b>${fmt(x.t,2)}</b></div>`).join("")}<div class="ap-tot"><span>Total</span><b>${fmt(selTotal,2)}</b></div></div>
+  </div>`:""}
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div class="q-chips" style="flex:1">${chip("open","Open",open.length)}${chip("pastdue","Past due",pastDue.length)}${chip("selected","Checked to pay",selected.length)}${chip("paid","Paid, waiting on QuickBooks",S.bills.filter(b=>b.status==="paid").length)}</div>
+    <input style="width:auto;min-width:240px;margin-bottom:6px" placeholder="Search vendor, bill # or job" value="${esc(S.q)}" oninput="apState.q=this.value;clearTimeout(window._apq);window._apq=setTimeout(()=>{buildBillPay();const i=document.querySelector('[placeholder^=&quot;Search vendor&quot;]');i&&(i.focus(),i.setSelectionRange(i.value.length,i.value.length));},250)">
+  </div>
+  <div class="ap-list">
+    ${vlist.length?vlist.map(g=>{const isOpen=S.open.has(g.v)||!!q||S.filter==="selected";const openBs=g.bs.filter(b=>b.status==="open"&&num(b.open_balance)!==0);const allSel=openBs.length&&openBs.every(b=>b.to_pay);
+      return`<div class="ap-v${isOpen?" open":""}">
+      <div class="ap-vh" onclick="apToggle(this.dataset.v)" data-v="${esc(g.v)}">
+        ${apCanMark()&&S.filter!=="paid"?`<input type="checkbox" aria-label="Pay everything for ${esc(g.v)}" ${allSel?"checked":""} onclick="event.stopPropagation()" onchange="apMarkVendor(this.closest('.ap-vh').dataset.v,this.checked)">`:""}
+        <b>${esc(g.v)}</b><small>${g.bs.length} bill${g.bs.length===1?"":"s"}${g.oldest>0?` · oldest <span style="color:var(--red-text)">${g.oldest} day${g.oldest===1?"":"s"} past due</span>`:""}</small>
+        <span class="ap-amt">${g.sel?`<span class="pill pill-green">${fmt(g.sel,2)} to pay</span> `:""}<b>${fmt(g.total,2)}</b></span>
+        <i class="ti ti-arrow-left ap-car"></i>
+      </div>
+      ${isOpen?`<table class="ap-t"><thead><tr>${apCanMark()?"<th></th>":""}<th>Bill #</th><th>Date</th><th>Due</th><th>Past due</th><th>Job</th><th style="text-align:right">Open balance</th></tr></thead><tbody>
+      ${g.bs.map(b=>`<tr class="${b.to_pay?"sel":""}">
+        ${apCanMark()?`<td><input type="checkbox" aria-label="Pay bill ${esc(b.num||"")}" ${b.to_pay?"checked":""} ${b.status!=="open"?"disabled":""} onchange="apMark('${esc(b.id)}',this.checked)"></td>`:""}
+        <td>${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}</td>
+        <td>${apDate(b.txn_date)}</td><td>${apDate(b.due_date)}</td>
+        <td style="${num(b.past_due)>0?"color:var(--red-text);font-weight:600":"color:var(--text2)"}">${num(b.past_due)>0?b.past_due+(num(b.past_due)===1?" day":" days"):"—"}</td>
+        <td>${b.job_id&&STORE.projects.get(b.job_id)?esc(STORE.projects.get(b.job_id).address):esc((b.customer||"—").replace(/^.*?:\s*/,""))}</td>
+        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(b.open_balance),2)}</b>${b.status==="paid"?`<small style="display:block;color:var(--green-text)">Paid ${apDate(b.paid_at)}</small>`:""}</td></tr>`).join("")}
+      </tbody></table>`:""}
+    </div>`;}).join(""):`<p style="color:var(--text2);padding:1.5rem 0">No bills here.</p>`}
+  </div>`}`;
+}
+function apToggle(v){apState.open.has(v)?apState.open.delete(v):apState.open.add(v);buildBillPay();}
+async function apSave(ids,patch){
+  const {error}=await sb.from("bt_ap_bills").update(patch).in("id",ids);
+  if(error)throw new Error(error.message);
+  apState.bills.forEach(b=>{if(ids.includes(b.id))Object.assign(b,patch);});
+}
+async function apMark(id,on){
+  try{await apSave([id],on?{to_pay:true,marked_by:VIEWER.id,marked_at:new Date().toISOString()}:{to_pay:false,marked_by:null,marked_at:null});apState.msg="";}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
+}
+async function apMarkVendor(v,on){
+  const ids=apState.bills.filter(b=>b.vendor===v&&b.status==="open"&&num(b.open_balance)!==0).map(b=>b.id);
+  if(!ids.length)return;
+  try{await apSave(ids,on?{to_pay:true,marked_by:VIEWER.id,marked_at:new Date().toISOString()}:{to_pay:false,marked_by:null,marked_at:null});apState.open.add(v);apState.msg="";}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
+}
+async function apSetCash(v){
+  const val=v===""?null:Math.round(parseFloat(v)*100)/100;
+  const {error}=await sb.from("bt_ap_settings").upsert({id:"main",available_cash:val,cash_as_of:new Date().toLocaleDateString("en-CA")});
+  if(error){apState.msg="!"+error.message;}else apState.settings={...(apState.settings||{}),available_cash:val};
+  buildBillPay();
+}
+async function apMarkPaid(){
+  const sel=apState.bills.filter(b=>b.status==="open"&&b.to_pay);
+  if(!sel.length)return;
+  const tot=sel.reduce((s,b)=>s+apPay(b),0);
+  if(!await uiConfirm(`Mark ${sel.length} bills (${fmt(tot,2)}) as paid? Do this after paying them in QuickBooks. They drop off the list once the next report no longer shows them.`,false))return;
+  apState.busy=true;buildBillPay();
+  try{await apSave(sel.map(b=>b.id),{status:"paid",paid_at:new Date().toISOString(),paid_by:VIEWER.id});apState.msg=`Marked ${sel.length} bills paid (${fmt(tot,2)}).`;apState.filter="open";}
+  catch(e){apState.msg="!"+e.message;}
+  apState.busy=false;buildBillPay();
+}
+
+// ── Reading QuickBooks' Unpaid Bills report (or the Bill Pay Sheet workbook) ──
+function apCell(v){return String(v??"").trim();}
+function apParseDate(v){
+  if(v==null||v==="")return null;
+  if(typeof v==="number"&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*86400000));return d.toISOString().slice(0,10);}
+  const s=apCell(v);let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if(m){const y=m[3].length===2?"20"+m[3]:m[3];return `${y}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;}
+  m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[0]:null;
+}
+function apParseMoney(v){if(typeof v==="number")return v;const s=apCell(v).replace(/[$,\s]/g,"");if(!s)return null;const neg=/^\(.*\)$/.test(s)||s.startsWith("-");const n=parseFloat(s.replace(/[()-]/g,""));return isNaN(n)?null:(neg?-n:n);}
+function apParseWorkbook(wb){
+  const H=s=>apCell(s).toLowerCase().replace(/\s+/g," ");
+  let bills=null,reportDate=null;const customers=new Map();
+  for(const name of wb.SheetNames){
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true});
+    for(let i=0;i<Math.min(rows.length,8);i++)for(const c of rows[i]){const d=apParseDate(c);if(d&&!reportDate&&/\d{1,2}\/\d{1,2}\/\d{4}|^\d{5}$/.test(apCell(c)))reportDate=d;}
+    // find a header row
+    for(let i=0;i<Math.min(rows.length,40);i++){
+      const h=rows[i].map(H);
+      const col=n=>h.findIndex(x=>n.includes(x));
+      const iType=col(["transaction type","type"]),iNum=col(["num","no.","number"]),iVendor=col(["vendor","vendor name"]),iOpen=col(["open balance"]);
+      const iDate=col(["date","transaction date"]),iDue=col(["due date"]),iPast=col(["past due"]),iCust=col(["customer","customer:job","customer full name"]);
+      if(iType>=0&&iOpen>=0&&iVendor>=0&&!bills){
+        bills=[];let group="";
+        for(const r of rows.slice(i+1)){
+          const type=apCell(r[iType]);const vend=apCell(r[iVendor])||group;
+          if(!type){const first=apCell(r.find(x=>apCell(x)));if(first&&!/^total/i.test(first))group=first;continue;}
+          if(!/bill|credit/i.test(type))continue;
+          const amt=apParseMoney(r[iOpen]);if(amt==null||!vend)continue;
+          const cust=iCust>=0?apCell(r[iCust]):"";
+          bills.push({txn_type:type,num:apCell(r[iNum])||null,txn_date:apParseDate(r[iDate]),due_date:iDue>=0?apParseDate(r[iDue]):null,vendor:vend,
+            open_balance:Math.round(amt*100)/100,past_due:iPast>=0&&apCell(r[iPast])!==""?parseInt(r[iPast],10)||0:null,customer:cust&&!/^#/.test(cust)?cust:null});
+        }
+        break;
+      }
+      // a sheet that only tells us each bill's customer/job (vendor + num + customer)
+      const iName=iVendor>=0?iVendor:col(["name"]);
+      if(iNum>=0&&iCust>=0&&iName>=0&&iOpen<0){
+        for(const r of rows.slice(i+1)){const n=apCell(r[iNum]),v=apCell(r[iName]),c=apCell(r[iCust]);if(n&&v&&c&&!/^#/.test(c))customers.set((v+"|"+n).toLowerCase(),c);}
+        break;
+      }
+    }
+  }
+  if(!bills)throw new Error("Couldn't find the Unpaid Bills table. Upload QuickBooks' Unpaid Bills report exported to Excel.");
+  bills.forEach(b=>{if(!b.customer&&b.num)b.customer=customers.get((b.vendor+"|"+b.num).toLowerCase())||null;});
+  return{bills,reportDate};
+}
+function apMatchJob(customer){
+  if(!customer||/overhead/i.test(customer))return null;
+  const c=customer.toLowerCase();
+  for(const p of STORE.projects.values()){
+    const name=String(p.address||"").toLowerCase().replace(/\(.*?\)/g,"").trim();
+    const m=name.match(/^(\d+)\s+([a-z]+)/);
+    if(m&&c.includes(m[1]+" "+m[2]))return p.id;
+  }
+  return null;
+}
+async function apUpload(file){
+  if(!file)return;
+  const m=document.getElementById("main-content");
+  apState.msg="";apState.busy=true;
+  m.insertAdjacentHTML("afterbegin",`<div class="alert alert-warn" id="ap-reading"><i class="ti ti-loader"></i><div>Reading ${esc(file.name)}…</div></div>`);
+  try{
+    const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+    const{bills,reportDate}=apParseWorkbook(wb);
+    const rdate=reportDate||new Date().toLocaleDateString("en-CA");
+    const seen=new Set();const rows=[];
+    for(const b of bills){
+      let key=[b.txn_type,b.num||"",b.txn_date||"",b.vendor].join("|").toLowerCase();
+      while(seen.has(key))key+="+";seen.add(key);
+      rows.push({...b,qb_key:key,vendor_id:vendorByName(b.vendor)?.id||null,job_id:apMatchJob(b.customer),last_report:rdate});
+    }
+    for(let i=0;i<rows.length;i+=400){
+      const {error}=await sb.from("bt_ap_bills").upsert(rows.slice(i,i+400),{onConflict:"qb_key"});
+      if(error)throw new Error(error.message);
+    }
+    // reopen anything QuickBooks still shows as open that we'd cleared; clear what QuickBooks no longer shows
+    const all=await fetchAll("bt_ap_bills");
+    const gone=all.filter(b=>!seen.has(b.qb_key)&&b.status!=="cleared").map(b=>b.id);
+    for(let i=0;i<gone.length;i+=200){const {error}=await sb.from("bt_ap_bills").update({status:"cleared",to_pay:false}).in("id",gone.slice(i,i+200));if(error)throw new Error(error.message);}
+    const back=all.filter(b=>seen.has(b.qb_key)&&b.status==="cleared").map(b=>b.id);
+    if(back.length){const {error}=await sb.from("bt_ap_bills").update({status:"open"}).in("id",back);if(error)throw new Error(error.message);}
+    await sb.from("bt_ap_settings").upsert({id:"main",report_date:rdate,report_rows:rows.length,report_by:VIEWER.id});
+    await apLoad();
+    const vendors=new Set(rows.map(r=>r.vendor)).size;
+    apState.msg=`Loaded ${rows.length} open bills from ${vendors} vendors.${gone.length?` ${gone.length} no longer open in QuickBooks were taken off the list.`:""}`;
+  }catch(e){apState.msg="!Couldn't read that file: "+e.message;}
+  apState.busy=false;document.getElementById("ap-reading")?.remove();buildBillPay();
+}
 
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{

@@ -235,6 +235,49 @@ alter table public.bt_invoices add column if not exists file_asset_id text;
 alter table public.bt_invoices drop constraint if exists bt_invoices_queue_fk;
 alter table public.bt_invoices add constraint bt_invoices_queue_fk foreign key (queue_id) references public.bt_inbox_queue (id) on delete set null;
 
+
+-------------------------------------------------------------------------------
+-- Bill pay (Accounts Payable): open bills from QuickBooks' Unpaid Bills report, uploaded
+-- weekly until QuickBooks is connected. Operations marks what to pay; accounting pays in
+-- QuickBooks and marks them paid. Only Operations (admin) and accounting see these.
+-------------------------------------------------------------------------------
+create table if not exists public.bt_ap_bills (
+  id            uuid primary key default gen_random_uuid(),
+  qb_key        text not null unique,        -- type|num|date|vendor from the report (QuickBooks has no id in it)
+  txn_type      text not null,               -- Bill / Vendor Credit
+  num           text,
+  txn_date      date,
+  due_date      date,
+  vendor        text not null,
+  vendor_id     text references public.vendors (id) on delete set null,
+  open_balance  numeric(12,2) not null,
+  past_due      integer,                     -- days, as of the report
+  customer      text,                        -- QuickBooks customer:job, e.g. "Overhead Expenses"
+  job_id        text references public.jobs (id) on delete set null,
+  to_pay        boolean not null default false,
+  pay_amount    numeric(12,2),               -- defaults to the open balance
+  marked_by     uuid references public.people (id),
+  marked_at     timestamptz,
+  paid_at       timestamptz,
+  paid_by       uuid references public.people (id),
+  status        text not null default 'open' check (status in ('open','paid','cleared')),  -- cleared = gone from the latest report
+  last_report   date,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid
+);
+create index if not exists bt_ap_status_idx on public.bt_ap_bills (status, vendor);
+
+create table if not exists public.bt_ap_settings (
+  id              text primary key default 'main',
+  available_cash  numeric(12,2),
+  cash_as_of      date,
+  report_date     date,                      -- date of the last uploaded report
+  report_rows     integer,
+  report_by       uuid references public.people (id),
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid
+);
+
 -------------------------------------------------------------------------------
 -- Summaries the dashboard reads (follow each reader's own rules)
 -------------------------------------------------------------------------------
@@ -268,7 +311,7 @@ create or replace view public.bt_job_summary with (security_invoker = true) as
 do $$
 declare t text;
 begin
-  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue'] loop
+  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings'] loop
     execute format('drop trigger if exists %I_stamp on public.%I', t, t);
     execute format('create trigger %I_stamp before insert or update on public.%I for each row execute function public.hub_stamp()', t, t);
     execute format('drop trigger if exists %I_created on public.%I', t, t);
@@ -284,7 +327,7 @@ end $$;
 do $$
 declare t text; p record;
 begin
-  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue'] loop
+  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings'] loop
     execute format('alter table public.%I enable row level security', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', p.policyname, t);
@@ -343,6 +386,12 @@ create policy bt_q_decide on public.bt_inbox_queue for update to authenticated
   using (public.can_edit_books() or (public.my_role() = 'project_manager' and (job_id is null or public.bt_is_job_pm(job_id))))
   with check (public.can_edit_books() or (job_id is not null and public.bt_is_job_pm(job_id)));
 create policy bt_q_delete on public.bt_inbox_queue for delete to authenticated using (public.can_edit_books());
+
+-- Bill pay: Operations (admin) and accounting only
+create policy bt_ap_read  on public.bt_ap_bills for select to authenticated using (public.can_edit_books());
+create policy bt_ap_write on public.bt_ap_bills for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+create policy bt_aps_read  on public.bt_ap_settings for select to authenticated using (public.can_edit_books());
+create policy bt_aps_write on public.bt_ap_settings for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
 
 -------------------------------------------------------------------------------
 -- Starting data: Bison's cost codes (Cost Codes - October 2025) and street codes.
