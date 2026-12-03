@@ -4049,18 +4049,18 @@ function apParseWorkbook(wb){
   let bills=null,reportDate=null;const customers=new Map();
   for(const name of wb.SheetNames){
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true});
-    for(let i=0;i<Math.min(rows.length,8);i++)for(const c of rows[i]){const d=apParseDate(c);if(d&&!reportDate&&/\d{1,2}\/\d{1,2}\/\d{4}|^\d{5}$/.test(apCell(c)))reportDate=d;}
+    for(let i=0;i<Math.min(rows.length,8);i++){if(rows[i].some(x=>/transaction type|open balance/i.test(apCell(x))))break;for(const c of rows[i]){const d=apParseDate(c);if(d&&!reportDate&&/\d{1,2}\/\d{1,2}\/\d{4}|^\d{5}$/.test(apCell(c)))reportDate=d;}}
     // find a header row
     for(let i=0;i<Math.min(rows.length,40);i++){
       const h=rows[i].map(H);
       const col=n=>h.findIndex(x=>n.includes(x));
       const iType=col(["transaction type","type"]),iNum=col(["num","no.","number"]),iVendor=col(["vendor","vendor name"]),iOpen=col(["open balance"]);
       const iDate=col(["date","transaction date"]),iDue=col(["due date"]),iPast=col(["past due"]),iCust=col(["customer","customer:job","customer full name"]);
-      if(iType>=0&&iOpen>=0&&iVendor>=0&&!bills){
+      if(iType>=0&&iOpen>=0&&(iVendor>=0||iDate>=0)&&!bills){
         bills=[];let group="";
         for(const r of rows.slice(i+1)){
-          const type=apCell(r[iType]);const vend=apCell(r[iVendor])||group;
-          if(!type){const first=apCell(r.find(x=>apCell(x)));if(first&&!/^total/i.test(first))group=first;continue;}
+          const type=apCell(r[iType]);const vend=(iVendor>=0&&apCell(r[iVendor]))||group;
+          if(!type){const first=apCell(r.find(x=>apCell(x))).split(/\n/)[0].trim();if(first&&!/^total/i.test(first))group=first;continue;}
           if(!/bill|credit/i.test(type))continue;
           const amt=apParseMoney(r[iOpen]);if(amt==null||!vend)continue;
           const cust=iCust>=0?apCell(r[iCust]):"";
