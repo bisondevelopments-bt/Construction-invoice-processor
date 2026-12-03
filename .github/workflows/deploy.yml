@@ -68,7 +68,12 @@ jobs:
           REF=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
           BT_SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
           : > /tmp/s.env
-          for k in QBO_CLIENT_ID QBO_CLIENT_SECRET BT_SITE_URL; do v="${!k}"; [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> /tmp/s.env; done
+          # Keys pasted straight from Intuit's page can carry their "Client ID:" / "Client Secret:" labels and line breaks: keep only the key.
+          for k in QBO_CLIENT_ID QBO_CLIENT_SECRET; do
+            v=$(printf '%s' "${!k}" | sed -E 's/client[[:space:]]*(id|secret)[[:space:]]*:?//Ig' | tr -d '[:space:]')
+            [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> /tmp/s.env && echo "$k: ${#v} characters"
+          done
+          printf 'BT_SITE_URL=%s\n' "$BT_SITE_URL" >> /tmp/s.env
           supabase secrets set --remote="$REF" --env-file /tmp/s.env --yes
           rm -f /tmp/s.env
           supabase functions deploy bt-qbo --remote="$REF" --use-api --yes
