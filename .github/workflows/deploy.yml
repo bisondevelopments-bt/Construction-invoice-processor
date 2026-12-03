@@ -5,6 +5,7 @@ name: Deploy BuildTrack
 #   secret   SUPABASE_ACCESS_TOKEN   lets this workflow run supabase/bt.sql on the hub
 #   variable SUPABASE_URL            https://grvbeegfftueoyqxitwd.supabase.co
 #   variable SUPABASE_ANON_KEY       the hub's public (anon) key, for the website
+#   secrets  QBO_CLIENT_ID, QBO_CLIENT_SECRET   the Intuit app's Production keys (read-only bill sync)
 # And Settings → Pages → Source: GitHub Actions.
 on:
   push:
@@ -45,9 +46,38 @@ jobs:
           cat /tmp/out.json; echo
           test "$code" -lt 300
 
-  # 2. The website, on GitHub Pages.
-  site:
+  # 2. The QuickBooks connection (server functions on the hub).
+  functions:
     needs: database
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_YES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.3.0
+      - name: Store the QuickBooks keys and deploy the functions
+        env:
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+        run: |
+          set -e
+          REF=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
+          BT_SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+          : > /tmp/s.env
+          for k in QBO_CLIENT_ID QBO_CLIENT_SECRET BT_SITE_URL; do v="${!k}"; [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> /tmp/s.env; done
+          supabase secrets set --remote="$REF" --env-file /tmp/s.env --yes
+          rm -f /tmp/s.env
+          supabase functions deploy bt-qbo --remote="$REF" --use-api --yes
+          # QuickBooks sends people back here without an app sign-in; it checks a one-time state instead.
+          supabase functions deploy bt-qbo-callback --remote="$REF" --use-api --no-verify-jwt --yes
+
+  # 3. The website, on GitHub Pages.
+  site:
+    needs: [database, functions]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

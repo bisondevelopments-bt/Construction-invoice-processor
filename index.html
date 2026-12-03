@@ -3874,6 +3874,39 @@ async function renderAP(){
 async function apLoad(){
   const [bills,set]=await Promise.all([fetchAll("bt_ap_bills"),sb.from("bt_ap_settings").select("*").eq("id","main").maybeSingle()]);
   apState.bills=bills.filter(b=>b.status!=="cleared");apState.settings=set.data||{id:"main"};apState.loaded=true;
+  if(VIEWER.isOps&&!apState.qbo)await apQboStatus();
+}
+// ── QuickBooks connection (read-only): BuildTrack pulls open bills, with their jobs, straight from QuickBooks.
+async function apQbo(action){
+  const {data,error}=await sb.functions.invoke("bt-qbo",{body:{action}});
+  if(error){let m=error.message;try{const j=await error.context.json();m=j.message||m;}catch(_){}throw new Error(m);}
+  return data;
+}
+async function apQboStatus(){try{apState.qbo=await apQbo("status");}catch(_){apState.qbo={ready:false,connected:false};}}
+async function apQboConnect(){
+  try{const r=await apQbo("connect");location.href=r.url;}
+  catch(e){apState.msg="!Couldn't start the QuickBooks connection: "+e.message;buildBillPay();}
+}
+async function apQboDisconnect(){
+  if(!window.confirm("Disconnect QuickBooks? Bill pay keeps its list; Run report stops working until you connect again."))return;
+  try{await apQbo("disconnect");apState.qbo={ready:true,connected:false};apState.msg="QuickBooks disconnected.";}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
+}
+async function apQboSync(){
+  if(apState.busy)return;
+  apState.busy=true;apState.msg="";buildBillPay();
+  try{
+    const r=await apQbo("sync");
+    let msg=await apImportBills(r.rows,r.report_date,"quickbooks");
+    const total=r.rows.reduce((s,x)=>s+x.open_balance,0);
+    const jobs=r.rows.filter(x=>x.customer).length;
+    msg+=` ${jobs} of ${r.rows.length} have a job in QuickBooks.`;
+    if(r.qbo_total!=null&&Math.abs(total-r.qbo_total)>0.01)
+      msg="!"+msg+` Check: these add up to ${fmt(total)} but QuickBooks' A/P aging says ${fmt(r.qbo_total)}.`;
+    apState.msg=msg;await apQboStatus();
+  }catch(e){apState.msg="!Couldn't refresh from QuickBooks: "+e.message;}
+  apState.busy=false;buildBillPay();
 }
 function apPay(b){return b.pay_amount!=null?num(b.pay_amount):num(b.open_balance);}
 
@@ -3901,11 +3934,16 @@ function buildBillPay(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div><h1>Bill pay</h1>
-      <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.refreshed_at?` · refreshed ${new Date(set.refreshed_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${set.report_source==="quickbooks"?" from QuickBooks":" from an upload"}`:set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p></div>
+      <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.refreshed_at?` · refreshed ${new Date(set.refreshed_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${set.report_source==="quickbooks"?" from QuickBooks":" from an upload"}`:set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p>
+      ${apState.qbo?.connected?`<p style="color:var(--text2);font-size:13px;margin-top:2px"><i class="ti ti-circle-check" style="color:var(--green)"></i> Connected to QuickBooks${apState.qbo.company_name?` (${esc(apState.qbo.company_name)})`:""}, read-only · <a href="#" onclick="apQboDisconnect();return false">Disconnect</a></p>`:""}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" onclick="apState.view='invoices';renderAP()">BuildTrack invoices</button>
       ${apVendorsToAdd().length?`<button class="btn" onclick="apState.addVendors=apState.addVendors?null:apVendorPicks();buildBillPay()"><i class="ti ti-plus"></i> Vendors to the master list (${apVendorsToAdd().length})</button>`:""}
-      <a class="btn-primary" style="text-decoration:none" target="_blank" rel="noopener" href="${apRunReportUrl()}" title="Opens Claude, which pulls the open bills from QuickBooks and loads them here"><i class="ti ti-refresh"></i> Run report</a>
+      ${apState.qbo?.connected
+        ?`<button class="btn-primary" ${S.busy?"disabled":""} onclick="apQboSync()" title="Pulls every open bill and vendor credit, with its job, straight from QuickBooks"><i class="ti ${S.busy?"ti-loader":"ti-refresh"}"></i> ${S.busy?"Refreshing…":"Run report"}</button>`
+        :apState.qbo?.ready
+          ?`<button class="btn-primary" onclick="apQboConnect()" title="Approve BuildTrack to read bills from QuickBooks (read-only)"><i class="ti ti-key"></i> Connect QuickBooks</button>`
+          :`<a class="btn-primary" style="text-decoration:none" target="_blank" rel="noopener" href="${apRunReportUrl()}" title="Opens Claude, which pulls the open bills from QuickBooks and loads them here"><i class="ti ti-refresh"></i> Run report</a>`}
       <label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Upload report<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="apUpload(this.files[0]);this.value=''"></label>
     </div>
   </div>
@@ -4152,7 +4190,12 @@ window.btImportUnpaidBills=async(bills,reportDate)=>{
     document.getElementById("conn-dot").style.background="var(--red)";
     document.getElementById("conn-label").textContent=e.message||"Connection failed";
   }
-  showTab(fieldMode()?"field":"dashboard");
+  const qp=new URLSearchParams(location.search);
+  if(qp.get("qbo")){
+    apState.msg=qp.get("qbo")==="connected"?"QuickBooks is connected. Click Run report to pull the open bills.":"!"+(qp.get("m")||"QuickBooks didn't connect.");
+    history.replaceState(null,"",location.pathname);
+    showTab("ap");
+  }else showTab(fieldMode()?"field":"dashboard");
 })();
 </script>
 <!-- Bison app switcher: click the B mark to switch apps. Same block in every Bison app; only data-current differs. -->

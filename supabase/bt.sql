@@ -576,3 +576,27 @@ on conflict do nothing;
 
 grant execute on function public.bt_next_po_number(text, text) to authenticated;
 grant select on public.bt_budget_vs_actual, public.bt_job_summary to authenticated;
+
+-- ── QuickBooks connection (read-only bill sync) ─────────────────────────────
+-- Tokens live only here; no policies, so only the server functions (service key) can read them.
+create table if not exists public.bt_qbo_conn (
+  id text primary key default 'main',
+  realm_id text not null,
+  company_name text,
+  access_token text,
+  access_expires_at timestamptz,
+  refresh_token text not null,
+  refresh_expires_at timestamptz,
+  connected_by uuid,
+  connected_at timestamptz default now(),
+  last_sync_at timestamptz
+);
+alter table public.bt_qbo_conn enable row level security;
+create table if not exists public.bt_qbo_states (
+  state text primary key,
+  person_id uuid,
+  created_at timestamptz default now()
+);
+alter table public.bt_qbo_states enable row level security;
+revoke all on public.bt_qbo_conn from anon, authenticated;
+revoke all on public.bt_qbo_states from anon, authenticated;
