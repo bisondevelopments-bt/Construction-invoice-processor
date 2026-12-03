@@ -12,6 +12,7 @@ shutil.rmtree(SITE, ignore_errors=True)
 os.makedirs(SITE)
 for f in ("index.html", "bt-hub.js"):
     shutil.copy(os.path.join(ROOT, f), SITE)
+shutil.copytree(os.path.join(ROOT, "legal"), os.path.join(SITE, "legal"))
 with open(os.path.join(SITE, "config.js"), "w") as fh:
     fh.write("window.BT_CONFIG=" + json.dumps({"url": url, "anon": anon}) + ";\n")
 open(os.path.join(SITE, ".nojekyll"), "w").close()
