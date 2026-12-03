@@ -233,6 +233,9 @@
   .ap-t{border-top:1px solid var(--border)}.ap-t td,.ap-t th{padding:8px 14px}.ap-t input{width:18px;height:18px;min-height:0}
   .ap-t tr.sel td{background:var(--green-bg)}
   @media(max-width:700px){.ap-vh{flex-wrap:wrap}.ap-amt{margin-left:0}.ap-t th:nth-child(3),.ap-t td:nth-child(3),.ap-t th:nth-child(4),.ap-t td:nth-child(4){display:none}}
+  .ap-vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;margin-top:10px}
+  .ap-vgrid label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:15px;cursor:pointer}
+  .ap-vgrid input{width:18px;height:18px;min-height:0}
   /* Dialogs and PDF pages */
   .bt-modal{position:fixed;inset:0;background:rgba(20,26,32,.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
   .bt-modal-card{background:var(--bg);color:var(--text);border-radius:10px;padding:20px 22px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
@@ -3898,10 +3901,12 @@ function buildBillPay(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div><h1>Bill pay</h1>
-      <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p></div>
+      <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.refreshed_at?` · refreshed ${new Date(set.refreshed_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${set.report_source==="quickbooks"?" from QuickBooks":" from an upload"}`:set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" onclick="apState.view='invoices';renderAP()">BuildTrack invoices</button>
-      <label class="btn-primary" style="cursor:pointer"><i class="ti ti-upload"></i> Upload Unpaid Bills report<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="apUpload(this.files[0]);this.value=''"></label>
+      ${apVendorsToAdd().length?`<button class="btn" onclick="apState.addVendors=apState.addVendors?null:apVendorPicks();buildBillPay()"><i class="ti ti-plus"></i> Vendors to the master list (${apVendorsToAdd().length})</button>`:""}
+      <a class="btn-primary" style="text-decoration:none" target="_blank" rel="noopener" href="${apRunReportUrl()}" title="Opens Claude, which pulls the open bills from QuickBooks and loads them here"><i class="ti ti-refresh"></i> Run report</a>
+      <label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Upload report<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="apUpload(this.files[0]);this.value=''"></label>
     </div>
   </div>
   ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
@@ -3917,6 +3922,7 @@ function buildBillPay(){
     <div class="metric"><div class="metric-label">Left after paying</div><div class="metric-val" style="color:${left!=null&&left<0?"var(--red-text)":"inherit"}">${left!=null?fmt(left,2):"—"}</div></div>
     <div class="metric"><div class="metric-label">Past due</div><div class="metric-val" style="color:${pastDueTotal>0?"var(--red-text)":"inherit"}">${fmt(pastDueTotal)}</div><small style="color:var(--text2)">of ${fmt(openTotal)} open</small></div>
   </div>
+  ${apState.addVendors?apVendorPanel():""}
   ${byVendorSel.length?`<div class="card" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <p class="section-label" style="margin:0">Bill payment by vendor</p>
@@ -3948,6 +3954,50 @@ function buildBillPay(){
       </tbody></table>`:""}
     </div>`;}).join(""):`<p style="color:var(--text2);padding:1.5rem 0">No bills here.</p>`}
   </div>`}`;
+}
+const AP_SKILL_PROMPT="Refresh BuildTrack bill pay from QuickBooks";
+function apRunReportUrl(){return "https://claude.ai/new?q="+encodeURIComponent(AP_SKILL_PROMPT);}
+// QuickBooks payees that aren't in the shared vendor list yet
+function apVendorsToAdd(){
+  const names=[...new Set(apState.bills.filter(b=>b.status!=="cleared").map(b=>b.vendor))];
+  return names.filter(n=>!vendorByName(n)&&!(apState.settings?.not_vendors||[]).includes(n)).sort();
+}
+// People on the Bison team (and other individuals) are paid, but they aren't vendors: unchecked by default.
+function apLooksLikePerson(n){
+  const s=String(n).toLowerCase().replace(/\(.*?\)/g,"").trim();
+  const words=s.split(/\s+/);
+  for(const p of PEOPLE.values()){const pw=String(p.name||"").toLowerCase().split(/\s+/);const last=pw[pw.length-1];if(last&&words.includes(last)&&words.some(w=>pw.includes(w)&&w!==last))return true;}
+  if(/\b(llc|inc|co\b|company|supply|services?|construction|corp|ltd|group|county|center|hardware|rentals?|roofing|masonry|electric|plumbing|lumber|materials|distributing|express|cleaning|tile|granite|flooring|trim|machinery|co-op|water|e-911|bookkeeping|wash|land|soil|rolloff|repair|painting|cabinets|experts|lowes|depot|supply)\b/.test(s))return false;
+  return words.length>=2&&words.length<=3&&words.every(w=>/^[a-z.'-]+$/.test(w));
+}
+function apVendorPicks(){const o={};apVendorsToAdd().forEach(n=>o[n]=!apLooksLikePerson(n));return o;}
+function apVendorPanel(){
+  const picks=apState.addVendors,names=Object.keys(picks);
+  return`<div class="card" style="margin-top:14px;border-color:var(--yellow)">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div><p class="section-label" style="margin:0">Add QuickBooks payees to the master vendor list</p>
+      <p style="color:var(--text2);font-size:14px;margin-top:2px">Checked names become vendors (shared with the Job Tracker). Unchecked ones, like team members paid back for expenses, stay on the pay list but not on the vendor list.</p></div>
+      <button class="btn btn-sm" aria-label="Close" onclick="apState.addVendors=null;buildBillPay()"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="ap-vgrid">${names.map(n=>`<label><input type="checkbox" ${picks[n]?"checked":""} onchange="apState.addVendors[this.dataset.n]=this.checked" data-n="${esc(n)}"> ${esc(n)}${apLooksLikePerson(n)?' <small style="color:var(--text2)">person</small>':""}</label>`).join("")}</div>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-primary" ${apState.busy?"disabled":""} onclick="apAddVendors()">Add ${names.filter(n=>picks[n]).length} as vendors</button></div>
+  </div>`;
+}
+async function apAddVendors(){
+  const picks=apState.addVendors||{};const yes=Object.keys(picks).filter(n=>picks[n]),no=Object.keys(picks).filter(n=>!picks[n]);
+  apState.busy=true;buildBillPay();
+  try{
+    for(const n of yes)await addVendor(n);
+    const keepOff=[...new Set([...(apState.settings?.not_vendors||[]),...no])];
+    const {error}=await sb.from("bt_ap_settings").upsert({id:"main",not_vendors:keepOff});if(error)throw new Error(error.message);
+    apState.settings={...(apState.settings||{}),not_vendors:keepOff};
+    // link the bills to their new vendor records
+    const link=apState.bills.filter(b=>!b.vendor_id&&vendorByName(b.vendor));
+    for(const v of [...new Set(link.map(b=>b.vendor))]){const id=vendorByName(v).id;await sb.from("bt_ap_bills").update({vendor_id:id}).eq("vendor",v).is("vendor_id",null);}
+    await apLoad();
+    apState.msg=`Added ${yes.length} vendors to the master list.${no.length?` ${no.length} kept as payees only.`:""}`;apState.addVendors=null;
+  }catch(e){apState.msg="!"+e.message;}
+  apState.busy=false;buildBillPay();
 }
 function apToggle(v){apState.open.has(v)?apState.open.delete(v):apState.open.add(v);buildBillPay();}
 async function apSave(ids,patch){
@@ -4049,6 +4099,15 @@ async function apUpload(file){
   try{
     const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
     const{bills,reportDate}=apParseWorkbook(wb);
+    apState.msg=await apImportBills(bills,reportDate,"upload");
+  }catch(e){apState.msg="!Couldn't read that file: "+e.message;}
+  apState.busy=false;document.getElementById("ap-reading")?.remove();buildBillPay();
+}
+// Load a list of open bills (from an upload, or from QuickBooks through the Claude skill).
+// bills: [{txn_type, num, txn_date, due_date, vendor, open_balance, past_due, customer}]
+async function apImportBills(bills,reportDate,source){
+    if(!VIEWER.isOps)throw new Error("Only Operations and accounting can load bills.");
+    if(!Array.isArray(bills)||!bills.length)throw new Error("No open bills in that report.");
     const rdate=reportDate||new Date().toLocaleDateString("en-CA");
     const seen=new Set();const rows=[];
     for(const b of bills){
@@ -4066,13 +4125,21 @@ async function apUpload(file){
     for(let i=0;i<gone.length;i+=200){const {error}=await sb.from("bt_ap_bills").update({status:"cleared",to_pay:false}).in("id",gone.slice(i,i+200));if(error)throw new Error(error.message);}
     const back=all.filter(b=>seen.has(b.qb_key)&&b.status==="cleared").map(b=>b.id);
     if(back.length){const {error}=await sb.from("bt_ap_bills").update({status:"open"}).in("id",back);if(error)throw new Error(error.message);}
-    await sb.from("bt_ap_settings").upsert({id:"main",report_date:rdate,report_rows:rows.length,report_by:VIEWER.id});
+    await sb.from("bt_ap_settings").upsert({id:"main",report_date:rdate,report_rows:rows.length,report_by:VIEWER.id,report_source:source||"upload",refreshed_at:new Date().toISOString()});
     await apLoad();
     const vendors=new Set(rows.map(r=>r.vendor)).size;
-    apState.msg=`Loaded ${rows.length} open bills from ${vendors} vendors.${gone.length?` ${gone.length} no longer open in QuickBooks were taken off the list.`:""}`;
-  }catch(e){apState.msg="!Couldn't read that file: "+e.message;}
-  apState.busy=false;document.getElementById("ap-reading")?.remove();buildBillPay();
+    return `Loaded ${rows.length} open bills from ${vendors} vendors${source==="quickbooks"?" straight from QuickBooks":""}.${gone.length?` ${gone.length} no longer open in QuickBooks were taken off the list.`:""}`;
 }
+// For the "Refresh bill pay" Claude skill: it reads open bills from QuickBooks and hands them to the signed-in page.
+window.btImportUnpaidBills=async(bills,reportDate)=>{
+  const clean=(bills||[]).map(b=>({txn_type:String(b.txn_type||b.type||"Bill"),num:b.num!=null&&b.num!==""?String(b.num):null,
+    txn_date:apParseDate(b.txn_date||b.date),due_date:apParseDate(b.due_date),vendor:String(b.vendor||"").trim(),
+    open_balance:Math.round(Number(b.open_balance)*100)/100,past_due:b.past_due==null||b.past_due===""?null:parseInt(b.past_due,10)||0,
+    customer:b.customer?String(b.customer):null})).filter(b=>b.vendor&&!isNaN(b.open_balance));
+  const msg=await apImportBills(clean,apParseDate(reportDate)||reportDate,"quickbooks");
+  apState.msg=msg;if(currentTab==="ap")buildBillPay();
+  return msg;
+};
 
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{

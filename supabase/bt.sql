@@ -277,6 +277,9 @@ create table if not exists public.bt_ap_settings (
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid
 );
+alter table public.bt_ap_settings add column if not exists report_source text;
+alter table public.bt_ap_settings add column if not exists refreshed_at timestamptz;
+alter table public.bt_ap_settings add column if not exists not_vendors text[] not null default '{}';
 
 -------------------------------------------------------------------------------
 -- Summaries the dashboard reads (follow each reader's own rules)
