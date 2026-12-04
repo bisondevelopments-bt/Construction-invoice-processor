@@ -248,10 +248,20 @@
 
 <style>.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
 .ap-flag:hover{color:var(--red-text,#c0392b);border-color:var(--border)}.ap-flag.on{color:var(--red-text,#c0392b)}
-tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t td,.vn-st{white-space:nowrap}.vn-t td:first-child{max-width:420px;overflow:hidden;text-overflow:ellipsis}.vn-t th,.vn-t td{padding:3px 10px;border-top:1px solid var(--border);text-align:left;vertical-align:middle;font-size:13px;line-height:1.3}
+tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t td,.vn-st{white-space:nowrap}.vn-t td:first-child{max-width:420px;overflow:hidden;text-overflow:ellipsis}.vn-t th,.vn-t td{padding:9px 12px;border-top:1px solid var(--border);text-align:left;vertical-align:middle;font-size:13px;line-height:1.3}
 .vn-t th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
 .vn-st{display:inline-flex;align-items:center;gap:4px;font-weight:600;white-space:nowrap}.vn-st.ok{color:var(--green-text,#2f855a)}.vn-st.warn{color:#d97706}.vn-st.bad{color:var(--red-text,#c0392b)}.vn-st.na{color:var(--text2)}
-.vn-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:13px}
+.vn-dr{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--bg);border-left:1px solid var(--border);box-shadow:-12px 0 30px rgba(0,0,0,.15);z-index:60;transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column}
+  .vn-dr.open{transform:none}.vn-dr-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border)}
+  .vn-dr-h .x{margin-left:auto;background:none;border:0;font-size:26px;line-height:1;color:var(--text2);cursor:pointer}
+  .vn-dr-b{padding:16px 18px;overflow:auto;display:grid;gap:14px}.vn-dr-b h3{font:700 24px var(--head);margin:0}
+  .vn-dr-b label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
+  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px;display:grid;gap:8px}
+  .vn-doc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.vn-doc-h b{font-size:15px}
+  .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
+  .vn-dr-f{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px}
+  .vn-shade{position:fixed;inset:0;background:rgba(0,0,0,.15);z-index:59;display:none}.vn-shade.open{display:block}
+  .vn-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:13px}
 tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
 .vn-payee{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)}
 </style>
@@ -355,6 +365,7 @@ const parseDate=s=>{if(!s)return null;const[m,d,y]=s.split("/");return m&&d&&y?`
 
 let currentTab="dashboard";
 function showTab(tab){
+  if(typeof vnClose==="function"&&vnState?.open)vnClose();
   currentTab=tab;
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
@@ -3903,7 +3914,7 @@ function apCertPill(name){
     return days<0?{lvl:2,t:label+" expired"}:days<=30?{lvl:1,t:label+" expires "+qFmtDate(d)}:null;};
   const issues=[look(c.coi_expires,"Insurance"),look(c.wc_expires,"Workers' comp",c.wc_exempt)].filter(Boolean);if(!issues.length)return"";
   const red=issues.some(i=>i.lvl===2);const txt=issues.map(i=>i.t).join(" · ");
-  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open Vendors" onclick="event.stopPropagation();showTab('vendors')"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
+  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open Vendors" onclick="event.stopPropagation();showTab('vendors');setTimeout(()=>vnOpen('${esc(String(v.id))}'),400)"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
 }
 // ── QuickBooks connection (read-only): BuildTrack pulls open bills, with their jobs, straight from QuickBooks.
 async function apQbo(action){
@@ -4310,7 +4321,7 @@ window.btImportUnpaidBills=async(bills,reportDate)=>{
 // VENDORS: everyone we pay. Subcontractors first with their certificate of insurance (COI)
 // and workers' comp, then suppliers (COI only), then everyone else.
 // ─────────────────────────────────────────────────────────────────────────────
-let vnState={comp:new Map(),loaded:false,q:"",edit:null,msg:"",busy:false};
+let vnState={comp:new Map(),loaded:false,q:"",edit:null,msg:"",busy:false,open:null,dmsg:"",gd:null};
 const vnKind=v=>{const t=(v.types||[]).map(x=>String(x).toLowerCase());return t.includes("sub")?"sub":t.includes("supplier")?"supplier":"other";};
 const vnCanEdit=()=>VIEWER.role==="admin"||VIEWER.role==="accounting";
 function vnStatus(date,{required=true,exempt=false}={}){
@@ -4326,6 +4337,7 @@ async function vnLoad(){
   if(error)throw new Error(error.message);
   vnState.comp=new Map((data||[]).map(r=>[String(r.vendor_id),r]));vnState.loaded=true;
   if(VIEWER.isOps&&!apState.loaded)await apLoad().catch(()=>{});
+  if(!vnState.gd)await vnGdStatus();
 }
 async function renderVendors(){
   const m=document.getElementById("main-content");
@@ -4347,19 +4359,19 @@ function buildVendors(){
   const subSoon=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return soon(c.coi_expires)||(!c.wc_exempt&&soon(c.wc_expires));}).length;
   const showOwed=false; // open-bill totals left off the vendor list
   const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
-    return`<tr class="clickable-row${open?" selected":""}" onclick="${vnCanEdit()?`vnState.edit=vnState.edit==='${esc(String(v.id))}'?null:'${esc(String(v.id))}';buildVendors()`:""}">
+    return`<tr class="clickable-row${S.open===String(v.id)?" selected":""}" onclick="vnOpen('${esc(String(v.id))}')">
       <td><b>${esc(v.company)}</b>${v.role?` <small style="color:var(--text2)">· ${esc(v.role)}</small>`:""}${c.notes?` <span title="${esc(c.notes)}" style="color:var(--text2);cursor:help">ⓘ</span>`:""}</td>
-      <td>${vnStatus(c.coi_expires,{required:kind==="sub"})}${c.coi_link?` <a href="${esc(c.coi_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open the certificate">view</a>`:""}</td>
-      ${kind==="sub"?`<td>${vnStatus(c.wc_expires,{exempt:c.wc_exempt})}${c.wc_link?` <a href="${esc(c.wc_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open it">view</a>`:""}</td>`:""}
+      <td>${vnStatus(c.coi_expires,{required:kind==="sub"})}${vnHasDoc(c,"coi")?' <i class="ti ti-paperclip" style="color:var(--text3)" title="Certificate on file"></i>':""}</td>
+      ${kind==="sub"?`<td>${vnStatus(c.wc_expires,{exempt:c.wc_exempt})}${vnHasDoc(c,"wc")?' <i class="ti ti-paperclip" style="color:var(--text3)" title="On file"></i>':""}</td>`:""}
       ${showOwed?`<td style="text-align:right">${o?fmt(o,2):"—"}</td>`:""}
-    </tr>${open?vnEditRow(v,c,kind):""}`;};
+    </tr>`;};
   const table=(title,list,kind,note)=>`<div class="card" style="margin-top:16px;padding:0;overflow:auto">
     <div style="padding:8px 12px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.length})</span></h2><small style="color:var(--text2)">${note}</small></div>
     <table class="vn-t"><thead><tr><th>Name</th><th>Certificate of insurance</th>${kind==="sub"?"<th>Workers' comp</th>":""}${showOwed?'<th style="text-align:right">Open bills</th>':""}</tr></thead>
     <tbody>${list.length?list.map(v=>row(v,kind)).join(""):`<tr><td colspan="4" style="color:var(--text2)">None${q?" match":""}.</td></tr>`}</tbody></table></div>`;
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-    <div><h1>Vendors</h1><p style="color:var(--text2);margin-top:4px">Everyone we pay. ${vnCanEdit()?"Click a vendor to update its insurance dates.":""}</p></div>
+    <div><h1>Vendors</h1><p style="color:var(--text2);margin-top:4px">Everyone we pay. ${vnCanEdit()?"Click a vendor to see its details and certificates.":"Click a vendor to see its details."}</p>${vnDriveLine()}</div>
     <input style="width:auto;min-width:240px" placeholder="Search vendors" value="${esc(S.q)}" oninput="vnState.q=this.value;clearTimeout(window._vnq);window._vnq=setTimeout(()=>{buildVendors();const i=document.querySelector('[placeholder=&quot;Search vendors&quot;]');i&&(i.focus(),i.setSelectionRange(i.value.length,i.value.length));},250)">
   </div>
   ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
@@ -4374,44 +4386,140 @@ function buildVendors(){
     ${payees.map(n=>`<div class="vn-payee"><span>${esc(n)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Sub')" data-n="${esc(n)}">Subcontractor</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Supplier')" data-n="${esc(n)}">Supplier</button></span></div>`).join("")}
   </div>`:""}`;
 }
-function vnEditRow(v,c,kind){
-  const id=esc(String(v.id));
-  return`<tr class="vn-edit"><td colspan="4" onclick="event.stopPropagation()">
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
-      <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
-      <label>Trade / what they supply<input id="vn-role" value="${esc(v.role||"")}" placeholder="e.g. Framing, Lumber"></label>
-      <label>Insurance certificate good through<input type="date" id="vn-coi" value="${esc(c.coi_expires||"")}"></label>
-      <label>Link to the certificate<input id="vn-coil" value="${esc(c.coi_link||"")}" placeholder="Paste a Google Drive link"></label>
-      <label>Workers' comp good through<input type="date" id="vn-wc" value="${esc(c.wc_expires||"")}"></label>
-      <label>Link to workers' comp or exemption<input id="vn-wcl" value="${esc(c.wc_link||"")}" placeholder="Paste a Google Drive link"></label>
-      <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="vn-wcx" ${c.wc_exempt?"checked":""}> Has a workers' comp exemption</label>
-      <label style="grid-column:1/-1">Notes<input id="vn-notes" value="${esc(c.notes||"")}" placeholder="Optional"></label>
+// ── Vendor slide-out (from the right, like Job Tracker): details, contact, and the certificates themselves.
+// Certificates are kept in BuildTrack (storage) with a backup copy in the vendor's folder in Google Drive.
+const vnHasDoc=(c,k)=>!!(c&&(c[k+"_file"]||c[k+"_link"]));
+async function vnGd(action,body={}){
+  const {data,error}=await sb.functions.invoke("bt-google",{body:{action,...body}});
+  if(error){let m=error.message;try{const j=await error.context.json();m=j.message||m;}catch(_){}throw new Error(m);}
+  return data;
+}
+async function vnGdStatus(){if(!vnCanEdit())return;try{vnState.gd=await vnGd("status");}catch(_){vnState.gd={ready:false,connected:false};}}
+function vnDriveLine(){
+  const g=vnState.gd;if(!vnCanEdit()||!g)return"";
+  if(g.connected){const missing=[...vnState.comp.values()].reduce((n,c)=>n+["coi","wc"].filter(k=>c[k+"_link"]&&!c[k+"_file"]&&/drive\.google\.com/.test(c[k+"_link"])).length,0);
+    return`<p style="color:var(--text2);margin-top:4px;font-size:13px"><i class="ti ti-brand-google-drive"></i> Certificates back up to Google Drive${g.email?` (${esc(g.email)})`:""}.
+      ${missing?` <a href="#" onclick="event.preventDefault();vnImport()">Copy ${missing} certificate${missing===1?"":"s"} from Drive into BuildTrack</a> ·`:""}
+      <a href="#" onclick="event.preventDefault();vnGdDisconnect()" style="color:var(--text2)">Disconnect</a></p>`;}
+  if(g.ready)return`<p style="margin-top:6px"><button class="btn btn-sm" onclick="vnGdConnect()"><i class="ti ti-brand-google-drive"></i> Connect Google Drive</button> <small style="color:var(--text2)">to keep a backup of every certificate in Drive</small></p>`;
+  return`<p style="color:var(--text2);margin-top:4px;font-size:13px"><i class="ti ti-brand-google-drive"></i> Google Drive backup isn't set up yet.</p>`;
+}
+async function vnGdConnect(){try{const r=await vnGd("connect");location.href=r.url;}catch(e){vnState.msg="!"+e.message;buildVendors();}}
+async function vnGdDisconnect(){if(!confirmSoft("Stop backing up certificates to Google Drive?"))return;try{await vnGd("disconnect");await vnGdStatus();vnState.msg="Google Drive disconnected.";}catch(e){vnState.msg="!"+e.message;}buildVendors();}
+function confirmSoft(q){return window.confirm(q);}
+async function vnImport(){
+  vnState.msg="Copying certificates from Google Drive…";buildVendors();
+  let copied=0,failed=[];
+  try{for(let i=0;i<6;i++){const r=await vnGd("import");copied+=r.copied||0;failed=failed.concat(r.failed||[]);if(!r.left)break;}
+    await vnLoad();vnState.msg=`Copied ${copied} certificate${copied===1?"":"s"} into BuildTrack.${failed.length?` ${failed.length} couldn't be copied.`:""}`;}
+  catch(e){vnState.msg="!"+e.message;}
+  buildVendors();
+}
+function vnOpen(id){
+  vnState.open=id;vnState.dmsg="";
+  let d=document.getElementById("vn-dr");
+  if(!d){document.body.insertAdjacentHTML("beforeend",`<div class="vn-shade" id="vn-shade" onclick="vnClose()"></div><div class="vn-dr" id="vn-dr" aria-hidden="true"></div>`);d=document.getElementById("vn-dr");
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"&&vnState.open)vnClose();});}
+  vnPaint();requestAnimationFrame(()=>{d.classList.add("open");d.setAttribute("aria-hidden","false");document.getElementById("vn-shade").classList.add("open");});
+  document.querySelectorAll(".vn-t tr.selected").forEach(r=>r.classList.remove("selected"));
+}
+function vnClose(){vnState.open=null;const d=document.getElementById("vn-dr");if(d){d.classList.remove("open");d.setAttribute("aria-hidden","true");}document.getElementById("vn-shade")?.classList.remove("open");}
+function vnDocBox(c,k,kind,edit,id){
+  const isWc=k==="wc",title=isWc?"Workers' comp":"Certificate of insurance";
+  const date=c[k+"_expires"],file=c[k+"_file"],link=c[k+"_link"];
+  const status=isWc?vnStatus(date,{exempt:c.wc_exempt}):vnStatus(date,{required:kind==="sub"});
+  const backup=file?(c[k+"_drive_id"]?`<small><i class="ti ti-circle-check" style="color:var(--green-text)"></i> Backed up in Google Drive${link?` · <a href="${esc(link)}" target="_blank" rel="noopener">open in Drive</a>`:""}</small>`
+      :`<small><i class="ti ti-clock"></i> Not in Google Drive yet${vnState.gd?.connected&&edit?` · <a href="#" onclick="event.preventDefault();vnBackup('${id}')">back up now</a>`:""}</small>`)
+    :link?`<small><i class="ti ti-brand-google-drive"></i> Only in Google Drive${vnState.gd?.connected&&edit&&/drive\.google\.com/.test(link)?" — use “Copy from Drive” at the top of the page to keep a copy in BuildTrack":""}</small>`:"";
+  return`<div class="vn-doc">
+    <div class="vn-doc-h"><b>${title}</b>${status}</div>
+    ${edit?`<label>${isWc?"Good through (or the exemption's end date)":"Good through"}<input type="date" id="vn-${k}" value="${esc(date||"")}"></label>`:""}
+    ${isWc&&edit?`<label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="vn-wcx" ${c.wc_exempt?"checked":""}> Has a workers' comp exemption</label>`:""}
+    <div class="vn-doc-a">
+      ${file||link?`<button class="btn btn-sm" onclick="vnView('${id}','${k}')"><i class="ti ti-eye"></i> View ${isWc?(c.wc_exempt?"exemption":"workers' comp"):"certificate"}</button>`:`<small>No file on record.</small>`}
+      ${edit?`<label class="btn btn-sm" style="flex-direction:row;color:var(--text);cursor:pointer"><i class="ti ti-upload"></i> ${file||link?"Replace":"Attach"} file<input type="file" accept=".pdf,image/*" hidden onchange="vnUpload('${id}','${k}',this.files[0])"></label>`:""}
     </div>
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn-primary btn-sm" ${vnState.busy?"disabled":""} onclick="vnSave('${id}')">${vnState.busy?"Saving…":"Save"}</button><button class="btn btn-sm" onclick="vnState.edit=null;buildVendors()">Cancel</button></div>
-  </td></tr>`;
+    ${file&&c[k+"_file_name"]?`<small>${esc(c[k+"_file_name"])}</small>`:""}
+    ${backup}
+  </div>`;
+}
+function vnPaint(){
+  const d=document.getElementById("vn-dr");const id=vnState.open;if(!d||!id)return;
+  const v=STORE.vendors.get(id);if(!v){vnClose();return;}
+  const c=vnState.comp.get(id)||{};const kind=vnKind(v);const edit=vnCanEdit();const eid=esc(id);
+  const kindName={sub:"Subcontractor",supplier:"Supplier",other:"Vendor"}[kind];
+  const contact=[v.contact&&`<div><i class="ti ti-user"></i> ${esc(v.contact)}</div>`,v.phone&&`<div><i class="ti ti-phone"></i> <a href="tel:${esc(v.phone)}">${esc(v.phone)}</a></div>`,v.email&&`<div><i class="ti ti-mail"></i> <a href="mailto:${esc(v.email)}">${esc(v.email)}</a></div>`].filter(Boolean).join("");
+  d.innerHTML=`<div class="vn-dr-h"><span style="color:var(--text2);font-size:14px">${kindName}${v.role?` · ${esc(v.role)}`:""}</span><button class="x" onclick="vnClose()" aria-label="Close">×</button></div>
+  <div class="vn-dr-b">
+    <h3>${esc(v.company)}</h3>
+    ${vnState.dmsg?`<div class="alert ${vnState.dmsg.startsWith("!")?"alert-err":"alert-ok"}"><i class="ti ${vnState.dmsg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(vnState.dmsg.replace(/^!/,""))}</div></div>`:""}
+    ${edit?`<div style="display:grid;gap:10px">
+      <label>Contact person<input id="vn-contact" value="${esc(v.contact||"")}"></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>Phone<input id="vn-phone" value="${esc(v.phone||"")}"></label><label>Email<input id="vn-email" value="${esc(v.email||"")}"></label></div>
+    </div>`:(contact?`<div style="display:grid;gap:4px">${contact}</div>`:"")}
+    ${vnDocBox(c,"coi",kind,edit,eid)}
+    ${kind==="sub"?vnDocBox(c,"wc",kind,edit,eid):""}
+    ${edit?`<div style="display:grid;gap:10px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
+        <label>Trade / what they supply<input id="vn-role" value="${esc(v.role||"")}" placeholder="e.g. Framing, Lumber"></label>
+      </div>
+      <label>Notes<textarea id="vn-notes" rows="2">${esc(c.notes||"")}</textarea></label>
+    </div>`:(c.notes?`<p style="color:var(--text2)">${esc(c.notes)}</p>`:"")}
+  </div>
+  ${edit?`<div class="vn-dr-f"><button class="btn-primary" ${vnState.busy?"disabled":""} onclick="vnSave('${eid}')">${vnState.busy?"Saving…":"Save"}</button><button class="btn" onclick="vnClose()">Close</button></div>`:""}`;
+}
+async function vnView(id,k){
+  const c=vnState.comp.get(id)||{};const w=window.open("about:blank","_blank");
+  try{const url=c[k+"_file"]?await btFileUrl(c[k+"_file"]):c[k+"_link"];if(!url)throw new Error("No file on record.");if(w)w.location=url;else location.href=url;}
+  catch(e){if(w)w.close();vnState.dmsg="!"+e.message;vnPaint();}
+}
+async function vnUpload(id,k,file){
+  if(!file)return;const v=STORE.vendors.get(id);
+  vnState.dmsg=`Uploading ${file.name}…`;vnPaint();
+  try{
+    const ext=(file.name.split(".").pop()||"pdf").toLowerCase().replace(/[^a-z0-9]/g,"")||"pdf";
+    const path=`bt/vendors/${id}/${k}-${crypto.randomUUID().slice(0,8)}.${ext}`;
+    const up=await sb.storage.from("documents").upload(path,file,{contentType:file.type||undefined,upsert:false});
+    if(up.error)throw new Error(up.error.message);
+    const r=await sb.from("bt_vendor_compliance").upsert({vendor_id:id,[k+"_file"]:path,[k+"_file_name"]:file.name,[k+"_drive_id"]:null,[k+"_link"]:null}).select().single();
+    if(r.error)throw new Error(r.error.message);
+    vnState.comp.set(id,r.data);
+    let note="Saved in BuildTrack.";
+    if(vnState.gd?.connected){try{const b=await vnGd("backup",{vendor_id:id});if(b.backed_up)note="Saved in BuildTrack and backed up to Google Drive.";else if(b.failed?.length)note+=" Drive backup failed: "+b.failed[0];}catch(e){note+=" Drive backup failed: "+e.message;}
+      await vnLoad();}
+    vnState.dmsg=note+" Check the good-through date and click Save.";
+  }catch(e){vnState.dmsg="!"+e.message;}
+  vnPaint();buildVendors();
+}
+async function vnBackup(id){
+  vnState.dmsg="Backing up to Google Drive…";vnPaint();
+  try{const b=await vnGd("backup",{vendor_id:id});await vnLoad();vnState.dmsg=b.failed?.length?"!"+b.failed[0]:"Backed up to Google Drive.";}
+  catch(e){vnState.dmsg="!"+e.message;}
+  vnPaint();buildVendors();
 }
 async function vnSave(id){
   const val=k=>(document.getElementById(k)?.value||"").trim();
   const v=STORE.vendors.get(id);if(!v)return;
-  vnState.busy=true;buildVendors();
+  vnState.busy=true;vnPaint();
   try{
     const kind=val("vn-kind");
     const types=[...(v.types||[]).filter(t=>!/^(sub|supplier)$/i.test(t)),...(kind?[kind]:[])];
-    const {data,error}=await sb.from("vendors").update({types,role:val("vn-role")||null}).eq("id",id).select().single();
+    const {data,error}=await sb.from("vendors").update({types,role:val("vn-role")||null,contact:val("vn-contact")||null,phone:val("vn-phone")||null,email:val("vn-email")||null}).eq("id",id).select().single();
     if(error)throw new Error(error.message);
     STORE.vendors.set(id,data);
-    const row={vendor_id:id,coi_expires:val("vn-coi")||null,coi_link:val("vn-coil")||null,wc_expires:val("vn-wc")||null,wc_link:val("vn-wcl")||null,
-      wc_exempt:!!document.getElementById("vn-wcx")?.checked,notes:val("vn-notes")||null};
+    const row={vendor_id:id,coi_expires:val("vn-coi")||null,notes:val("vn-notes")||null};
+    if(document.getElementById("vn-wc")){row.wc_expires=val("vn-wc")||null;row.wc_exempt=!!document.getElementById("vn-wcx")?.checked;}
     const r=await sb.from("bt_vendor_compliance").upsert(row).select().single();
     if(r.error)throw new Error(r.error.message);
-    vnState.comp.set(id,r.data);vnState.msg=`Saved ${v.company}.`;vnState.edit=null;
-  }catch(e){vnState.msg="!"+e.message;}
-  vnState.busy=false;buildVendors();
+    vnState.comp.set(id,r.data);vnState.dmsg=`Saved.`;
+  }catch(e){vnState.dmsg="!"+e.message;}
+  vnState.busy=false;vnPaint();buildVendors();
 }
 async function vnAddPayee(name,kind){
   try{const v=await addVendor(name);const types=[...new Set([...(v.types||[]),kind])];
     const {data,error}=await sb.from("vendors").update({types}).eq("id",v.id).select().single();if(error)throw new Error(error.message);
-    STORE.vendors.set(String(data.id),data);vnState.msg=`Added ${name} as a ${kind==="Sub"?"subcontractor":"supplier"}.`;vnState.edit=String(data.id);}
+    STORE.vendors.set(String(data.id),data);vnState.msg=`Added ${name} as a ${kind==="Sub"?"subcontractor":"supplier"}.`;setTimeout(()=>vnOpen(String(data.id)),0);}
   catch(e){vnState.msg="!"+e.message;}
   buildVendors();
 }
@@ -4427,7 +4535,11 @@ async function vnAddPayee(name,kind){
     document.getElementById("conn-label").textContent=e.message||"Connection failed";
   }
   const qp=new URLSearchParams(location.search);
-  if(qp.get("qbo")){
+  if(qp.get("gdrive")){
+    vnState.msg=qp.get("gdrive")==="connected"?"Google Drive is connected. New certificates will be backed up there.":"!"+(qp.get("m")||"Google Drive didn't connect.");
+    history.replaceState(null,"",location.pathname);
+    showTab("vendors");
+  }else if(qp.get("qbo")){
     apState.msg=qp.get("qbo")==="connected"?"QuickBooks is connected. Click Run report to pull the open bills.":"!"+(qp.get("m")||"QuickBooks didn't connect.");
     history.replaceState(null,"",location.pathname);
     showTab("ap");

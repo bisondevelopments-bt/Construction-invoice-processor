@@ -633,3 +633,31 @@ drop policy if exists bt_vc_read on public.bt_vendor_compliance;
 drop policy if exists bt_vc_write on public.bt_vendor_compliance;
 create policy bt_vc_read  on public.bt_vendor_compliance for select to authenticated using (public.can_see_costs());
 create policy bt_vc_write on public.bt_vendor_compliance for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+
+-- Certificate files kept in BuildTrack (storage bucket "documents") with a backup copy in Google Drive.
+alter table public.bt_vendor_compliance add column if not exists coi_file text;       -- storage path
+alter table public.bt_vendor_compliance add column if not exists coi_file_name text;
+alter table public.bt_vendor_compliance add column if not exists coi_drive_id text;   -- the Drive copy
+alter table public.bt_vendor_compliance add column if not exists wc_file text;
+alter table public.bt_vendor_compliance add column if not exists wc_file_name text;
+alter table public.bt_vendor_compliance add column if not exists wc_drive_id text;
+
+-- The Google Drive connection (one shared Bison Google account). Only the server functions read it.
+create table if not exists public.bt_google_conn (
+  id text primary key default 'main',
+  email text,
+  refresh_token text not null,
+  access_token text,
+  access_expires_at timestamptz,
+  connected_by uuid,
+  connected_at timestamptz default now()
+);
+alter table public.bt_google_conn enable row level security;
+create table if not exists public.bt_google_states (
+  state text primary key,
+  person_id uuid,
+  created_at timestamptz default now()
+);
+alter table public.bt_google_states enable row level security;
+revoke all on public.bt_google_conn from anon, authenticated;
+revoke all on public.bt_google_states from anon, authenticated;
