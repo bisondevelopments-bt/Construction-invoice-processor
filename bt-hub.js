@@ -86,7 +86,8 @@ function rowToHub(table, r) {
 const vKey = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 function vendorByName(name) {
   const k = vKey(name); if (!k) return null;
-  for (const v of (STORE.vendors || new Map()).values()) if (vKey(v.company) === k) return v;
+  // the company name, or another name it goes by (e.g. its name in QuickBooks), kept in extra.aliases
+  for (const v of (STORE.vendors || new Map()).values()) if (vKey(v.company) === k || (v.extra?.aliases || []).some(a => vKey(a) === k)) return v;
   return null;
 }
 async function addVendor(company) {

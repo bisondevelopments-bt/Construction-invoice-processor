@@ -248,7 +248,7 @@
 
 <style>.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
 .ap-flag:hover{color:var(--red-text,#c0392b);border-color:var(--border)}.ap-flag.on{color:var(--red-text,#c0392b)}
-tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t th,.vn-t td{padding:10px 16px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
+tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t th,.vn-t td{padding:4px 12px;border-top:1px solid var(--border);text-align:left;vertical-align:middle;font-size:13px;line-height:1.3}
 .vn-t th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
 .vn-st{display:inline-flex;align-items:center;gap:4px;font-weight:600;white-space:nowrap}.vn-st.ok{color:var(--green-text,#2f855a)}.vn-st.warn{color:#d97706}.vn-st.bad{color:var(--red-text,#c0392b)}.vn-st.na{color:var(--text2)}
 .vn-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:13px}
@@ -4336,13 +4336,13 @@ function buildVendors(){
   const showOwed=VIEWER.isOps;
   const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
     return`<tr class="clickable-row${open?" selected":""}" onclick="${vnCanEdit()?`vnState.edit=vnState.edit==='${esc(String(v.id))}'?null:'${esc(String(v.id))}';buildVendors()`:""}">
-      <td><b>${esc(v.company)}</b>${v.role?`<small style="display:block;color:var(--text2)">${esc(v.role)}</small>`:""}</td>
+      <td><b>${esc(v.company)}</b>${v.role?` <small style="color:var(--text2)">· ${esc(v.role)}</small>`:""}${c.notes?` <span title="${esc(c.notes)}" style="color:var(--text2);cursor:help">ⓘ</span>`:""}</td>
       <td>${vnStatus(c.coi_expires,{required:kind==="sub"})}${c.coi_link?` <a href="${esc(c.coi_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open the certificate">view</a>`:""}</td>
       ${kind==="sub"?`<td>${vnStatus(c.wc_expires,{exempt:c.wc_exempt})}${c.wc_link?` <a href="${esc(c.wc_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open it">view</a>`:""}</td>`:""}
       ${showOwed?`<td style="text-align:right">${o?fmt(o,2):"—"}</td>`:""}
     </tr>${open?vnEditRow(v,c,kind):""}`;};
   const table=(title,list,kind,note)=>`<div class="card" style="margin-top:16px;padding:0;overflow:auto">
-    <div style="padding:14px 16px 6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.length})</span></h2><small style="color:var(--text2)">${note}</small></div>
+    <div style="padding:8px 12px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.length})</span></h2><small style="color:var(--text2)">${note}</small></div>
     <table class="vn-t"><thead><tr><th>Name</th><th>Certificate of insurance</th>${kind==="sub"?"<th>Workers' comp</th>":""}${showOwed?'<th style="text-align:right">Open bills</th>':""}</tr></thead>
     <tbody>${list.length?list.map(v=>row(v,kind)).join(""):`<tr><td colspan="4" style="color:var(--text2)">None${q?" match":""}.</td></tr>`}</tbody></table></div>`;
   m.innerHTML=`

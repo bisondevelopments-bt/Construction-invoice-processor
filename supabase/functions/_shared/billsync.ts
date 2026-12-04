@@ -76,9 +76,10 @@ export async function syncBills(personId: string | null, source: string) {
   ].filter((r) => r.vendor && r.txn_date <= day); // future-dated bills aren't on QuickBooks' own report yet either
   if (!items.length) throw new Error("QuickBooks returned no open bills, so the list was left as it was.");
 
-  const [{ data: vendors }, { data: jobs }] = await Promise.all([sb.from("vendors").select("id,company"), sb.from("jobs").select("id,name")]);
+  const [{ data: vendors }, { data: jobs }] = await Promise.all([sb.from("vendors").select("id,company,extra"), sb.from("jobs").select("id,name")]);
   const vKey = (s: unknown) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const vmap = new Map((vendors || []).map((v: any) => [vKey(v.company), v.id]));
+  const vmap = new Map<string, string>();
+  for (const v of (vendors || []) as any[]) { vmap.set(vKey(v.company), v.id); for (const a of v.extra?.aliases || []) vmap.set(vKey(a), v.id); }
   const match = matcher((jobs || []) as any);
   const seen = new Set<string>(); const rows: any[] = [];
   for (const b of items) {
