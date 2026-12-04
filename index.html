@@ -4420,7 +4420,7 @@ function vnOpen(id){
   let d=document.getElementById("vn-dr");
   if(!d){document.body.insertAdjacentHTML("beforeend",`<div class="vn-shade" id="vn-shade" onclick="vnClose()"></div><div class="vn-dr" id="vn-dr" aria-hidden="true"></div>`);d=document.getElementById("vn-dr");
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&vnState.open)vnClose();});}
-  vnPaint();requestAnimationFrame(()=>{d.classList.add("open");d.setAttribute("aria-hidden","false");document.getElementById("vn-shade").classList.add("open");});
+  vnPaint();d.offsetWidth;d.classList.add("open");d.setAttribute("aria-hidden","false");document.getElementById("vn-shade").classList.add("open");
   document.querySelectorAll(".vn-t tr.selected").forEach(r=>r.classList.remove("selected"));
 }
 function vnClose(){vnState.open=null;const d=document.getElementById("vn-dr");if(d){d.classList.remove("open");d.setAttribute("aria-hidden","true");}document.getElementById("vn-shade")?.classList.remove("open");}
