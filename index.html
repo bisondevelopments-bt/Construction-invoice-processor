@@ -246,6 +246,9 @@
   .pdf-pages canvas{width:100%;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 </style>
 
+<style>.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
+.ap-flag:hover{color:var(--red-text,#c0392b);border-color:var(--border)}.ap-flag.on{color:var(--red-text,#c0392b)}
+tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}</style>
 </head>
 <body>
 <div class="app">
@@ -3921,7 +3924,8 @@ function buildBillPay(){
   const pastDue=open.filter(b=>num(b.past_due)>0&&num(b.open_balance)>0);
   const pastDueTotal=pastDue.reduce((s,b)=>s+num(b.open_balance),0);
   const q=S.q.trim().toLowerCase();
-  let rows=S.filter==="selected"?selected:S.filter==="pastdue"?pastDue:S.filter==="paid"?S.bills.filter(b=>b.status==="paid"):open;
+  const flagged=S.bills.filter(b=>b.flagged);
+  let rows=S.filter==="selected"?selected:S.filter==="pastdue"?pastDue:S.filter==="paid"?S.bills.filter(b=>b.status==="paid"):S.filter==="flagged"?flagged:open;
   if(q)rows=rows.filter(b=>[b.vendor,b.num,b.customer].some(x=>String(x||"").toLowerCase().includes(q)));
   const groups=new Map();
   rows.forEach(b=>{if(!groups.has(b.vendor))groups.set(b.vendor,[]);groups.get(b.vendor).push(b);});
@@ -3969,11 +3973,11 @@ function buildBillPay(){
     <div class="ap-pay">${byVendorSel.map(x=>`<div><span>${esc(x.v)}</span><b>${fmt(x.t,2)}</b></div>`).join("")}<div class="ap-tot"><span>Total</span><b>${fmt(selTotal,2)}</b></div></div>
   </div>`:""}
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <div class="q-chips" style="flex:1">${chip("open","Open",open.length)}${chip("pastdue","Past due",pastDue.length)}${chip("selected","Checked to pay",selected.length)}${chip("paid","Paid, waiting on QuickBooks",S.bills.filter(b=>b.status==="paid").length)}</div>
+    <div class="q-chips" style="flex:1">${chip("open","Open",open.length)}${chip("pastdue","Past due",pastDue.length)}${chip("selected","Checked to pay",selected.length)}${chip("paid","Paid, waiting on QuickBooks",S.bills.filter(b=>b.status==="paid").length)}${chip("flagged","⚑ Flagged",S.bills.filter(b=>b.flagged).length)}</div>
     <input style="width:auto;min-width:240px;margin-bottom:6px" placeholder="Search vendor, bill # or job" value="${esc(S.q)}" oninput="apState.q=this.value;clearTimeout(window._apq);window._apq=setTimeout(()=>{buildBillPay();const i=document.querySelector('[placeholder^=&quot;Search vendor&quot;]');i&&(i.focus(),i.setSelectionRange(i.value.length,i.value.length));},250)">
   </div>
   <div class="ap-list">
-    ${vlist.length?vlist.map(g=>{const isOpen=S.open.has(g.v)||!!q||S.filter==="selected";const openBs=g.bs.filter(b=>b.status==="open"&&num(b.open_balance)!==0);const allSel=openBs.length&&openBs.every(b=>b.to_pay);
+    ${vlist.length?vlist.map(g=>{const isOpen=S.open.has(g.v)||!!q||S.filter==="selected"||S.filter==="flagged";const openBs=g.bs.filter(b=>b.status==="open"&&num(b.open_balance)!==0);const allSel=openBs.length&&openBs.every(b=>b.to_pay);
       return`<div class="ap-v${isOpen?" open":""}">
       <div class="ap-vh" onclick="apToggle(this.dataset.v)" data-v="${esc(g.v)}">
         ${apCanMark()&&S.filter!=="paid"?`<input type="checkbox" aria-label="Pay everything for ${esc(g.v)}" ${allSel?"checked":""} onclick="event.stopPropagation()" onchange="apMarkVendor(this.closest('.ap-vh').dataset.v,this.checked)">`:""}
@@ -3984,12 +3988,12 @@ function buildBillPay(){
       ${isOpen?`<table class="ap-t"><thead><tr>${apCanMark()?"<th></th>":""}<th>Bill #</th><th>Date</th><th>Due</th><th>Past due</th><th>Job</th><th>PO</th><th style="text-align:right">Open balance</th></tr></thead><tbody>
       ${g.bs.map(b=>`<tr class="${b.to_pay?"sel":""}">
         ${apCanMark()?`<td><input type="checkbox" aria-label="Pay bill ${esc(b.num||"")}" ${b.to_pay?"checked":""} ${b.status!=="open"?"disabled":""} onchange="apMark('${esc(b.id)}',this.checked)"></td>`:""}
-        <td>${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}</td>
+        <td style="white-space:nowrap">${apCanPay()?`<button class="ap-flag${b.flagged?" on":""}" title="${b.flagged?"Flagged as maybe paid":"Flag: might already be paid"}" aria-label="${b.flagged?"Flagged":"Flag"} bill ${esc(b.num||"")}" onclick="${b.flagged?`apState.filter='flagged';buildBillPay()`:`apFlag('${esc(b.id)}',true)`}">⚑</button>`:b.flagged?`<span class="ap-flag on">⚑</span>`:""}${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}</td>
         <td>${apDate(b.txn_date)}</td><td>${apDate(b.due_date)}</td>
         <td style="${num(b.past_due)>0?"color:var(--red-text);font-weight:600":"color:var(--text2)"}">${num(b.past_due)>0?b.past_due+(num(b.past_due)===1?" day":" days"):"—"}</td>
         <td>${b.job_id&&STORE.projects.get(b.job_id)?esc(STORE.projects.get(b.job_id).address):esc((b.customer||"—").replace(/^.*?:\s*/,""))}</td>
         <td>${apPOCell(b)}</td>
-        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(b.open_balance),2)}</b>${b.status==="paid"?`<small style="display:block;color:var(--green-text)">Paid ${apDate(b.paid_at)}</small>`:""}</td></tr>${apState.attach===b.id?apPOPickerRow(b):""}`).join("")}
+        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(b.open_balance),2)}</b>${b.status==="paid"?`<small style="display:block;color:var(--green-text)">Paid ${apDate(b.paid_on||b.paid_at)}${b.paid_by_name?` by ${esc(b.paid_by_name)}`:""}${b.pay_method?` · ${esc(b.pay_method)}`:""}${b.pay_ref?` #${esc(b.pay_ref)}`:""}</small>`:""}</td></tr>${apState.attach===b.id?apPOPickerRow(b):""}${b.flagged&&S.filter==="flagged"?apFlagRow(b):""}`).join("")}
       </tbody></table>`:""}
     </div>`;}).join(""):`<p style="color:var(--text2);padding:1.5rem 0">No bills here.</p>`}
   </div>`}`;
@@ -4079,6 +4083,43 @@ function apNewPOFromBill(id){
     lines:[{description:b.num?`Bill ${b.num}`:"",amount:String(num(b.open_balance))}]};
   poState.selId=null;poState.attachBill=id;apState.attach=null;
   showTab("po");
+}
+// ── "Might already be paid" flags: flag from any list, check them on the Flagged tab ──
+async function apFlag(id,on){
+  try{await apSave([id],on?{flagged:true,flagged_by:VIEWER.id,flagged_at:new Date().toISOString()}:{flagged:false,flagged_by:null,flagged_at:null});
+    apState.msg=on?"Flagged. It's on the Flagged tab to check whether it was paid.":"Flag cleared: not paid, back on the list.";apState.paying=null;}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
+}
+function apFlagRow(b){
+  const cols=apCanMark()?8:7;const f=apState.paying===b.id;
+  const who=b.flagged_by&&PEOPLE.get(b.flagged_by)?.name;
+  const today=new Date().toLocaleDateString("en-CA");
+  return`<tr class="ap-flagrow"><td colspan="${cols}">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="color:var(--text2);font-size:13px">⚑ Flagged${who?` by ${esc(who)}`:""}${b.flagged_at?` ${apDate(b.flagged_at)}`:""}. Was it paid?</span>
+      ${apCanPay()&&!f?`<button class="btn-success btn-sm" onclick="apState.paying='${esc(b.id)}';buildBillPay()"><i class="ti ti-check"></i> Paid</button>
+      <button class="btn btn-sm" onclick="apFlag('${esc(b.id)}',false)"><i class="ti ti-x"></i> Not paid, clear flag</button>`:""}
+    </div>
+    ${f?`<div class="ap-payform" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px">
+      <label>Date paid<input type="date" id="apf-on" value="${today}" max="${today}"></label>
+      <label>Paid by<input id="apf-by" placeholder="Who paid it" value="${esc(VIEWER.name||"")}"></label>
+      <label>How<select id="apf-how"><option>Check</option><option>ACH / bank transfer</option><option>Credit card</option><option>Cash</option><option>Other</option></select></label>
+      <label>Check # or confirmation<input id="apf-ref" placeholder="e.g. 10452"></label>
+      <label style="grid-column:1/-1">Note<input id="apf-note" placeholder="Optional"></label>
+      <div style="grid-column:1/-1;display:flex;gap:8px"><button class="btn-success btn-sm" onclick="apFlagPaid('${esc(b.id)}')"><i class="ti ti-check"></i> Save as paid</button><button class="btn btn-sm" onclick="apState.paying=null;buildBillPay()">Cancel</button></div>
+    </div>`:""}
+  </td></tr>`;
+}
+async function apFlagPaid(id){
+  const v=k=>(document.getElementById(k)?.value||"").trim();
+  const on=v("apf-on"),by=v("apf-by");
+  if(!on||!by){apState.msg="!Fill in the date it was paid and who paid it.";buildBillPay();return;}
+  try{await apSave([id],{status:"paid",paid_at:new Date().toISOString(),paid_by:VIEWER.id,paid_on:on,paid_by_name:by,pay_method:v("apf-how"),pay_ref:v("apf-ref")||null,paid_note:v("apf-note")||null,
+      flagged:false,to_pay:false});
+    apState.msg="Marked paid. It's under \"Paid, waiting on QuickBooks\" until QuickBooks shows it paid too.";apState.paying=null;}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
 }
 async function apSave(ids,patch){
   const {error}=await sb.from("bt_ap_bills").update(patch).in("id",ids);

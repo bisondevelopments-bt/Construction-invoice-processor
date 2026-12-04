@@ -604,3 +604,13 @@ revoke all on public.bt_qbo_states from anon, authenticated;
 -- A bill on Bill pay can be tied to the purchase order it's for (set by Operations/accounting in BuildTrack;
 -- the QuickBooks refresh never touches it).
 alter table public.bt_ap_bills add column if not exists po_id uuid references public.bt_purchase_orders (id) on delete set null;
+
+-- "Might already be paid" flag, and what was found when it was checked.
+alter table public.bt_ap_bills add column if not exists flagged boolean not null default false;
+alter table public.bt_ap_bills add column if not exists flagged_by uuid references public.people (id);
+alter table public.bt_ap_bills add column if not exists flagged_at timestamptz;
+alter table public.bt_ap_bills add column if not exists paid_on date;          -- the day it was actually paid
+alter table public.bt_ap_bills add column if not exists paid_by_name text;     -- who paid it
+alter table public.bt_ap_bills add column if not exists pay_method text;       -- check, ACH, card, cash, other
+alter table public.bt_ap_bills add column if not exists pay_ref text;          -- check # or confirmation
+alter table public.bt_ap_bills add column if not exists paid_note text;
