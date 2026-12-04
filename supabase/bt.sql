@@ -308,13 +308,26 @@ create or replace view public.bt_job_summary with (security_invoker = true) as
    where j.stage in ('under_contract','active','closed')
    group by j.id;
 
+-- Vendor insurance: certificate of insurance (COI) and workers' comp, per vendor on the shared list.
+create table if not exists public.bt_vendor_compliance (
+  vendor_id     text primary key references public.vendors (id) on delete cascade,
+  coi_expires   date,
+  coi_link      text,            -- where the certificate is kept (Drive link or BuildTrack file)
+  wc_expires    date,
+  wc_exempt     boolean not null default false,   -- has a state workers' comp exemption instead
+  wc_link       text,
+  notes         text,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid
+);
+
 -------------------------------------------------------------------------------
 -- Stamps and activity log (same as the hub's tables)
 -------------------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings'] loop
+  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings','bt_vendor_compliance'] loop
     execute format('drop trigger if exists %I_stamp on public.%I', t, t);
     execute format('create trigger %I_stamp before insert or update on public.%I for each row execute function public.hub_stamp()', t, t);
     execute format('drop trigger if exists %I_created on public.%I', t, t);
@@ -330,7 +343,7 @@ end $$;
 do $$
 declare t text; p record;
 begin
-  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings'] loop
+  foreach t in array array['bt_cost_categories','bt_cost_codes','bt_budget_lines','bt_street_codes','bt_job_codes','bt_purchase_orders','bt_invoices','bt_change_orders','bt_inbox_queue','bt_ap_bills','bt_ap_settings','bt_vendor_compliance'] loop
     execute format('alter table public.%I enable row level security', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', p.policyname, t);
@@ -614,3 +627,9 @@ alter table public.bt_ap_bills add column if not exists paid_by_name text;     -
 alter table public.bt_ap_bills add column if not exists pay_method text;       -- check, ACH, card, cash, other
 alter table public.bt_ap_bills add column if not exists pay_ref text;          -- check # or confirmation
 alter table public.bt_ap_bills add column if not exists paid_note text;
+
+-- Vendor insurance: all office staff can see it; books editors keep it up to date.
+drop policy if exists bt_vc_read on public.bt_vendor_compliance;
+drop policy if exists bt_vc_write on public.bt_vendor_compliance;
+create policy bt_vc_read  on public.bt_vendor_compliance for select to authenticated using (public.can_see_costs());
+create policy bt_vc_write on public.bt_vendor_compliance for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());

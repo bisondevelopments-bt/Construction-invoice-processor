@@ -248,7 +248,13 @@
 
 <style>.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
 .ap-flag:hover{color:var(--red-text,#c0392b);border-color:var(--border)}.ap-flag.on{color:var(--red-text,#c0392b)}
-tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}</style>
+tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t th,.vn-t td{padding:10px 16px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
+.vn-t th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
+.vn-st{display:inline-flex;align-items:center;gap:4px;font-weight:600;white-space:nowrap}.vn-st.ok{color:var(--green-text,#2f855a)}.vn-st.warn{color:#d97706}.vn-st.bad{color:var(--red-text,#c0392b)}.vn-st.na{color:var(--text2)}
+.vn-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:13px}
+tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
+.vn-payee{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)}
+</style>
 </head>
 <body>
 <div class="app">
@@ -267,6 +273,8 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
       <button class="nav-btn" id="nav-budget" onclick="showTab('budget')"><i class="ti ti-table-import"></i>Budget Importer</button>
       <button class="nav-btn" id="nav-spend" onclick="showTab('spend')"><i class="ti ti-history"></i>Spend Importer</button>
       <button class="nav-btn" id="nav-data" onclick="showTab('data')"><i class="ti ti-database"></i>Data Manager</button>
+      <div class="sub">People we pay</div>
+      <button class="nav-btn" id="nav-vendors" onclick="showTab('vendors')"><i class="ti ti-checks"></i>Vendors</button>
     </nav>
     <div class="side-foot" id="conn-status" style="flex-wrap:wrap">
       <span class="connected-dot" id="conn-dot" style="background:var(--amber)"></span>
@@ -364,6 +372,7 @@ function showTab(tab){
   else if(tab==="ap")renderAP();
   else if(tab==="po")renderPO();
   else if(tab==="field")renderField();
+  else if(tab==="vendors")renderVendors();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4284,6 +4293,116 @@ window.btImportUnpaidBills=async(bills,reportDate)=>{
   return msg;
 };
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VENDORS: everyone we pay. Subcontractors first with their certificate of insurance (COI)
+// and workers' comp, then suppliers (COI only), then everyone else.
+// ─────────────────────────────────────────────────────────────────────────────
+let vnState={comp:new Map(),loaded:false,q:"",edit:null,msg:"",busy:false};
+const vnKind=v=>{const t=(v.types||[]).map(x=>String(x).toLowerCase());return t.includes("sub")?"sub":t.includes("supplier")?"supplier":"other";};
+const vnCanEdit=()=>VIEWER.role==="admin"||VIEWER.role==="accounting";
+function vnStatus(date,{required=true,exempt=false}={}){
+  if(exempt)return`<span class="vn-st ok" title="Has a workers' comp exemption"><i class="ti ti-check"></i> Exempt</span>`;
+  if(!date)return required?`<span class="vn-st bad" title="No date on file"><i class="ti ti-x"></i> Missing</span>`:`<span class="vn-st na">—</span>`;
+  const today=new Date().toLocaleDateString("en-CA");const days=Math.round((Date.parse(date)-Date.parse(today))/86400000);
+  if(days<0)return`<span class="vn-st bad" title="Expired ${qFmtDate(date)}"><i class="ti ti-x"></i> Expired ${qFmtDate(date)}</span>`;
+  if(days<=30)return`<span class="vn-st warn" title="Expires in ${days} day${days===1?"":"s"}"><i class="ti ti-alert-triangle"></i> About to expire ${qFmtDate(date)}</span>`;
+  return`<span class="vn-st ok" title="Good through ${qFmtDate(date)}"><i class="ti ti-check"></i> ${qFmtDate(date)}</span>`;
+}
+async function vnLoad(){
+  const {data,error}=await sb.from("bt_vendor_compliance").select("*");
+  if(error)throw new Error(error.message);
+  vnState.comp=new Map((data||[]).map(r=>[String(r.vendor_id),r]));vnState.loaded=true;
+  if(VIEWER.isOps&&!apState.loaded)await apLoad().catch(()=>{});
+}
+async function renderVendors(){
+  const m=document.getElementById("main-content");
+  if(!vnState.loaded)m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading vendors…</p></div>`;
+  try{await vnLoad();}catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;return;}
+  buildVendors();
+}
+function buildVendors(){
+  const m=document.getElementById("main-content");const S=vnState;const q=S.q.trim().toLowerCase();
+  const owed=new Map();(apState.bills||[]).filter(b=>b.status==="open").forEach(b=>{const v=vendorByName(b.vendor);const k=v?String(v.id):"name:"+normName(b.vendor);owed.set(k,(owed.get(k)||0)+num(b.open_balance));});
+  const vs=[...STORE.vendors.values()].filter(v=>v.company&&(!q||[v.company,v.role,v.contact].some(x=>String(x||"").toLowerCase().includes(q))))
+    .sort((a,b)=>String(a.company).localeCompare(String(b.company)));
+  const subs=vs.filter(v=>vnKind(v)==="sub"),sups=vs.filter(v=>vnKind(v)==="supplier"),others=vs.filter(v=>vnKind(v)==="other");
+  const notVendors=new Set((apState.settings?.not_vendors||[]).map(normName));
+  const payees=[...new Set((apState.bills||[]).filter(b=>b.status==="open").map(b=>b.vendor))].filter(n=>!vendorByName(n)&&!notVendors.has(normName(n))&&(!q||n.toLowerCase().includes(q))).sort();
+  const today=new Date().toLocaleDateString("en-CA");
+  const late=(d,req=true)=>req&&(!d||d<today);const soon=d=>d&&d>=today&&(Date.parse(d)-Date.parse(today))/86400000<=30;
+  const subProblems=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return late(c.coi_expires)||(!c.wc_exempt&&late(c.wc_expires));}).length;
+  const subSoon=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return soon(c.coi_expires)||(!c.wc_exempt&&soon(c.wc_expires));}).length;
+  const showOwed=VIEWER.isOps;
+  const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
+    return`<tr class="clickable-row${open?" selected":""}" onclick="${vnCanEdit()?`vnState.edit=vnState.edit==='${esc(String(v.id))}'?null:'${esc(String(v.id))}';buildVendors()`:""}">
+      <td><b>${esc(v.company)}</b>${v.role?`<small style="display:block;color:var(--text2)">${esc(v.role)}</small>`:""}</td>
+      <td>${vnStatus(c.coi_expires,{required:kind==="sub"})}${c.coi_link?` <a href="${esc(c.coi_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open the certificate">view</a>`:""}</td>
+      ${kind==="sub"?`<td>${vnStatus(c.wc_expires,{exempt:c.wc_exempt})}${c.wc_link?` <a href="${esc(c.wc_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open it">view</a>`:""}</td>`:""}
+      ${showOwed?`<td style="text-align:right">${o?fmt(o,2):"—"}</td>`:""}
+    </tr>${open?vnEditRow(v,c,kind):""}`;};
+  const table=(title,list,kind,note)=>`<div class="card" style="margin-top:16px;padding:0;overflow:auto">
+    <div style="padding:14px 16px 6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.length})</span></h2><small style="color:var(--text2)">${note}</small></div>
+    <table class="vn-t"><thead><tr><th>Name</th><th>Certificate of insurance</th>${kind==="sub"?"<th>Workers' comp</th>":""}${showOwed?'<th style="text-align:right">Open bills</th>':""}</tr></thead>
+    <tbody>${list.length?list.map(v=>row(v,kind)).join(""):`<tr><td colspan="4" style="color:var(--text2)">None${q?" match":""}.</td></tr>`}</tbody></table></div>`;
+  m.innerHTML=`
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+    <div><h1>Vendors</h1><p style="color:var(--text2);margin-top:4px">Everyone we pay. ${vnCanEdit()?"Click a vendor to update its insurance dates.":""}</p></div>
+    <input style="width:auto;min-width:240px" placeholder="Search vendors" value="${esc(S.q)}" oninput="vnState.q=this.value;clearTimeout(window._vnq);window._vnq=setTimeout(()=>{buildVendors();const i=document.querySelector('[placeholder=&quot;Search vendors&quot;]');i&&(i.focus(),i.setSelectionRange(i.value.length,i.value.length));},250)">
+  </div>
+  ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
+  <div class="vn-legend"><span class="vn-st ok"><i class="ti ti-check"></i> Up to date</span><span class="vn-st warn"><i class="ti ti-alert-triangle"></i> Expires within 30 days</span><span class="vn-st bad"><i class="ti ti-x"></i> Expired or missing</span>
+    ${subs.length?`<span style="margin-left:auto;color:var(--text2)">${subProblems?`<b style="color:var(--red-text)">${subProblems} subcontractor${subProblems===1?"":"s"} out of date</b>`:"All subcontractors up to date"}${subSoon?` · <b style="color:var(--amber-text,#b7791f)">${subSoon} about to expire</b>`:""}</span>`:""}</div>
+  ${table("Subcontractors",subs,"sub","Need a certificate of insurance and workers' comp (or an exemption).")}
+  ${table("Suppliers",sups,"supplier","No workers' comp needed. Certificate of insurance optional.")}
+  ${others.length?table("Utilities, inspectors and others",others,"other","Not subcontractors or suppliers."):""}
+  ${payees.length&&vnCanEdit()?`<div class="card" style="margin-top:16px">
+    <h2 style="margin:0 0 4px">On the bills, not on the vendor list (${payees.length})</h2>
+    <p style="color:var(--text2);margin:0 0 8px">Add each one as a subcontractor or supplier so its insurance can be tracked.</p>
+    ${payees.map(n=>`<div class="vn-payee"><span>${esc(n)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Sub')" data-n="${esc(n)}">Subcontractor</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Supplier')" data-n="${esc(n)}">Supplier</button></span></div>`).join("")}
+  </div>`:""}`;
+}
+function vnEditRow(v,c,kind){
+  const id=esc(String(v.id));
+  return`<tr class="vn-edit"><td colspan="4" onclick="event.stopPropagation()">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
+      <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
+      <label>Trade / what they supply<input id="vn-role" value="${esc(v.role||"")}" placeholder="e.g. Framing, Lumber"></label>
+      <label>Insurance certificate good through<input type="date" id="vn-coi" value="${esc(c.coi_expires||"")}"></label>
+      <label>Link to the certificate<input id="vn-coil" value="${esc(c.coi_link||"")}" placeholder="Paste a Google Drive link"></label>
+      <label>Workers' comp good through<input type="date" id="vn-wc" value="${esc(c.wc_expires||"")}"></label>
+      <label>Link to workers' comp or exemption<input id="vn-wcl" value="${esc(c.wc_link||"")}" placeholder="Paste a Google Drive link"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="vn-wcx" ${c.wc_exempt?"checked":""}> Has a workers' comp exemption</label>
+      <label style="grid-column:1/-1">Notes<input id="vn-notes" value="${esc(c.notes||"")}" placeholder="Optional"></label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn-primary btn-sm" ${vnState.busy?"disabled":""} onclick="vnSave('${id}')">${vnState.busy?"Saving…":"Save"}</button><button class="btn btn-sm" onclick="vnState.edit=null;buildVendors()">Cancel</button></div>
+  </td></tr>`;
+}
+async function vnSave(id){
+  const val=k=>(document.getElementById(k)?.value||"").trim();
+  const v=STORE.vendors.get(id);if(!v)return;
+  vnState.busy=true;buildVendors();
+  try{
+    const kind=val("vn-kind");
+    const types=[...(v.types||[]).filter(t=>!/^(sub|supplier)$/i.test(t)),...(kind?[kind]:[])];
+    const {data,error}=await sb.from("vendors").update({types,role:val("vn-role")||null}).eq("id",id).select().single();
+    if(error)throw new Error(error.message);
+    STORE.vendors.set(id,data);
+    const row={vendor_id:id,coi_expires:val("vn-coi")||null,coi_link:val("vn-coil")||null,wc_expires:val("vn-wc")||null,wc_link:val("vn-wcl")||null,
+      wc_exempt:!!document.getElementById("vn-wcx")?.checked,notes:val("vn-notes")||null};
+    const r=await sb.from("bt_vendor_compliance").upsert(row).select().single();
+    if(r.error)throw new Error(r.error.message);
+    vnState.comp.set(id,r.data);vnState.msg=`Saved ${v.company}.`;vnState.edit=null;
+  }catch(e){vnState.msg="!"+e.message;}
+  vnState.busy=false;buildVendors();
+}
+async function vnAddPayee(name,kind){
+  try{const v=await addVendor(name);const types=[...new Set([...(v.types||[]),kind])];
+    const {data,error}=await sb.from("vendors").update({types}).eq("id",v.id).select().single();if(error)throw new Error(error.message);
+    STORE.vendors.set(String(data.id),data);vnState.msg=`Added ${name} as a ${kind==="Sub"?"subcontractor":"supplier"}.`;vnState.edit=String(data.id);}
+  catch(e){vnState.msg="!"+e.message;}
+  buildVendors();
+}
 // ── Init ─────────────────────────────────────────────────────────────────────
 (async()=>{
   try{
