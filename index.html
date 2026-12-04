@@ -4121,13 +4121,24 @@ function apParseWorkbook(wb){
 }
 function apMatchJob(customer){
   if(!customer||/overhead/i.test(customer))return null;
-  const c=customer.toLowerCase();
+  // Match on the job part (after the last ":"), by house number + street, or street words + lot number.
+  const norm=x=>String(x||"").toLowerCase().replace(/[^a-z0-9#()\s-]/g," ").replace(/\s+/g," ").trim();
+  const lotOf=x=>{const m=x.match(/lot\s*-?\s*#?\s*(\d+)/)||x.match(/\((\d+)\)\s*$/)||x.match(/#\s*(\d+)\s*$/);return m?m[1]:null;};
+  const c=norm(String(customer).split(":").pop());const cLot=lotOf(c);
+  let best=null;
   for(const p of STORE.projects.values()){
-    const name=String(p.address||"").toLowerCase().replace(/\(.*?\)/g,"").trim();
+    if(p.is_test)continue;
+    const raw=norm(p.address);const name=raw.replace(/\(.*?\)/g," ").replace(/\s+/g," ").trim();
     const m=name.match(/^(\d+)\s+([a-z]+)/);
-    if(m&&c.includes(m[1]+" "+m[2]))return p.id;
+    if(m&&m[1]!=="0"){if(c.includes(m[1]+" "+m[2]))return p.id;continue;}
+    const words=name.replace(/^0\s+/,"").split(" ").filter(w=>/^[a-z]+$/.test(w)&&!["lot","hwy","highway","rd","road","ln","lane"].includes(w)).slice(0,2);
+    if(!words.length||!words.every(w=>c.includes(w)))continue;
+    const pLot=lotOf(raw);
+    if(pLot&&pLot!==cLot)continue;
+    if(!pLot&&cLot&&[...STORE.projects.values()].some(q=>q!==p&&lotOf(norm(q.address))===cLot&&words.every(w=>norm(q.address).includes(w))))continue;
+    best=best||p.id;
   }
-  return null;
+  return best;
 }
 async function apUpload(file){
   if(!file)return;
