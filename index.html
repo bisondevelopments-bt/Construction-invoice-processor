@@ -3925,7 +3925,8 @@ function buildBillPay(){
   const pastDueTotal=pastDue.reduce((s,b)=>s+num(b.open_balance),0);
   const q=S.q.trim().toLowerCase();
   const flagged=S.bills.filter(b=>b.flagged);
-  let rows=S.filter==="selected"?selected:S.filter==="pastdue"?pastDue:S.filter==="paid"?S.bills.filter(b=>b.status==="paid"):S.filter==="flagged"?flagged:open;
+  const dups=apDupMap(open);
+  let rows=S.filter==="selected"?selected:S.filter==="pastdue"?pastDue:S.filter==="paid"?S.bills.filter(b=>b.status==="paid"):S.filter==="flagged"?flagged:S.filter==="dups"?open.filter(b=>dups.has(b.id)):open;
   if(q)rows=rows.filter(b=>[b.vendor,b.num,b.customer].some(x=>String(x||"").toLowerCase().includes(q)));
   const groups=new Map();
   rows.forEach(b=>{if(!groups.has(b.vendor))groups.set(b.vendor,[]);groups.get(b.vendor).push(b);});
@@ -3973,11 +3974,11 @@ function buildBillPay(){
     <div class="ap-pay">${byVendorSel.map(x=>`<div><span>${esc(x.v)}</span><b>${fmt(x.t,2)}</b></div>`).join("")}<div class="ap-tot"><span>Total</span><b>${fmt(selTotal,2)}</b></div></div>
   </div>`:""}
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <div class="q-chips" style="flex:1">${chip("open","Open",open.length)}${chip("pastdue","Past due",pastDue.length)}${chip("selected","Checked to pay",selected.length)}${chip("paid","Paid, waiting on QuickBooks",S.bills.filter(b=>b.status==="paid").length)}${chip("flagged","⚑ Flagged",S.bills.filter(b=>b.flagged).length)}</div>
+    <div class="q-chips" style="flex:1">${chip("open","Open",open.length)}${chip("pastdue","Past due",pastDue.length)}${chip("selected","Checked to pay",selected.length)}${chip("paid","Paid, waiting on QuickBooks",S.bills.filter(b=>b.status==="paid").length)}${chip("flagged","⚑ Flagged",S.bills.filter(b=>b.flagged).length)}${dups.size?chip("dups","Possible duplicates",dups.size):""}</div>
     <input style="width:auto;min-width:240px;margin-bottom:6px" placeholder="Search vendor, bill # or job" value="${esc(S.q)}" oninput="apState.q=this.value;clearTimeout(window._apq);window._apq=setTimeout(()=>{buildBillPay();const i=document.querySelector('[placeholder^=&quot;Search vendor&quot;]');i&&(i.focus(),i.setSelectionRange(i.value.length,i.value.length));},250)">
   </div>
   <div class="ap-list">
-    ${vlist.length?vlist.map(g=>{const isOpen=S.open.has(g.v)||!!q||S.filter==="selected"||S.filter==="flagged";const openBs=g.bs.filter(b=>b.status==="open"&&num(b.open_balance)!==0);const allSel=openBs.length&&openBs.every(b=>b.to_pay);
+    ${vlist.length?vlist.map(g=>{const isOpen=S.open.has(g.v)||!!q||S.filter==="selected"||S.filter==="flagged"||S.filter==="dups";const openBs=g.bs.filter(b=>b.status==="open"&&num(b.open_balance)!==0);const allSel=openBs.length&&openBs.every(b=>b.to_pay);
       return`<div class="ap-v${isOpen?" open":""}">
       <div class="ap-vh" onclick="apToggle(this.dataset.v)" data-v="${esc(g.v)}">
         ${apCanMark()&&S.filter!=="paid"?`<input type="checkbox" aria-label="Pay everything for ${esc(g.v)}" ${allSel?"checked":""} onclick="event.stopPropagation()" onchange="apMarkVendor(this.closest('.ap-vh').dataset.v,this.checked)">`:""}
@@ -3988,7 +3989,7 @@ function buildBillPay(){
       ${isOpen?`<table class="ap-t"><thead><tr>${apCanMark()?"<th></th>":""}<th>Bill #</th><th>Date</th><th>Due</th><th>Past due</th><th>Job</th><th>PO</th><th style="text-align:right">Open balance</th></tr></thead><tbody>
       ${g.bs.map(b=>`<tr class="${b.to_pay?"sel":""}">
         ${apCanMark()?`<td><input type="checkbox" aria-label="Pay bill ${esc(b.num||"")}" ${b.to_pay?"checked":""} ${b.status!=="open"?"disabled":""} onchange="apMark('${esc(b.id)}',this.checked)"></td>`:""}
-        <td style="white-space:nowrap">${apCanPay()?`<button class="ap-flag${b.flagged?" on":""}" title="${b.flagged?"Flagged as maybe paid":"Flag: might already be paid"}" aria-label="${b.flagged?"Flagged":"Flag"} bill ${esc(b.num||"")}" onclick="${b.flagged?`apState.filter='flagged';buildBillPay()`:`apFlag('${esc(b.id)}',true)`}">⚑</button>`:b.flagged?`<span class="ap-flag on">⚑</span>`:""}${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}</td>
+        <td style="white-space:nowrap">${apCanPay()?`<button class="ap-flag${b.flagged?" on":""}" title="${b.flagged?"Flagged as maybe paid":"Flag: might already be paid"}" aria-label="${b.flagged?"Flagged":"Flag"} bill ${esc(b.num||"")}" onclick="${b.flagged?`apState.filter='flagged';buildBillPay()`:`apFlag('${esc(b.id)}',true)`}">⚑</button>`:b.flagged?`<span class="ap-flag on">⚑</span>`:""}${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}${dups.has(b.id)?` <span class="pill pill-amber" title="Same vendor, date and bill number as ${esc(dups.get(b.id).join(", "))} — probably entered twice in QuickBooks">Possible duplicate</span>`:""}</td>
         <td>${apDate(b.txn_date)}</td><td>${apDate(b.due_date)}</td>
         <td style="${num(b.past_due)>0?"color:var(--red-text);font-weight:600":"color:var(--text2)"}">${num(b.past_due)>0?b.past_due+(num(b.past_due)===1?" day":" days"):"—"}</td>
         <td>${b.job_id&&STORE.projects.get(b.job_id)?esc(STORE.projects.get(b.job_id).address):esc((b.customer||"—").replace(/^.*?:\s*/,""))}</td>
@@ -4120,6 +4121,16 @@ async function apFlagPaid(id){
     apState.msg="Marked paid. It's under \"Paid, waiting on QuickBooks\" until QuickBooks shows it paid too.";apState.paying=null;}
   catch(e){apState.msg="!"+e.message;}
   buildBillPay();
+}
+// Bills that look entered twice in QuickBooks: same vendor, same date, and the same number once dots, dashes
+// and leading zeros are ignored (S109594954.001 = S109594954-001, S109528562.003 = S109528562-3).
+function apDupMap(bills){
+  const key=b=>{const n=String(b.num||"").toLowerCase().split(/[.\-\s/]+/).filter(Boolean).map(x=>/^\d+$/.test(x)?String(parseInt(x,10)):x).join("|");
+    return n?[b.txn_type,normName(b.vendor),b.txn_date,n].join("~"):null;};
+  const g=new Map();bills.forEach(b=>{const k=key(b);if(k)g.set(k,[...(g.get(k)||[]),b]);});
+  const out=new Map();
+  for(const a of g.values())if(a.length>1)a.forEach(b=>out.set(b.id,a.filter(x=>x!==b).map(x=>x.num)));
+  return out;
 }
 async function apSave(ids,patch){
   const {error}=await sb.from("bt_ap_bills").update(patch).in("id",ids);
