@@ -3889,9 +3889,21 @@ async function renderAP(){
   buildBillPay();
 }
 async function apLoad(){
-  const [bills,set]=await Promise.all([fetchAll("bt_ap_bills"),sb.from("bt_ap_settings").select("*").eq("id","main").maybeSingle()]);
+  const [bills,set,comp]=await Promise.all([fetchAll("bt_ap_bills"),sb.from("bt_ap_settings").select("*").eq("id","main").maybeSingle(),sb.from("bt_vendor_compliance").select("*")]);
   apState.bills=bills.filter(b=>b.status!=="cleared");apState.settings=set.data||{id:"main"};apState.loaded=true;
+  if(comp.data){vnState.comp=new Map(comp.data.map(r=>[String(r.vendor_id),r]));}
   if(VIEWER.isOps&&!apState.qbo)await apQboStatus();
+}
+// Insurance warning for a subcontractor on Bill pay: red when the certificate of insurance or workers' comp
+// is expired or missing, orange when either expires within 30 days. Suppliers and others get nothing.
+function apCertPill(name){
+  const v=vendorByName(name);if(!v||vnKind(v)!=="sub")return"";
+  const c=vnState.comp.get(String(v.id))||{};const today=new Date().toLocaleDateString("en-CA");
+  const look=(d,label,exempt)=>{if(exempt)return null;if(!d)return{lvl:2,t:label+" missing"};const days=Math.round((Date.parse(d)-Date.parse(today))/86400000);
+    return days<0?{lvl:2,t:label+" expired"}:days<=30?{lvl:1,t:label+" expires "+qFmtDate(d)}:null;};
+  const issues=[look(c.coi_expires,"Insurance"),look(c.wc_expires,"Workers' comp",c.wc_exempt)].filter(Boolean);if(!issues.length)return"";
+  const red=issues.some(i=>i.lvl===2);const txt=issues.map(i=>i.t).join(" · ");
+  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open Vendors" onclick="event.stopPropagation();showTab('vendors')"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
 }
 // ── QuickBooks connection (read-only): BuildTrack pulls open bills, with their jobs, straight from QuickBooks.
 async function apQbo(action){
@@ -3991,7 +4003,7 @@ function buildBillPay(){
       return`<div class="ap-v${isOpen?" open":""}">
       <div class="ap-vh" onclick="apToggle(this.dataset.v)" data-v="${esc(g.v)}">
         ${apCanMark()&&S.filter!=="paid"?`<input type="checkbox" aria-label="Pay everything for ${esc(g.v)}" ${allSel?"checked":""} onclick="event.stopPropagation()" onchange="apMarkVendor(this.closest('.ap-vh').dataset.v,this.checked)">`:""}
-        <b>${esc(g.v)}</b><small>${g.bs.length} bill${g.bs.length===1?"":"s"}${g.oldest>0?` · oldest <span style="color:var(--red-text)">${g.oldest} day${g.oldest===1?"":"s"} past due</span>`:""}</small>
+        <b>${esc(g.v)}</b>${apCertPill(g.v)}<small>${g.bs.length} bill${g.bs.length===1?"":"s"}${g.oldest>0?` · oldest <span style="color:var(--red-text)">${g.oldest} day${g.oldest===1?"":"s"} past due</span>`:""}</small>
         <span class="ap-amt">${g.sel?`<span class="pill pill-green">${fmt(g.sel,2)} to pay</span> `:""}<b>${fmt(g.total,2)}</b></span>
         <i class="ti ti-arrow-left ap-car"></i>
       </div>
