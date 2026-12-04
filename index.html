@@ -4333,7 +4333,7 @@ function buildVendors(){
   const late=(d,req=true)=>req&&(!d||d<today);const soon=d=>d&&d>=today&&(Date.parse(d)-Date.parse(today))/86400000<=30;
   const subProblems=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return late(c.coi_expires)||(!c.wc_exempt&&late(c.wc_expires));}).length;
   const subSoon=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return soon(c.coi_expires)||(!c.wc_exempt&&soon(c.wc_expires));}).length;
-  const showOwed=VIEWER.isOps;
+  const showOwed=false; // open-bill totals left off the vendor list
   const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
     return`<tr class="clickable-row${open?" selected":""}" onclick="${vnCanEdit()?`vnState.edit=vnState.edit==='${esc(String(v.id))}'?null:'${esc(String(v.id))}';buildVendors()`:""}">
       <td><b>${esc(v.company)}</b>${v.role?` <small style="color:var(--text2)">· ${esc(v.role)}</small>`:""}${c.notes?` <span title="${esc(c.notes)}" style="color:var(--text2);cursor:help">ⓘ</span>`:""}</td>
