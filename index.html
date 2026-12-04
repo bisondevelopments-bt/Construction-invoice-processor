@@ -3898,13 +3898,8 @@ async function apQboSync(){
   apState.busy=true;apState.msg="";buildBillPay();
   try{
     const r=await apQbo("sync");
-    let msg=await apImportBills(r.rows,r.report_date,"quickbooks");
-    const total=r.rows.reduce((s,x)=>s+x.open_balance,0);
-    const jobs=r.rows.filter(x=>x.customer).length;
-    msg+=` ${jobs} of ${r.rows.length} have a job in QuickBooks.`;
-    if(r.qbo_total!=null&&Math.abs(total-r.qbo_total)>0.01)
-      msg="!"+msg+` Check: these add up to ${fmt(total)} but QuickBooks' A/P aging says ${fmt(r.qbo_total)}.`;
-    apState.msg=msg;await apQboStatus();
+    apState.msg=(r.ok?"":"!")+r.message;
+    await apLoad();await apQboStatus();
   }catch(e){apState.msg="!Couldn't refresh from QuickBooks: "+e.message;}
   apState.busy=false;buildBillPay();
 }

@@ -79,6 +79,24 @@ jobs:
           supabase functions deploy bt-qbo --remote="$REF" --use-api --yes
           # QuickBooks sends people back here without an app sign-in; it checks a one-time state instead.
           supabase functions deploy bt-qbo-callback --remote="$REF" --use-api --no-verify-jwt --yes
+      - name: Weekday-morning Bill pay refresh (6:30 AM Central in winter, 5:30 in summer)
+        run: |
+          set -e
+          REF=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
+          KEY=$(openssl rand -hex 32); echo "::add-mask::$KEY"
+          printf 'BT_CRON_KEY=%s\n' "$KEY" > /tmp/k.env
+          supabase secrets set --remote="$REF" --env-file /tmp/k.env --yes; rm -f /tmp/k.env
+          # The scheduler calls this without an app sign-in; the function checks the private key instead.
+          supabase functions deploy bt-qbo-cron --remote="$REF" --use-api --no-verify-jwt --yes
+          URL="${SUPABASE_URL%/}/functions/v1/bt-qbo-cron"
+          SQL="create extension if not exists pg_net; create extension if not exists pg_cron;
+            select cron.unschedule(jobid) from cron.job where jobname = 'bt-billpay-refresh';
+            select cron.schedule('bt-billpay-refresh', '30 12 * * 1-5',
+              \$\$select net.http_post(url := '$URL', headers := jsonb_build_object('x-bt-cron', '$KEY', 'Content-Type', 'application/json'), body := '{}'::jsonb, timeout_milliseconds := 120000)\$\$);"
+          jq -n --arg q "$SQL" '{query:$q}' > /tmp/c.json
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/c.json)
+          rm -f /tmp/c.json; echo "status $code"; test "$code" -lt 300 || { cat /tmp/out.json; exit 1; }
 
   # 3. The website, on GitHub Pages.
   site:
