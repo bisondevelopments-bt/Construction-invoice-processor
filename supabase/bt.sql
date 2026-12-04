@@ -600,3 +600,7 @@ create table if not exists public.bt_qbo_states (
 alter table public.bt_qbo_states enable row level security;
 revoke all on public.bt_qbo_conn from anon, authenticated;
 revoke all on public.bt_qbo_states from anon, authenticated;
+
+-- A bill on Bill pay can be tied to the purchase order it's for (set by Operations/accounting in BuildTrack;
+-- the QuickBooks refresh never touches it).
+alter table public.bt_ap_bills add column if not exists po_id uuid references public.bt_purchase_orders (id) on delete set null;

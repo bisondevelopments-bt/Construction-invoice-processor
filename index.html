@@ -3620,7 +3620,7 @@ function renderPO(){
       <h2 style="font-size:22px">New purchase order <span style="color:var(--text2);font-size:15px;font-weight:500">gets the next ${esc((PO_KIND[poState.form.kind]||"Material").toLowerCase())} number for the home</span></h2>
       <button class="btn btn-sm" aria-label="Close" onclick="poState.form=null;renderPO()"><i class="ti ti-x"></i></button></div>
     ${poFormHTML(poState.form,"po")}
-    <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;renderPO()">Cancel</button></div>
+    <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;if(poState.attachBill){poState.attachBill=null;showTab('ap');}else renderPO()">Cancel</button></div>
   </div>`:""}
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div class="q-chips" style="flex:1">${chip("open","Open",lists.open.length)}${chip("closed","Closed",lists.closed.length)}${chip("void","Void",lists.void.length)}${chip("all","All",lists.all.length)}</div>
@@ -3662,7 +3662,12 @@ function poDetailHTML(o){
 }
 async function poSave(){
   poState.busy=true;renderPO();
-  try{const po=await poCreate(poState.form);poState.msg=`Created ${po.po_number} for ${fmt(po.amount,2)}.`;poState.form=null;poState.selId=po.id;poState.filter="open";}
+  try{
+    const po=await poCreate(poState.form);poState.msg=`Created ${po.po_number} for ${fmt(po.amount,2)}.`;poState.form=null;poState.selId=po.id;poState.filter="open";
+    if(poState.attachBill){const bid=poState.attachBill;poState.attachBill=null;poState.busy=false;
+      try{await apSave([bid],{po_id:po.id});apState.msg=`Created ${po.po_number} and attached it to the bill.`;}catch(e){apState.msg="!Created "+po.po_number+" but couldn't attach it: "+e.message;}
+      showTab("ap");return;}
+  }
   catch(e){poState.msg="!"+e.message;}
   poState.busy=false;renderPO();
 }
@@ -3976,14 +3981,15 @@ function buildBillPay(){
         <span class="ap-amt">${g.sel?`<span class="pill pill-green">${fmt(g.sel,2)} to pay</span> `:""}<b>${fmt(g.total,2)}</b></span>
         <i class="ti ti-arrow-left ap-car"></i>
       </div>
-      ${isOpen?`<table class="ap-t"><thead><tr>${apCanMark()?"<th></th>":""}<th>Bill #</th><th>Date</th><th>Due</th><th>Past due</th><th>Job</th><th style="text-align:right">Open balance</th></tr></thead><tbody>
+      ${isOpen?`<table class="ap-t"><thead><tr>${apCanMark()?"<th></th>":""}<th>Bill #</th><th>Date</th><th>Due</th><th>Past due</th><th>Job</th><th>PO</th><th style="text-align:right">Open balance</th></tr></thead><tbody>
       ${g.bs.map(b=>`<tr class="${b.to_pay?"sel":""}">
         ${apCanMark()?`<td><input type="checkbox" aria-label="Pay bill ${esc(b.num||"")}" ${b.to_pay?"checked":""} ${b.status!=="open"?"disabled":""} onchange="apMark('${esc(b.id)}',this.checked)"></td>`:""}
         <td>${esc(b.num||"—")}${b.txn_type!=="Bill"?` <span class="pill pill-blue">${esc(b.txn_type)}</span>`:""}</td>
         <td>${apDate(b.txn_date)}</td><td>${apDate(b.due_date)}</td>
         <td style="${num(b.past_due)>0?"color:var(--red-text);font-weight:600":"color:var(--text2)"}">${num(b.past_due)>0?b.past_due+(num(b.past_due)===1?" day":" days"):"—"}</td>
         <td>${b.job_id&&STORE.projects.get(b.job_id)?esc(STORE.projects.get(b.job_id).address):esc((b.customer||"—").replace(/^.*?:\s*/,""))}</td>
-        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(b.open_balance),2)}</b>${b.status==="paid"?`<small style="display:block;color:var(--green-text)">Paid ${apDate(b.paid_at)}</small>`:""}</td></tr>`).join("")}
+        <td>${apPOCell(b)}</td>
+        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(b.open_balance),2)}</b>${b.status==="paid"?`<small style="display:block;color:var(--green-text)">Paid ${apDate(b.paid_at)}</small>`:""}</td></tr>${apState.attach===b.id?apPOPickerRow(b):""}`).join("")}
       </tbody></table>`:""}
     </div>`;}).join(""):`<p style="color:var(--text2);padding:1.5rem 0">No bills here.</p>`}
   </div>`}`;
@@ -4033,6 +4039,47 @@ async function apAddVendors(){
   apState.busy=false;buildBillPay();
 }
 function apToggle(v){apState.open.has(v)?apState.open.delete(v):apState.open.add(v);buildBillPay();}
+// ── PO on a bill: show it, or attach one (an open PO, best matches first, or a new one made from the bill) ──
+function apPOCell(b){
+  const po=b.po_id?STORE.purchase_orders.get(b.po_id):null;
+  if(po)return`<span class="pill pill-blue" title="${esc(po.vendor)} · ${esc(po.reason||"")}">${esc(po.po_number)}</span>${apCanMark()?` <button class="btn btn-sm" style="min-height:0;padding:2px 6px" aria-label="Remove PO" title="Remove this PO from the bill" onclick="apSetPO('${esc(b.id)}',null)"><i class="ti ti-x"></i></button>`:""}`;
+  if(b.po_id)return`<span style="color:var(--text2)">PO removed</span>`;
+  if(!apCanMark()||b.txn_type!=="Bill")return`<span style="color:var(--text2)">—</span>`;
+  return`<button class="btn btn-sm" style="min-height:0;padding:4px 10px;white-space:nowrap" onclick="apState.attach=apState.attach==='${esc(b.id)}'?null:'${esc(b.id)}';buildBillPay()"><i class="ti ti-plus"></i> Attach PO</button>`;
+}
+function apPOOptions(b){
+  const v=normName(b.vendor);
+  const score=o=>(normName(o.vendor)===v?2:0)+(b.job_id&&o.project_id===b.job_id?1:0);
+  return poAll().filter(o=>o.status==="open").sort((x,y)=>score(y)-score(x)||String(x.po_number).localeCompare(String(y.po_number)));
+}
+function apPOPickerRow(b){
+  const opts=apPOOptions(b);const cols=apCanMark()?8:7;
+  const job=o=>STORE.projects.get(o.project_id)?.address||"";
+  return`<tr class="ap-attach"><td colspan="${cols}" style="background:var(--surface2,#f6f7f8)">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b>Attach a PO to bill ${esc(b.num||"")}</b>
+      <select id="ap-po-pick" style="min-width:280px;flex:1">
+        ${opts.length?opts.map(o=>`<option value="${esc(o.id)}">${esc(o.po_number)} · ${esc(o.vendor)} · ${esc(job(o))} · ${fmt(num(o.amount),2)}</option>`).join(""):`<option value="">No open POs yet</option>`}
+      </select>
+      <button class="btn-primary btn-sm" ${opts.length?"":"disabled"} onclick="apSetPO('${esc(b.id)}',document.getElementById('ap-po-pick').value)">Attach</button>
+      <button class="btn btn-sm" onclick="apNewPOFromBill('${esc(b.id)}')"><i class="ti ti-plus"></i> New PO from this bill</button>
+      <button class="btn btn-sm" onclick="apState.attach=null;buildBillPay()">Cancel</button>
+    </div>
+    ${opts.length&&normName(opts[0].vendor)===normName(b.vendor)?`<small style="color:var(--text2)">POs for ${esc(b.vendor)}${b.job_id?" on this job":""} are listed first.</small>`:""}
+  </td></tr>`;
+}
+async function apSetPO(id,poId){
+  try{await apSave([id],{po_id:poId||null});const po=poId?STORE.purchase_orders.get(poId):null;apState.msg=po?`Attached ${po.po_number}.`:"PO removed from the bill.";apState.attach=null;}
+  catch(e){apState.msg="!"+e.message;}
+  buildBillPay();
+}
+function apNewPOFromBill(id){
+  const b=apState.bills.find(x=>x.id===id);if(!b)return;
+  poState.form={project_id:b.job_id||"",kind:"material",reason:`Bill ${b.num||""} from ${b.vendor}`.trim(),vendor:b.vendor,cost_code_id:"",notes:"",
+    lines:[{description:b.num?`Bill ${b.num}`:"",amount:String(num(b.open_balance))}]};
+  poState.selId=null;poState.attachBill=id;apState.attach=null;
+  showTab("po");
+}
 async function apSave(ids,patch){
   const {error}=await sb.from("bt_ap_bills").update(patch).in("id",ids);
   if(error)throw new Error(error.message);
