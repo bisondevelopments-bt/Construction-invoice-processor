@@ -4,6 +4,7 @@
 //   disconnect  forget the connection
 //   import      copy certificates linked from Drive into BuildTrack (a few at a time; call again while more remain)
 //   backup      copy certificates uploaded to BuildTrack into the vendor's folder in "Vendors & Subs"
+//   send        email a certificate request to the vendor's insurance agent from the connected Bison Gmail
 import { admin, cors, json, requirePerson } from "../_shared/qbo.ts";
 import { driveDownload, driveIdFrom, driveUpload, G_CLIENT_ID, G_REDIRECT, gConnection, vendorFolder } from "../_shared/google.ts";
 
@@ -29,7 +30,7 @@ Deno.serve(async (req) => {
       await sb.from("bt_google_states").insert({ state, person_id: me.id });
       const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       u.search = new URLSearchParams({ client_id: G_CLIENT_ID, response_type: "code", redirect_uri: G_REDIRECT, state,
-        scope: "https://www.googleapis.com/auth/drive", access_type: "offline", prompt: "consent", include_granted_scopes: "true" }).toString();
+        scope: "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/gmail.send", access_type: "offline", prompt: "consent", include_granted_scopes: "true" }).toString();
       return json({ url: u.toString() });
     }
     if (a.action === "disconnect") {
@@ -44,6 +45,22 @@ Deno.serve(async (req) => {
     const conn = await gConnection();
     if (!conn) return json({ code: "not_connected", message: "Connect Google Drive first." }, 400);
     const tok = conn.access_token as string;
+
+    if (a.action === "send") {
+      const to = String(a.to || "").split(/[,;\s]+/).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+      if (!to.length || !a.subject || !a.body) return json({ message: "Need an email address, a subject and a message." }, 400);
+      const b64 = (x: string) => btoa(unescape(encodeURIComponent(x)));
+      const mime = [`To: ${to.join(", ")}`, `Subject: =?UTF-8?B?${b64(String(a.subject))}?=`, "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(String(a.body))].join("\r\n");
+      const raw = b64(mime).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ raw }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ message: "Gmail said: " + (j?.error?.message || r.status) }, 400);
+      if (a.task_id) await sb.from("bt_tasks").update({ requested_at: new Date().toISOString(), requested_to: to.join(", ") }).eq("id", String(a.task_id));
+      return json({ ok: true, to });
+    }
     let rowsQ = sb.from("bt_vendor_compliance").select("*");
     if (a.vendor_id) rowsQ = rowsQ.eq("vendor_id", String(a.vendor_id));
     const { data: rows, error } = await rowsQ;

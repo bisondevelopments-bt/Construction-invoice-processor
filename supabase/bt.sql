@@ -726,7 +726,7 @@ drop policy if exists bt_tasks_write on public.bt_tasks;
 create policy bt_tasks_read  on public.bt_tasks for select to authenticated using (public.can_see_costs());
 create policy bt_tasks_write on public.bt_tasks for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
 
--- Make, update or close a "Get updated certificates" task for every subcontractor we've paid in the last year or
+-- Make, update or close a "Get updated certificates" task for every subcontractor we've paid in the last 6 months or
 -- owe on an open bill, whose certificate of insurance or workers' comp is missing, expired, expiring within 30 days,
 -- or not made out to Bison. Safe to run any time (page load, the weekday refresh).
 create or replace function public.bt_refresh_cert_tasks() returns integer
@@ -739,7 +739,7 @@ begin
   for v in
     select x.id, x.company from public.vendors x
     where exists (select 1 from unnest(x.types) ty where lower(ty) = 'sub')
-      and (exists (select 1 from public.bt_vendor_payments p where p.vendor_id = x.id and p.pay_date >= d - 365)
+      and (exists (select 1 from public.bt_vendor_payments p where p.vendor_id = x.id and p.pay_date >= d - 182)
         or exists (select 1 from public.bt_ap_bills b where b.vendor_id = x.id and b.status = 'open'))
   loop
     select * into c from public.bt_vendor_compliance where vendor_id = v.id;
@@ -781,7 +781,16 @@ begin
       update public.bt_tasks set status = 'done', done_at = now(), done_by = null, done_note = 'Certificates are current now' where id = t.id;
     end if;
   end loop;
+  -- not used in 6 months (no payment, no open bill): stop asking for their papers
+  update public.bt_tasks tk set status = 'done', done_at = now(), done_by = null, done_note = 'Not used in the last 6 months'
+  where tk.kind = 'certificates' and tk.status = 'open'
+    and not exists (select 1 from public.bt_vendor_payments p where p.vendor_id = tk.vendor_id and p.pay_date >= d - 182)
+    and not exists (select 1 from public.bt_ap_bills b where b.vendor_id = tk.vendor_id and b.status = 'open');
   return n;
 end $$;
 revoke all on function public.bt_refresh_cert_tasks() from public, anon;
 grant execute on function public.bt_refresh_cert_tasks() to authenticated, service_role;
+
+-- When each certificate request was last emailed to the agent (from BuildTrack's Send request button).
+alter table public.bt_tasks add column if not exists requested_at timestamptz;
+alter table public.bt_tasks add column if not exists requested_to text;
