@@ -194,6 +194,7 @@
   .q-chip.on{color:var(--text);border-bottom-color:var(--yellow)}
   .q-chip span{font-size:13px;color:var(--text2);margin-left:6px;font-weight:500}
   .q-review{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px;padding:16px;scroll-margin-top:16px}
+  .q-file-wrap{position:relative;min-width:0}.q-dl{position:absolute;top:8px;right:8px;z-index:2;box-shadow:0 1px 4px rgba(0,0,0,.15)}
   .q-file{background:var(--bg2);border:1px solid var(--border);border-radius:8px;min-height:320px;max-height:760px;overflow:auto}
   .q-form{display:grid;gap:12px;align-content:start}
   .q-form .fw{margin-bottom:0}.q-form .grid2{gap:12px 14px}
@@ -3371,9 +3372,9 @@ async function qInboxStatus(){try{const {data}=await sb.functions.invoke("bt-inb
   document.querySelectorAll(".q-inbox").forEach(e=>e.innerHTML=qInboxLine());}
 function qInboxLine(){
   const q=qInbox;if(!q)return"";
-  if(!q.connected)return`<i class="ti ti-mail"></i> The billing inbox (${esc(q.mailbox||"billingbison@gmail.com")}) isn't connected yet.`;
+  if(!q.connected)return`<i class="ti ti-inbox"></i> The billing inbox (${esc(q.mailbox||"billingbison@gmail.com")}) isn't connected yet.`;
   const when=q.checked_at?new Date(q.checked_at).toLocaleString([], {month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"}):"not yet";
-  return`<i class="ti ti-mail"></i> Watching ${esc(q.mailbox)} every 15 minutes · last checked ${esc(when)}${q.last_result?.added?` (${q.last_result.added} added)`:""}${q.last_error?` · <span style="color:var(--red-text)">${esc(q.last_error)}</span>`:""}
+  return`<i class="ti ti-inbox"></i> Watching ${esc(q.mailbox)} every 15 minutes · last checked ${esc(when)}${q.last_result?.added?` (${q.last_result.added} added)`:""}${q.last_error?` · <span style="color:var(--red-text)">${esc(q.last_error)}</span>`:""}
     · <a href="#" onclick="event.preventDefault();qInboxCheck()">Check now</a>`;
 }
 async function qInboxCheck(){
@@ -3408,7 +3409,7 @@ function renderQueue(){
     ${chip("approved","Approved",lists.approved.length)}
     ${chip("rejected","Rejected",lists.rejected.length)}
     <div class="q-actions">
-        <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-pencil"></i> Upload or enter by hand</button>
+        <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-edit"></i> Upload or enter by hand</button>
         ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
       </div>
   </div>
@@ -3462,7 +3463,8 @@ function qReviewHTML(q){
     .map(p=>`<option value="${esc(p.id)}"${p.id===e.project_id?" selected":""}>${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
   return`
   <div class="q-review card" id="q-review">
-    <div class="q-file" id="q-file"><p style="color:var(--text2);text-align:center;padding:2rem">Loading the invoice…</p></div>
+    <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(q.file.name||"the invoice")}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
+    <div class="q-file" id="q-file"><p style="color:var(--text2);text-align:center;padding:2rem">Loading the invoice…</p></div></div>
     <div class="q-form">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
         <div><h2 style="font-size:22px">${esc(q.vendor||"Unknown vendor")}</h2>
@@ -3498,6 +3500,12 @@ function qReviewHTML(q){
   </div>`;
 }
 
+async function qDownload(id){
+  const q=STORE.inbox_queue.get(id);if(!q?.file?.asset_id)return;
+  try{const {data,error}=await sb.storage.from("documents").createSignedUrl(q.file.asset_id,300,{download:q.file.name||true});if(error)throw error;
+    const a=document.createElement("a");a.href=data.signedUrl;a.rel="noopener";document.body.appendChild(a);a.click();a.remove();}
+  catch(e){qState.msg="!Couldn't download it: "+e.message;renderQueue();}
+}
 async function qRenderFile(q){
   const box=document.getElementById("q-file");if(!box)return;
   if(!q.file?.asset_id){box.innerHTML=`<div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)"><i class="ti ti-file-invoice" style="font-size:34px;display:block;margin-bottom:6px"></i>No invoice file attached</div>`;return;}
@@ -4814,10 +4822,10 @@ function vnRequestMsg(v,c){
 }
 function vnRequestBtn(v,c){
   const m=vnRequestMsg(v,c);const id=esc(String(v.id));
-  if(!m)return`<div class="vn-req"><button class="btn btn-sm" disabled><i class="ti ti-mail"></i> Request certificates</button><small>Add the insurance agent's email (Edit) or a contact email first.</small></div>`;
+  if(!m)return`<div class="vn-req"><button class="btn btn-sm" disabled><i class="ti ti-inbox"></i> Request certificates</button><small>Add the insurance agent's email (Edit) or a contact email first.</small></div>`;
   const mail=`mailto:${m.to.join(",")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===String(v.id)&&x.requested_at);
-  return`<div class="vn-req">${vnState.gd?.connected?`<button class="btn btn-sm" onclick="vnRequest('${id}')"><i class="ti ti-mail"></i> Request certificates</button>`:`<a class="btn btn-sm" href="${mail}"><i class="ti ti-mail"></i> Request certificates</a>`}
+  return`<div class="vn-req">${vnState.gd?.connected?`<button class="btn btn-sm" onclick="vnRequest('${id}')"><i class="ti ti-inbox"></i> Request certificates</button>`:`<a class="btn btn-sm" href="${mail}"><i class="ti ti-inbox"></i> Request certificates</a>`}
     <small>to ${esc(m.to.join(", "))} (${[m.agents&&"insurance agent",m.vendor&&"vendor"].filter(Boolean).join(" + ")})${t?` · last requested ${qFmtDate(String(t.requested_at).slice(0,10))}`:""}</small></div>`;
 }
 async function vnRequest(id){
