@@ -4456,8 +4456,16 @@ function vnCompliance(v){
 }
 function vnCompPill(v){const x=vnCompliance(v);if(!x)return"";
   return`<span class="pill ${x.lvl==="ok"?"pill-green":x.lvl==="bad"?"pill-red":"pill-amber"}" title="${esc(x.tip)}" style="white-space:nowrap"><i class="ti ti-${x.lvl==="ok"?"shield-check":x.lvl==="bad"?"shield-x":"alert-triangle"}"></i> ${x.t}</span>`;}
-function vnPeople(v){const ppl=[];if(v.contact||v.phone||v.email)ppl.push({name:v.contact||"",phone:v.phone||"",email:v.email||""});
-  for(const p of (v.extra?.people||[]))ppl.push({name:p.name||"",phone:p.phone||"",email:p.email||""});return ppl;}
+// Contact people live in vendors.extra.people as {id:{name,phone,email,role,order}} — the same list Job Tracker shows.
+// The vendor's own contact/phone/email columns are shown first if that person isn't already in the list.
+function vnPeople(v){
+  const map=v.extra?.people&&typeof v.extra.people==="object"&&!Array.isArray(v.extra.people)?v.extra.people:{};
+  const ppl=Object.entries(map).map(([pid,p])=>({pid,name:p.name||"",phone:p.phone||"",email:p.email||"",role:p.role||"",order:p.order||0})).sort((a,b)=>a.order-b.order);
+  const k=x=>String(x||"").trim().toLowerCase();
+  if((v.contact||v.phone||v.email)&&!ppl.some(p=>(v.contact&&k(p.name)===k(v.contact))||(v.email&&k(p.email)===k(v.email))))
+    ppl.unshift({pid:null,core:true,name:v.contact||"",phone:v.phone||"",email:v.email||""});
+  return ppl;
+}
 function vnDocBox(c,k,kind,edit,id){
   const isWc=k==="wc",title=isWc?"Workers' comp":"Certificate of insurance";
   const date=c[k+"_expires"],file=c[k+"_file"],link=c[k+"_link"];const ed=edit&&vnState.dedit;
@@ -4566,8 +4574,9 @@ async function vnSave(id){
   try{
     const kind=val("vn-kind");
     const types=[...(v.types||[]).filter(t=>!/^(sub|supplier)$/i.test(t)),...(kind?[kind]:[])];
-    const first=ppl[0]||{};
-    const extra={...(v.extra||{}),address:val("vn-addr")||null,people:ppl.slice(1)};
+    const first=ppl[0]||{};const people={};let n=Date.now();
+    ppl.forEach(p=>{people[p.pid||("p"+Math.random().toString(36).slice(2,10))]={name:p.name,phone:p.phone,email:p.email,role:p.role||"",order:p.order||n++};});
+    const extra={...(v.extra||{}),address:val("vn-addr")||null,people};
     const {data,error}=await sb.from("vendors").update({types,role:val("vn-role")||null,contact:first.name||null,phone:first.phone||null,email:first.email||null,extra}).eq("id",id).select().single();
     if(error)throw new Error(error.message);
     STORE.vendors.set(id,data);
