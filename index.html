@@ -4808,9 +4808,12 @@ async function vnBackup(id){
   vnPaint();buildVendors();
 }
 async function vnSave(id){
-  const val=k=>(document.getElementById(k)?.value||"").trim();
   const v=STORE.vendors.get(id);if(!v)return;
+  // read everything from the form first: the "Saving…" repaint below redraws it
+  const form={};document.querySelectorAll("#vn-dr input[id],#vn-dr select[id],#vn-dr textarea[id]").forEach(el=>{form[el.id]=el.type==="checkbox"?el.checked:String(el.value||"").trim();});
+  const val=k=>form[k]??"";
   const ppl=vnReadPeople().filter(p=>p.name||p.phone||p.email);
+  const agents={coi:vnReadAgent("coi"),wc:vnReadAgent("wc")};
   vnState.busy=true;vnPaint();
   try{
     const kind=val("vn-kind");
@@ -4822,8 +4825,8 @@ async function vnSave(id){
     if(error)throw new Error(error.message);
     STORE.vendors.set(id,data);
     const old=vnState.comp.get(id)||{};
-    const row={vendor_id:id,coi_expires:val("vn-coi")||null,notes:val("vn-notes")||null,coi_agent:vnReadAgent("coi")};
-    if(document.getElementById("vn-wc")){row.wc_expires=val("vn-wc")||null;row.wc_exempt=!!document.getElementById("vn-wcx")?.checked;row.wc_agent=vnReadAgent("wc");}
+    const row={vendor_id:id,coi_expires:val("vn-coi")||null,notes:val("vn-notes")||null,coi_agent:agents.coi};
+    if("vn-wc" in form){row.wc_expires=val("vn-wc")||null;row.wc_exempt=!!form["vn-wcx"];row.wc_agent=agents.wc;}
     // a new date on the same file is a correction; a new date after a new file was attached starts a new period
     const r=await sb.from("bt_vendor_compliance").upsert(row).select().single();
     if(r.error)throw new Error(r.error.message);
