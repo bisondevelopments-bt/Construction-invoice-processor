@@ -4635,14 +4635,19 @@ function vnDocsOn(v,c,date){
   return vnCovers(c,"coi",date)&&wc;
 }
 function vnPayments(id){return(vnState.pays||[]).filter(p=>String(p.vendor_id)===String(id)).sort((a,b)=>b.pay_date.localeCompare(a.pay_date));}
+// A subcontractor needs BOTH a current certificate of insurance and current workers' comp (or exemption).
+// Anyone we've paid in the last 6 months or still owe on a bill is active: active without both → Out of compliance.
+function vnActive(v){const since=new Date(Date.now()-182*86400000).toLocaleDateString("en-CA");
+  return vnPayments(v.id).some(p=>p.pay_date>=since)||(apState.bills||[]).some(b=>b.status==="open"&&vendorByName(b.vendor)?.id===v.id);}
 function vnCompliance(v){
   if(vnKind(v)!=="sub")return null;const c=vnState.comp.get(String(v.id))||{};
-  const since=apState.settings?.pay_track_from||"2026-12-01";
-  const bad=vnPayments(v.id).filter(p=>p.pay_date>=since&&!vnDocsOn(v,c,p.pay_date));
-  if(bad.length)return{lvl:"bad",t:"Out of compliance",tip:`Paid ${bad.length} time${bad.length===1?"":"s"} without current insurance or workers' comp on file`};
   const today=new Date().toLocaleDateString("en-CA");
-  if(vnDocsOn(v,c,today))return{lvl:"ok",t:"In compliance",tip:"Insurance and workers' comp are current"};
-  return{lvl:"warn",t:"Docs expired",tip:"No payments without current documents yet — get new certificates before paying"};
+  const coiOk=vnCovers(c,"coi",today),wcOk=c.wc_exempt?(!c.wc_expires||vnDay(today)<=vnDay(c.wc_expires)):vnCovers(c,"wc",today);
+  if(coiOk&&wcOk)return{lvl:"ok",t:"In compliance",tip:"Insurance and workers' comp are both current"};
+  const miss=[!coiOk&&"insurance",!wcOk&&"workers' comp"].filter(Boolean).join(" and ");
+  const bad=vnPayments(v.id).filter(p=>!vnDocsOn(v,c,p.pay_date)).length;
+  if(vnActive(v))return{lvl:"bad",t:"Out of compliance",tip:`No current ${miss} on file${bad?` · ${bad} payment${bad===1?"":"s"} in the last 12 months without it`:""}`};
+  return{lvl:"warn",t:"Not current",tip:`No current ${miss} on file — not used in the last 6 months`};
 }
 function vnCompPill(v){const x=vnCompliance(v);if(!x)return"";
   return`<span class="pill ${x.lvl==="ok"?"pill-green":x.lvl==="bad"?"pill-red":"pill-amber"}" title="${esc(x.tip)}" style="white-space:nowrap"><i class="ti ti-${x.lvl==="ok"?"circle-check":x.lvl==="bad"?"circle-x":"alert-triangle"}"></i> ${x.t}</span>`;}
@@ -4716,9 +4721,8 @@ function vnPaint(){
       <label>Notes<textarea id="vn-notes" rows="2">${esc(c.notes||"")}</textarea></label>`:(c.notes?`<p style="color:var(--text2);margin:0">${esc(c.notes)}</p>`:"")}
     <div class="vn-sec"><div class="vn-sec-h">Payment dates</div>
       ${pays.length?`<small style="color:var(--text2)">${pays.length} payment${pays.length===1?"":"s"} in the last 12 months · ${fmt(pays.reduce((t,p)=>t+num(p.amount),0),2)}</small>`:""}
-      <div class="vn-pays">${pays.length?pays.map(p=>{const okp=vnDocsOn(v,c,p.pay_date);return`<div class="vn-pay"><span>${qFmtDate(p.pay_date)}</span><span style="color:var(--text2)">${esc(p.pay_type||"")}${p.num?` #${esc(p.num)}`:""}</span><span class="num">${fmt(num(p.amount),2)}</span>${kind==="sub"?(okp?`<span title="Certificates were current" style="color:var(--green-text)"><i class="ti ti-check"></i></span>`
-  :p.pay_date>=(apState.settings?.pay_track_from||"2026-12-01")?`<span title="Paid without current certificates on file" style="color:var(--red-text)"><i class="ti ti-x"></i></span>`
-  :`<span title="No certificate on file for that date (before compliance tracking began)" style="color:var(--text3)"><i class="ti ti-info-circle"></i></span>`):""}</div>`;}).join("")
+      <div class="vn-pays">${pays.length?pays.map(p=>{const okp=vnDocsOn(v,c,p.pay_date);return`<div class="vn-pay"><span>${qFmtDate(p.pay_date)}</span><span style="color:var(--text2)">${esc(p.pay_type||"")}${p.num?` #${esc(p.num)}`:""}</span><span class="num">${fmt(num(p.amount),2)}</span>${kind==="sub"?(okp?`<span title="Insurance and workers' comp were both current" style="color:var(--green-text)"><i class="ti ti-check"></i></span>`
+  :`<span title="Paid without both insurance and workers' comp on file for that date" style="color:var(--red-text)"><i class="ti ti-x"></i></span>`):""}</div>`;}).join("")
         :`<small style="color:var(--text2)">No payments in the last 12 months.</small>`}</div>
     </div>
   </div>
