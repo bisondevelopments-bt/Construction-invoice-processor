@@ -4555,8 +4555,8 @@ function ndItems(){
       const lines=(t.detail||"").split("\n").filter(Boolean);const first=lines[0]||"";
       const exp=/expired/i.test(first),miss=/^No /.test(first),soon=/expires/i.test(first);
       const vid=String(t.vendor_id);
-      if(exp||miss||ooc.has(vid)){const o=ooc.get(vid)||{name};o.detail=lines.join(" · ");o.task=t.id;ooc.set(vid,o);continue;}
-      add(soon?5:6,soon?"Expiring soon":"Not made out to Bison",false,name,lines.join(" · "),go,1,{vid,cert:true,task:t.id});
+      // every certificate problem (expired, missing, expiring, not made out to Bison) is the same to-do
+      const o=ooc.get(vid)||{name};o.detail=lines.join(" · ");o.task=t.id;ooc.set(vid,o);continue;
     }else if(t.due&&t.due<today)add(2,"Late",true,name,`${-days(t.due)} day${days(t.due)===-1?"":"s"} past due`,`showTab('tasks')`,1,{task:t.id});
     else if(t.due===today)add(4,"Due today",false,name,t.detail||"",`showTab('tasks')`,1,{task:t.id});
     else if(t.due&&days(t.due)<=3)add(7,"Due soon",false,name,`due in ${days(t.due)} day${days(t.due)===1?"":"s"}`,`showTab('tasks')`,1,{task:t.id});
@@ -4675,8 +4675,9 @@ function vnCompliance(v){
   if(vnKind(v)!=="sub")return null;const c=vnState.comp.get(String(v.id))||{};
   const today=new Date().toLocaleDateString("en-CA");
   const coiOk=vnCovers(c,"coi",today),wcOk=c.wc_exempt?(!c.wc_expires||vnDay(today)<=vnDay(c.wc_expires)):vnCovers(c,"wc",today);
-  if(coiOk&&wcOk)return{lvl:"ok",t:"In compliance",tip:"Insurance and workers' comp are both current"};
-  const miss=[!coiOk&&"insurance",!wcOk&&"workers' comp"].filter(Boolean).join(" and ");
+  const holderOk=!c.coi_holder||c.coi_holder==="Bison";
+  if(coiOk&&wcOk&&holderOk)return{lvl:"ok",t:"In compliance",tip:"Insurance and workers' comp are both current"};
+  const miss=[!coiOk&&"insurance",!wcOk&&"workers' comp"].filter(Boolean).join(" and ")||"certificate made out to Bison";
   const bad=vnPayments(v.id).filter(p=>!vnDocsOn(v,c,p.pay_date)).length;
   if(vnActive(v))return{lvl:"bad",t:"Out of compliance",tip:`No current ${miss} on file${bad?` · ${bad} payment${bad===1?"":"s"} in the last 12 months without it`:""}`};
   return{lvl:"warn",t:"Not current",tip:`No current ${miss} on file — not used in the last 6 months`};
