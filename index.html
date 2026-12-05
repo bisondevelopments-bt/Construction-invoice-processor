@@ -4524,7 +4524,7 @@ function ndItems(){
   // bills checked to pay for a sub whose papers aren't current
   const holds=new Map();
   for(const b of (apState.bills||[]))if(b.status==="open"&&b.to_pay){const v=vendorByName(b.vendor);if(v&&vnKind(v)==="sub"&&!vnDocsOn(v,vnState.comp.get(String(v.id)),today))holds.set(String(v.id),(holds.get(String(v.id))||0)+1);}
-  for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id),n);}
+  for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id));}
   // bills checked to pay (and not on hold), and bills past due, one line per vendor
   const pay=new Map(),late=new Map();
   for(const b of (apState.bills||[])){if(b.status!=="open"||num(b.open_balance)<=0)continue;const v=vendorByName(b.vendor);if(v&&holds.has(String(v.id)))continue;
