@@ -3364,7 +3364,26 @@ window.btOnChange=t=>{
 function qFmtDate(d){if(!d)return"—";const[y,m,dd]=String(d).slice(0,10).split("-");return y&&m&&dd?`${m}/${dd}/${y}`:esc(d);}
 const qConf=c=>c==="high"?`<span class="pill pill-green">High</span>`:c==="low"?`<span class="pill pill-red">Low</span>`:`<span class="pill pill-amber">Medium</span>`;
 
+// The billing inbox watcher (server function bt-inbox): checks billingbison@gmail.com every 15 minutes.
+let qInbox=null;
+async function qInboxStatus(){try{const {data}=await sb.functions.invoke("bt-inbox",{body:{action:"status"}});qInbox=data;}catch(_){qInbox={connected:false};}
+  document.querySelectorAll(".q-inbox").forEach(e=>e.innerHTML=qInboxLine());}
+function qInboxLine(){
+  const q=qInbox;if(!q)return"";
+  if(!q.connected)return`<i class="ti ti-mail"></i> The billing inbox (${esc(q.mailbox||"billingbison@gmail.com")}) isn't connected yet.`;
+  const when=q.checked_at?new Date(q.checked_at).toLocaleString([], {month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"}):"not yet";
+  return`<i class="ti ti-mail"></i> Watching ${esc(q.mailbox)} every 15 minutes · last checked ${esc(when)}${q.last_result?.added?` (${q.last_result.added} added)`:""}${q.last_error?` · <span style="color:var(--red-text)">${esc(q.last_error)}</span>`:""}
+    · <a href="#" onclick="event.preventDefault();qInboxCheck()">Check now</a>`;
+}
+async function qInboxCheck(){
+  document.querySelectorAll(".q-inbox").forEach(e=>e.innerHTML='<i class="ti ti-loader"></i> Checking the billing inbox… Claude reads each invoice, so this can take a minute.');
+  try{const {data,error}=await sb.functions.invoke("bt-inbox",{body:{action:"check"}});if(error){let m=error.message;try{m=(await error.context.json()).message||m;}catch(_){}throw new Error(m);}
+    qState.msg=data.message||"Checked.";try{await loadTable("inbox_queue");}catch(_){}}
+  catch(e){qState.msg="!"+e.message;}
+  await qInboxStatus();renderQueue();
+}
 function renderQueue(){
+  if(VIEWER.isOps&&!qInbox)qInboxStatus();
   const m=document.getElementById("main-content");
   const all=qItems().sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
   const waiting=all.filter(q=>q.status==="queued");
@@ -3379,7 +3398,7 @@ function renderQueue(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
     <div><h1>Invoice queue</h1>
-    <p style="color:var(--text2);margin-top:4px">Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent.</p></div>
+    <p style="color:var(--text2);margin-top:4px">Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent.</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-arrow-left"></i> Upload or enter by hand</button>
       ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}

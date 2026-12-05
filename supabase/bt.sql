@@ -794,3 +794,17 @@ grant execute on function public.bt_refresh_cert_tasks() to authenticated, servi
 -- When each certificate request was last emailed to the agent (from BuildTrack's Send request button).
 alter table public.bt_tasks add column if not exists requested_at timestamptz;
 alter table public.bt_tasks add column if not exists requested_to text;
+
+-- Where the billing-inbox watcher (bt-inbox) left off: the last email it read, and what happened last time.
+create table if not exists public.bt_inbox_state (
+  id           text primary key,      -- 'billing'
+  mailbox      text,
+  uid_validity text,
+  last_uid     bigint,
+  checked_at   timestamptz,
+  last_error   text,
+  last_result  jsonb
+);
+alter table public.bt_inbox_state enable row level security;
+revoke all on public.bt_inbox_state from anon, authenticated;
+create index if not exists bt_q_source_key on public.bt_inbox_queue ((source->>'key'));

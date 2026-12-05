@@ -66,6 +66,8 @@ jobs:
           QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          BILLING_GMAIL_USER: ${{ secrets.BILLING_GMAIL_USER }}
+          BILLING_GMAIL_APP_PASSWORD: ${{ secrets.BILLING_GMAIL_APP_PASSWORD }}
         run: |
           set -e
           REF=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
@@ -76,6 +78,11 @@ jobs:
             v=$(printf '%s' "${!k}" | sed -E 's/client[[:space:]]*(id|secret)[[:space:]]*:?//Ig' | tr -d '[:space:]')
             [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> /tmp/s.env && echo "$k: ${#v} characters"
           done
+          # The billing inbox (an app password for billingbison@gmail.com; Google shows it with spaces)
+          for k in BILLING_GMAIL_USER BILLING_GMAIL_APP_PASSWORD; do
+            v=$(printf '%s' "${!k}" | tr -d '[:space:]')
+            [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> /tmp/s.env && echo "$k: set"
+          done
           printf 'BT_SITE_URL=%s\n' "$BT_SITE_URL" >> /tmp/s.env
           supabase secrets set --remote="$REF" --env-file /tmp/s.env --yes
           rm -f /tmp/s.env
@@ -85,7 +92,7 @@ jobs:
           # Google Drive, for vendor certificates (the callback, like QuickBooks', checks a one-time state).
           supabase functions deploy bt-google --remote="$REF" --use-api --yes
           supabase functions deploy bt-google-callback --remote="$REF" --use-api --no-verify-jwt --yes
-      - name: Weekday-morning Bill pay refresh (6:30 AM Central in winter, 5:30 in summer)
+      - name: Schedules — weekday-morning Bill pay refresh, and the billing inbox every 15 minutes
         run: |
           set -e
           REF=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
@@ -94,11 +101,17 @@ jobs:
           supabase secrets set --remote="$REF" --env-file /tmp/k.env --yes; rm -f /tmp/k.env
           # The scheduler calls this without an app sign-in; the function checks the private key instead.
           supabase functions deploy bt-qbo-cron --remote="$REF" --use-api --no-verify-jwt --yes
+          # The billing-inbox watcher: called by the scheduler with the key, or by a signed-in person from the app.
+          supabase functions deploy bt-inbox --remote="$REF" --use-api --no-verify-jwt --yes
+          IURL="${SUPABASE_URL%/}/functions/v1/bt-inbox"
           URL="${SUPABASE_URL%/}/functions/v1/bt-qbo-cron"
           SQL="create extension if not exists pg_net; create extension if not exists pg_cron;
             select cron.unschedule(jobid) from cron.job where jobname = 'bt-billpay-refresh';
             select cron.schedule('bt-billpay-refresh', '30 12 * * 1-5',
-              \$\$select net.http_post(url := '$URL', headers := jsonb_build_object('x-bt-cron', '$KEY', 'Content-Type', 'application/json'), body := '{}'::jsonb, timeout_milliseconds := 120000)\$\$);"
+              \$\$select net.http_post(url := '$URL', headers := jsonb_build_object('x-bt-cron', '$KEY', 'Content-Type', 'application/json'), body := '{}'::jsonb, timeout_milliseconds := 120000)\$\$);
+            select cron.unschedule(jobid) from cron.job where jobname = 'bt-billing-inbox';
+            select cron.schedule('bt-billing-inbox', '*/15 * * * *',
+              \$\$select net.http_post(url := '$IURL', headers := jsonb_build_object('x-bt-cron', '$KEY', 'Content-Type', 'application/json'), body := '{}'::jsonb, timeout_milliseconds := 150000)\$\$);"
           jq -n --arg q "$SQL" '{query:$q}' > /tmp/c.json
           code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/c.json)
