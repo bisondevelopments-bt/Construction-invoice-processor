@@ -661,3 +661,27 @@ create table if not exists public.bt_google_states (
 alter table public.bt_google_states enable row level security;
 revoke all on public.bt_google_conn from anon, authenticated;
 revoke all on public.bt_google_states from anon, authenticated;
+
+-- Earlier certificates (when one is replaced), so a past payment can be checked against what was on file then.
+alter table public.bt_vendor_compliance add column if not exists coi_history jsonb not null default '[]'::jsonb;
+alter table public.bt_vendor_compliance add column if not exists wc_history jsonb not null default '[]'::jsonb;
+
+-- Every payment to a vendor, from QuickBooks (bill payments, checks, card charges, cash expenses), read-only,
+-- refreshed with Bill pay. Used to show whether each payment was made while the vendor's certificates were good.
+create table if not exists public.bt_vendor_payments (
+  qb_key     text primary key,            -- type|QuickBooks id
+  vendor_id  text references public.vendors (id) on delete set null,
+  vendor     text,                        -- the payee's name in QuickBooks
+  pay_date   date not null,
+  amount     numeric(14,2),
+  pay_type   text,                        -- Bill payment, Check, Credit card, Cash
+  num        text,
+  synced_at  timestamptz default now()
+);
+create index if not exists bt_vendor_payments_vendor on public.bt_vendor_payments (vendor_id, pay_date);
+alter table public.bt_vendor_payments enable row level security;
+drop policy if exists bt_vp_read on public.bt_vendor_payments;
+create policy bt_vp_read on public.bt_vendor_payments for select to authenticated using (public.can_see_costs());
+revoke insert, update, delete on public.bt_vendor_payments from anon, authenticated;
+-- Payments are tracked from this date on (earlier ones weren't checked against certificates).
+alter table public.bt_ap_settings add column if not exists pay_track_from date default '2026-12-01';

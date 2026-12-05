@@ -105,6 +105,8 @@ export async function syncBills(personId: string | null, source: string) {
   if (back.length) await sb.from("bt_ap_bills").update({ status: "open" }).in("id", back);
   await sb.from("bt_ap_settings").upsert({ id: "main", report_date: day, report_rows: rows.length, report_by: personId, report_source: source, refreshed_at: new Date().toISOString() });
   await sb.from("bt_qbo_conn").update({ last_sync_at: new Date().toISOString() }).eq("id", "main");
+  let paid = 0;
+  try { paid = await syncPayments(c, sb, vmap, vKey); } catch (e) { console.error("payments", e); }
 
   const total = rows.reduce((s, r) => s + r.open_balance, 0);
   const qboTotal = aging ? apTotal(aging) : null;
@@ -112,6 +114,42 @@ export async function syncBills(personId: string | null, source: string) {
   let message = `Loaded ${rows.length} open bills from ${new Set(rows.map((r) => r.vendor)).size} vendors straight from QuickBooks. ${withJob} of ${rows.length} have a job in QuickBooks.` +
     (gone.length ? ` ${gone.length} no longer open in QuickBooks were taken off the list.` : "");
   const mismatch = qboTotal != null && Math.abs(total - qboTotal) > 0.01;
+  if (paid) message += ` ${paid} vendor payments on record.`;
   if (mismatch) message += ` Check: these add up to ${fmt(total)} but QuickBooks' A/P aging says ${fmt(qboTotal!)}.`;
   return { ok: !mismatch, message, rows: rows.length, total, qbo_total: qboTotal };
+}
+
+// Every payment to a vendor since tracking began (bt_ap_settings.pay_track_from), read-only from QuickBooks.
+async function syncPayments(c: any, sb: any, vmap: Map<string, string>, vKey: (s: unknown) => string) {
+  const { data: set } = await sb.from("bt_ap_settings").select("pay_track_from").eq("id", "main").maybeSingle();
+  const from = set?.pay_track_from || "2026-12-01";
+  const where = `TxnDate >= '${from}'`;
+  const [bps, purchases] = await Promise.all([all(c, "BillPayment", where), all(c, "Purchase", where)]);
+  const rows: any[] = [];
+  for (const p of bps) {
+    const vendor = (p.VendorRef?.name || "").trim();
+    if (!vendor) continue;
+    rows.push({ qb_key: "BillPayment|" + p.Id, vendor, pay_date: p.TxnDate, amount: Number(p.TotalAmt) || 0,
+      pay_type: p.PayType === "CreditCard" ? "Bill payment (card)" : "Bill payment (check)", num: p.DocNumber || null });
+  }
+  for (const p of purchases) {
+    if (p.EntityRef?.type && p.EntityRef.type !== "Vendor") continue;
+    const vendor = (p.EntityRef?.name || "").trim();
+    if (!vendor || p.Credit) continue; // a card refund isn't a payment
+    rows.push({ qb_key: "Purchase|" + p.Id, vendor, pay_date: p.TxnDate, amount: Number(p.TotalAmt) || 0,
+      pay_type: p.PaymentType === "Check" ? "Check" : p.PaymentType === "CreditCard" ? "Credit card" : "Cash / bank", num: p.DocNumber || null });
+  }
+  for (const r of rows) r.vendor_id = vmap.get(vKey(r.vendor)) || null;
+  const real = rows.filter((r) => r.amount > 0); // a voided payment shows as $0
+  rows.length = 0; rows.push(...real);
+  for (let i = 0; i < rows.length; i += 400) {
+    const { error } = await sb.from("bt_vendor_payments").upsert(rows.slice(i, i + 400).map((r) => ({ ...r, synced_at: new Date().toISOString() })), { onConflict: "qb_key" });
+    if (error) throw error;
+  }
+  // a payment deleted or voided in QuickBooks comes off too
+  const keep = new Set(rows.map((r) => r.qb_key));
+  const { data: have } = await sb.from("bt_vendor_payments").select("qb_key").gte("pay_date", from);
+  const drop = (have || []).map((r: any) => r.qb_key).filter((k: string) => !keep.has(k));
+  if (drop.length) await sb.from("bt_vendor_payments").delete().in("qb_key", drop);
+  return rows.length;
 }
