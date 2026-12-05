@@ -189,6 +189,7 @@
   /* Invoice queue */
   .nav-btn .count{margin-left:auto;min-width:22px;padding:0 7px;border-radius:11px;background:var(--yellow);color:#1D2733;font:700 12px/20px var(--font);text-align:center}
   .q-chips{display:flex;gap:4px;margin-top:16px;border-bottom:2px solid var(--border);flex-wrap:wrap}
+  .q-chips{align-items:flex-end}.q-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-bottom:8px}
   .q-chip{background:none;border:0;border-radius:0;padding:10px 14px;font-weight:600;color:var(--text2);border-bottom:3px solid transparent;margin-bottom:-2px;min-height:44px}
   .q-chip.on{color:var(--text);border-bottom-color:var(--yellow)}
   .q-chip span{font-size:13px;color:var(--text2);margin-left:6px;font-weight:500}
@@ -705,7 +706,7 @@ const VCAT=[
   {c:"70-79 Sales & Marketing",codes:["71 - Sales concession","72 - Client change order","73 - Allowance change order"]},
 ];
 
-let invState={view:"upload",editData:null,manualData:null,selProjId:"",selCatId:"",selCodeId:"",varCat:"",varCode:"",paymentStatus:"unpaid",paidDate:"",ledger:[],saving:false,previewFile:null,previewURL:null,splitMode:false,splitRows:[]};
+let invState={view:"queue",editData:null,manualData:null,selProjId:"",selCatId:"",selCodeId:"",varCat:"",varCode:"",paymentStatus:"unpaid",paidDate:"",ledger:[],saving:false,previewFile:null,previewURL:null,splitMode:false,splitRows:[]};
 
 function renderInvoice(){
   const m=document.getElementById("main-content");
@@ -721,7 +722,7 @@ function renderInvoice(){
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
       <h1 style="font-size:20px;font-weight:700">Invoice Processor</h1>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-primary" onclick="invState.view='queue';renderInvoice()"><i class="ti ti-inbox"></i> Invoice queue${qWaiting().length?` · ${qWaiting().length} waiting`:""}</button>
+      <button class="btn-primary" onclick="invState.view='queue';renderInvoice()"><i class="ti ti-arrow-left"></i> Back to the invoice queue${qWaiting().length?` · ${qWaiting().length} waiting`:""}</button>
       ${ledger.length>0?`<button class="btn btn-sm" onclick="invState.view='ledger';renderInvoice()"><i class="ti ti-table" style="margin-right:4px"></i>Session ledger (${ledger.length})${ledger.filter(r=>r.ledgerStatus==="pending").length>0?` · <span style="color:var(--amber-text);font-weight:700">${ledger.filter(r=>r.ledgerStatus==="pending").length} pending</span>`:""}</button>`:""}
       </div>
     </div>
@@ -3399,10 +3400,6 @@ function renderQueue(){
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
     <div><h1>Invoice queue</h1>
     <p style="color:var(--text2);margin-top:4px">Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent.</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-arrow-left"></i> Upload or enter by hand</button>
-      ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
-    </div>
   </div>
   ${qState.msg?`<div class="alert ${qState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${qState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(qState.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="q-chips">
@@ -3410,6 +3407,10 @@ function renderQueue(){
     ${VIEWER.role==="project_manager"?chip("mine","Mine to approve",mine.length):""}
     ${chip("approved","Approved",lists.approved.length)}
     ${chip("rejected","Rejected",lists.rejected.length)}
+    <div class="q-actions">
+        <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-pencil"></i> Upload or enter by hand</button>
+        ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
+      </div>
   </div>
   ${sel?qReviewHTML(sel):""}
   <div class="tbl-wrap" style="margin-top:14px">
