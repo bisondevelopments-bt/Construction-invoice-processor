@@ -4348,7 +4348,7 @@ window.btImportUnpaidBills=async(bills,reportDate)=>{
 // and workers' comp, then suppliers (COI only), then everyone else.
 // ─────────────────────────────────────────────────────────────────────────────
 let vnState={comp:new Map(),loaded:false,q:"",edit:null,msg:"",busy:false,open:null,dmsg:"",gd:null};
-const vnKind=v=>{const t=(v.types||[]).map(x=>String(x).toLowerCase());return t.includes("sub")?"sub":t.includes("supplier")?"supplier":"other";};
+const vnKind=v=>{const t=(v.types||[]).map(x=>String(x).toLowerCase());return t.includes("sub")?"sub":t.includes("supplier")?"supplier":t.includes("professional")?"pro":"other";};
 const vnCanEdit=()=>VIEWER.role==="admin"||VIEWER.role==="accounting";
 function vnStatus(date,{required=true,exempt=false}={}){
   if(exempt)return`<span class="vn-st ok" title="Has a workers' comp exemption"><i class="ti ti-check"></i> Exempt</span>`;
@@ -4378,7 +4378,7 @@ function buildVendors(){
   const owed=new Map();(apState.bills||[]).filter(b=>b.status==="open").forEach(b=>{const v=vendorByName(b.vendor);const k=v?String(v.id):"name:"+normName(b.vendor);owed.set(k,(owed.get(k)||0)+num(b.open_balance));});
   const vs=[...STORE.vendors.values()].filter(v=>v.company&&(!q||[v.company,v.role,v.contact].some(x=>String(x||"").toLowerCase().includes(q))))
     .sort((a,b)=>String(a.company).localeCompare(String(b.company)));
-  const subs=vs.filter(v=>vnKind(v)==="sub"),sups=vs.filter(v=>vnKind(v)==="supplier"),others=vs.filter(v=>vnKind(v)==="other");
+  const subs=vs.filter(v=>vnKind(v)==="sub"),sups=vs.filter(v=>vnKind(v)==="supplier"),pros=vs.filter(v=>vnKind(v)==="pro"),others=vs.filter(v=>vnKind(v)==="other");
   const notVendors=new Set((apState.settings?.not_vendors||[]).map(normName));
   const payees=[...new Set((apState.bills||[]).filter(b=>b.status==="open").map(b=>b.vendor))].filter(n=>!vendorByName(n)&&!notVendors.has(normName(n))&&(!q||n.toLowerCase().includes(q))).sort();
   const today=new Date().toLocaleDateString("en-CA");
@@ -4407,11 +4407,12 @@ function buildVendors(){
     ${subs.length?`<span style="margin-left:auto;color:var(--text2)">${subProblems?`<b style="color:var(--red-text)">${subProblems} subcontractor${subProblems===1?"":"s"} out of date</b>`:"All subcontractors up to date"}${subSoon?` · <b style="color:var(--amber-text,#b7791f)">${subSoon} about to expire</b>`:""}</span>`:""}</div>
   ${table("Subcontractors",subs,"sub","Need a certificate of insurance and workers' comp (or an exemption).")}
   ${table("Suppliers",sups,"supplier","No workers' comp needed. Certificate of insurance optional.")}
+  ${pros.length?table("Professional services",pros,"pro","Engineers, surveyors, designers, accountants and the like. No workers' comp needed."):""}
   ${others.length?table("Utilities, inspectors and others",others,"other","Not subcontractors or suppliers."):""}
   ${payees.length&&vnCanEdit()?`<div class="card" style="margin-top:16px">
     <h2 style="margin:0 0 4px">On the bills, not on the vendor list (${payees.length})</h2>
     <p style="color:var(--text2);margin:0 0 8px">Add each one as a subcontractor or supplier so its insurance can be tracked.</p>
-    ${payees.map(n=>`<div class="vn-payee"><span>${esc(n)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Sub')" data-n="${esc(n)}">Subcontractor</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Supplier')" data-n="${esc(n)}">Supplier</button></span></div>`).join("")}
+    ${payees.map(n=>`<div class="vn-payee"><span>${esc(n)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Sub')" data-n="${esc(n)}">Subcontractor</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Supplier')" data-n="${esc(n)}">Supplier</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Professional')" data-n="${esc(n)}">Professional</button></span></div>`).join("")}
   </div>`:""}`;
 }
 
@@ -4687,7 +4688,7 @@ function vnPaint(){
   const d=document.getElementById("vn-dr");const id=vnState.open;if(!d||!id)return;
   const v=STORE.vendors.get(id);if(!v){vnClose();return;}
   const c=vnState.comp.get(id)||{};const kind=vnKind(v);const edit=vnCanEdit();const ed=edit&&vnState.dedit;const eid=esc(id);
-  const kindName={sub:"Subcontractor",supplier:"Supplier",other:"Vendor"}[kind];
+  const kindName={sub:"Subcontractor",supplier:"Supplier",pro:"Professional services",other:"Vendor"}[kind];
   const ppl=ed?(vnState.dpeople||vnPeople(v)):vnPeople(v);
   const pays=vnPayments(id);
   const person=(p,i)=>ed?`<div class="vn-person vn-person-ed">
@@ -4716,7 +4717,7 @@ function vnPaint(){
       ${edit&&!ed?vnRequestBtn(v,c):""}
     </div>
     ${ed?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
+        <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="Professional" ${kind==="pro"?"selected":""}>Professional services</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
         <label>Trade / what they supply<input id="vn-role" value="${esc(v.role||"")}" placeholder="e.g. Framing, Lumber"></label>
       </div>
       <label>Notes<textarea id="vn-notes" rows="2">${esc(c.notes||"")}</textarea></label>`:(c.notes?`<p style="color:var(--text2);margin:0">${esc(c.notes)}</p>`:"")}
@@ -4817,7 +4818,7 @@ async function vnSave(id){
   vnState.busy=true;vnPaint();
   try{
     const kind=val("vn-kind");
-    const types=[...(v.types||[]).filter(t=>!/^(sub|supplier)$/i.test(t)),...(kind?[kind]:[])];
+    const types=[...(v.types||[]).filter(t=>!/^(sub|supplier|professional)$/i.test(t)),...(kind?[kind]:[])];
     const first=ppl[0]||{};const people={};let n=Date.now();
     ppl.forEach(p=>{people[p.pid||("p"+Math.random().toString(36).slice(2,10))]={name:p.name,phone:p.phone,email:p.email,role:p.role||"",order:p.order||n++};});
     const extra={...(v.extra||{}),address:val("vn-addr")||null,people};
@@ -4837,7 +4838,7 @@ async function vnSave(id){
 async function vnAddPayee(name,kind){
   try{const v=await addVendor(name);const types=[...new Set([...(v.types||[]),kind])];
     const {data,error}=await sb.from("vendors").update({types}).eq("id",v.id).select().single();if(error)throw new Error(error.message);
-    STORE.vendors.set(String(data.id),data);vnState.msg=`Added ${name} as a ${kind==="Sub"?"subcontractor":"supplier"}.`;setTimeout(()=>vnOpen(String(data.id)),0);}
+    STORE.vendors.set(String(data.id),data);vnState.msg=`Added ${name} as ${kind==="Sub"?"a subcontractor":kind==="Professional"?"professional services":"a supplier"}.`;setTimeout(()=>vnOpen(String(data.id)),0);}
   catch(e){vnState.msg="!"+e.message;}
   buildVendors();
 }
