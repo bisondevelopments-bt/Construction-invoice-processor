@@ -4525,13 +4525,11 @@ function ndItems(){
   const holds=new Map();
   for(const b of (apState.bills||[]))if(b.status==="open"&&b.to_pay){const v=vendorByName(b.vendor);if(v&&vnKind(v)==="sub"&&!vnDocsOn(v,vnState.comp.get(String(v.id)),today))holds.set(String(v.id),(holds.get(String(v.id))||0)+1);}
   for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id));}
-  // bills checked to pay (and not on hold), and bills past due, one line per vendor
-  const pay=new Map(),late=new Map();
+  // bills approved to pay (checked on Bill pay, not on hold), one line per vendor
+  const pay=new Map();
   for(const b of (apState.bills||[])){if(b.status!=="open"||num(b.open_balance)<=0)continue;const v=vendorByName(b.vendor);if(v&&holds.has(String(v.id)))continue;
-    if(b.to_pay){const g=pay.get(b.vendor)||{n:0,t:0};g.n++;g.t+=num(b.open_balance);pay.set(b.vendor,g);}
-    else if(b.due_date&&b.due_date<today){const g=late.get(b.vendor)||{n:0,t:0};g.n++;g.t+=num(b.open_balance);late.set(b.vendor,g);}}
+    if(b.to_pay){const g=pay.get(b.vendor)||{n:0,t:0};g.n++;g.t+=num(b.open_balance);pay.set(b.vendor,g);}}
   for(const [vn,g] of pay)add(3.5,"Bills to pay",false,vn,`${g.n} bill${g.n===1?"":"s"} checked to pay · ${fmt(g.t,2)}`,`apState.filter='selected';showTab('ap')`,g.n);
-  for(const [vn,g] of late)add(8,"Bills past due",false,vn,`${g.n} bill${g.n===1?"":"s"} · ${fmt(g.t,2)}`,`apState.filter='pastdue';apState.q=${JSON.stringify(vn).replace(/"/g,"&quot;")};showTab('ap')`,g.n);
   // subs paid without current papers
   for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")add(1,"Out of compliance",true,v.company,x.tip,vgo(v.id));}
   // tasks
