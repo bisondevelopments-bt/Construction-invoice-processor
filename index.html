@@ -261,7 +261,7 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
   .vn-sec{display:grid;gap:8px}.vn-sec-h{font:600 12px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--text3)}
   .vn-person{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)}
-  .vn-person b{flex-basis:100%}.vn-person a{color:var(--text);text-decoration:none;font-size:14px}.vn-person a:hover{text-decoration:underline}
+  .vn-person{position:relative}.vn-person b{flex-basis:100%;padding-right:28px}.vn-pen{position:absolute;top:6px;right:6px;background:none;border:0;color:var(--text3);cursor:pointer;font-size:16px}.vn-pen:hover{color:var(--text)}.vn-person a{color:var(--text);text-decoration:none;font-size:14px}.vn-person a:hover{text-decoration:underline}
   .vn-person-ed{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center}.vn-person-ed input[data-f=phone]{grid-column:1}.vn-person-ed .x{grid-row:1;grid-column:3}.vn-person-ed .x{background:none;border:0;font-size:20px;color:var(--text2);cursor:pointer}
   .vn-add{justify-self:start;background:none;border:1px dashed var(--border2);border-radius:var(--radius);padding:6px 12px;color:var(--text2);cursor:pointer;font:inherit;font-size:14px}.vn-add:hover{color:var(--text);border-color:var(--text2)}
   .vn-pay{display:grid;grid-template-columns:auto 1fr auto 18px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:14px}.vn-pays{max-height:340px;overflow:auto}.vn-pay .num{text-align:right;font-variant-numeric:tabular-nums}
@@ -4499,7 +4499,7 @@ function vnPaint(){
       <input data-p="${i}" data-f="phone" placeholder="Phone" value="${esc(p.phone)}">
       <input data-p="${i}" data-f="email" placeholder="Email" value="${esc(p.email)}">
       <button class="x" title="Remove" onclick="vnPersonDrop(${i})">×</button></div>`
-    :`<div class="vn-person"><b>${esc(p.name||"—")}${p.role?` <span style="font-weight:400;color:var(--text2)">· ${esc(p.role)}</span>`:""}</b>${p.phone?`<a href="tel:${esc(p.phone)}"><i class="ti ti-phone"></i> ${esc(p.phone)}</a>`:""}${p.email?`<a href="mailto:${esc(p.email)}"><i class="ti ti-mail"></i> ${esc(p.email)}</a>`:""}</div>`;
+    :`<div class="vn-person">${edit?`<button class="vn-pen" title="Edit this contact" onclick="vnEditPerson(${i})"><i class="ti ti-pencil"></i></button>`:""}<b>${esc(p.name||"—")}${p.role?` <span style="font-weight:400;color:var(--text2)">· ${esc(p.role)}</span>`:""}</b>${p.phone?`<a href="tel:${esc(p.phone)}"><i class="ti ti-phone"></i> ${esc(p.phone)}</a>`:""}${p.email?`<a href="mailto:${esc(p.email)}"><i class="ti ti-mail"></i> ${esc(p.email)}</a>`:""}</div>`;
   d.innerHTML=`<div class="vn-dr-h"><span style="color:var(--text2);font-size:14px">${kindName}${v.role?` · ${esc(v.role)}`:""}</span>
     ${edit&&!ed?`<button class="btn btn-sm" style="margin-left:auto" onclick="vnEdit(true)"><i class="ti ti-pencil"></i> Edit</button>`:""}<button class="x" ${edit&&!ed?'style="margin-left:4px"':""} onclick="vnClose()" aria-label="Close">×</button></div>
   <div class="vn-dr-b">
@@ -4537,6 +4537,7 @@ function vnReadPeople(){const ppl=(vnState.dpeople||vnPeople(STORE.vendors.get(v
   document.querySelectorAll("#vn-dr [data-p]").forEach(i=>{const p=ppl[+i.dataset.p];if(p)p[i.dataset.f]=i.value.trim();});return ppl;}
 function vnPersonAdd(){const keep=vnState.dedit?vnReadPeople():vnPeople(STORE.vendors.get(vnState.open));vnState.dedit=true;vnState.dpeople=[...keep,{name:"",role:"",phone:"",email:""}];vnPaint();
   const i=document.querySelectorAll('#vn-dr [data-f="name"]');i[i.length-1]?.focus();}
+function vnEditPerson(i){vnEdit(true);const el=document.querySelector(`#vn-dr [data-p="${i}"][data-f="name"]`);if(el){el.focus();el.scrollIntoView({block:"center"});}}
 function vnPersonDrop(i){const ppl=vnReadPeople();ppl.splice(i,1);vnState.dpeople=ppl;vnPaint();}
 
 async function vnView(id,k){
