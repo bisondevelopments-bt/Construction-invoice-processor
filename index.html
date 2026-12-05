@@ -256,7 +256,7 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-dr-h .x{margin-left:auto;background:none;border:0;font-size:26px;line-height:1;color:var(--text2);cursor:pointer}
   .vn-dr-b{padding:16px 18px;overflow:auto;display:grid;gap:14px}.vn-dr-b h3{font:700 24px var(--head);margin:0}
   .vn-dr-b label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
-  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}.vn-agent{color:var(--text2)}.vn-holder{color:#b45309}.vn-agent a{color:var(--text2)}
+  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}.vn-req{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.vn-req small{color:var(--text2)}.vn-agent{color:var(--text2)}.vn-holder{color:#b45309}.vn-agent a{color:var(--text2)}
   .vn-agent-ed{display:grid;grid-template-columns:1fr 1fr;gap:6px}.vn-agent-ed small{grid-column:1/-1;color:var(--text2)}
   .vn-doc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.vn-doc-h b{font-size:15px}
   .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
@@ -4713,6 +4713,7 @@ function vnPaint(){
     <div class="vn-sec"><div class="vn-sec-h">Certificates</div>
       ${vnDocBox(c,"coi",kind,edit,eid)}
       ${kind==="sub"?vnDocBox(c,"wc",kind,edit,eid):""}
+      ${edit&&!ed?vnRequestBtn(v,c):""}
     </div>
     ${ed?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <label>Type<select id="vn-kind"><option value="Sub" ${kind==="sub"?"selected":""}>Subcontractor</option><option value="Supplier" ${kind==="supplier"?"selected":""}>Supplier</option><option value="" ${kind==="other"?"selected":""}>Other (utility, inspector…)</option></select></label>
@@ -4734,6 +4735,41 @@ function vnAgentLine(c,k){const a=c[k+"_agent"]||{};if(!a.agency&&!a.name&&!a.em
 function vnAgentEdit(c,k){const a=c[k+"_agent"]||{};const f=(n,ph)=>`<input data-ag="${k}" data-f="${n}" placeholder="${ph}" value="${esc(a[n]||"")}">`;
   return`<div class="vn-agent-ed"><small>Insured by</small>${f("agency","Insurance agency")}${f("name","Agent")}${f("phone","Phone")}${f("email","Email")}</div>`;}
 function vnReadAgent(k){const o={};document.querySelectorAll(`#vn-dr [data-ag="${k}"]`).forEach(i=>{if(i.value.trim())o[i.dataset.f]=i.value.trim();});return Object.keys(o).length?o:null;}
+// "Request certificates": email the agent (or, if no agent email, the vendor's own contacts) for updated papers.
+function vnIssues(v,c){
+  const today=new Date().toLocaleDateString("en-CA"),soon=new Date(Date.now()+30*86400000).toLocaleDateString("en-CA");const out=[];
+  const one=(k,label)=>{const d=c[k+"_expires"];if(!d)out.push(`No ${label} on file`);else if(d<today)out.push(`${label[0].toUpperCase()+label.slice(1)} expired ${qFmtDate(d)}`);else if(d<=soon)out.push(`${label[0].toUpperCase()+label.slice(1)} expires ${qFmtDate(d)}`);};
+  one("coi","certificate of insurance");
+  if(vnKind(v)==="sub")one("wc",c.wc_exempt?"workers' comp exemption":"workers' comp (or exemption)");
+  if(c.coi_holder&&c.coi_holder!=="Bison"&&c.coi_expires)out.push(c.coi_holder==="Blank"?"Certificate holder is blank":`Certificate is made out to ${c.coi_holder}`);
+  return out;
+}
+function vnRequestMsg(v,c){
+  const ags=[c.coi_agent,c.wc_agent].filter(a=>a&&a.email);
+  const ppl=vnPeople(v).filter(p=>p.email);
+  const to=[...new Set((ags.length?ags:ppl).map(a=>a.email))];if(!to.length)return null;
+  const first=(ags[0]||ppl[0]).name?.split(" ")[0]||"there";
+  const sub=vnKind(v)==="sub",issues=vnIssues(v,c);
+  const body=`Hi ${first},\n\nCould you please send an updated certificate of insurance${sub?" and workers' comp (or exemption)":""} for ${v.company}, with Bison Developments, LLC listed as the certificate holder?\n\nBison Developments, LLC\n102 S Hartmann Dr, Suite G329\nLebanon, TN 37087\nbisondevelopments@gmail.com\n${issues.length?`\nWhat we have on file:\n${issues.map(x=>"- "+x).join("\n")}\n`:""}\nThank you,\nBison Developments`;
+  return{to,toAgent:!!ags.length,subject:"Certificate of insurance request – "+v.company,body};
+}
+function vnRequestBtn(v,c){
+  const m=vnRequestMsg(v,c);const id=esc(String(v.id));
+  if(!m)return`<div class="vn-req"><button class="btn btn-sm" disabled><i class="ti ti-mail"></i> Request certificates</button><small>Add the insurance agent's email (Edit) or a contact email first.</small></div>`;
+  const mail=`mailto:${m.to.join(",")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+  const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===String(v.id)&&x.requested_at);
+  return`<div class="vn-req">${vnState.gd?.connected?`<button class="btn btn-sm" onclick="vnRequest('${id}')"><i class="ti ti-mail"></i> Request certificates</button>`:`<a class="btn btn-sm" href="${mail}"><i class="ti ti-mail"></i> Request certificates</a>`}
+    <small>to ${esc(m.to.join(", "))}${m.toAgent?" (insurance agent)":" (vendor contact)"}${t?` · last requested ${qFmtDate(String(t.requested_at).slice(0,10))}`:""}</small></div>`;
+}
+async function vnRequest(id){
+  const v=STORE.vendors.get(id);const m=v&&vnRequestMsg(v,vnState.comp.get(id)||{});if(!m)return;
+  if(!window.confirm(`Send the certificate request to ${m.to.join(", ")} from the Bison Gmail?`))return;
+  vnState.dmsg="Sending…";vnPaint();
+  try{const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===id&&x.status==="open");
+    await vnGd("send",{to:m.to.join(","),subject:m.subject,body:m.body,task_id:t?.id});if(tkState.loaded)await tkLoad();vnState.dmsg=`Request sent to ${m.to.join(", ")}.`;}
+  catch(e){vnState.dmsg="!"+e.message;}
+  vnPaint();
+}
 function vnEdit(on){vnState.dedit=on;vnState.dpeople=null;if(on)vnState.dmsg="";vnPaint();}
 function vnReadPeople(){const ppl=(vnState.dpeople||vnPeople(STORE.vendors.get(vnState.open))).map(p=>({...p}));
   document.querySelectorAll("#vn-dr [data-p]").forEach(i=>{const p=ppl[+i.dataset.p];if(p)p[i.dataset.f]=i.value.trim();});return ppl;}
