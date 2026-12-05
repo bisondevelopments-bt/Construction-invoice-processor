@@ -809,3 +809,36 @@ alter table public.bt_inbox_state enable row level security;
 revoke all on public.bt_inbox_state from anon, authenticated;
 create index if not exists bt_q_source_key on public.bt_inbox_queue ((source->>'key'));
 alter table public.bt_inbox_state add column if not exists running_since timestamptz;
+
+-- Every job gets its four-character code (street + number, e.g. NS01) the moment it's created, so the code is known
+-- before the first PO and every PO on the job starts with it. Test homes don't get one (they'd use up numbers).
+create or replace function public.bt_assign_job_code(p_job text) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare jc public.bt_job_codes; nm text;
+begin
+  select * into jc from public.bt_job_codes where job_id = p_job;
+  if found then return jc.street_code || lpad(jc.street_seq::text, 2, '0'); end if;
+  select name into nm from public.jobs where id = p_job;
+  if nm is null or nm ~* '\mtest\M' then return null; end if;
+  perform pg_advisory_xact_lock(hashtext('bt_street'));
+  insert into public.bt_job_codes (job_id, street_code, street_seq)
+    select p_job, sc, coalesce((select max(street_seq) from public.bt_job_codes where street_code = sc), 0) + 1
+    from (select public.bt_street_code(p_job) sc) x
+  returning * into jc;
+  return jc.street_code || lpad(jc.street_seq::text, 2, '0');
+end $$;
+revoke all on function public.bt_assign_job_code(text) from public, anon;
+
+create or replace function public.bt_jobs_code_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.bt_assign_job_code(new.id);
+  return new;
+end $$;
+drop trigger if exists bt_jobs_code on public.jobs;
+create trigger bt_jobs_code after insert on public.jobs for each row execute function public.bt_jobs_code_trg();
+
+-- Give every existing job its code now, oldest first (jobs that already have one keep it).
+do $$ declare r record; begin
+  for r in select id from public.jobs order by created_at, id loop perform public.bt_assign_job_code(r.id); end loop;
+end $$;
