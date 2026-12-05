@@ -256,7 +256,7 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-dr-h .x{margin-left:auto;background:none;border:0;font-size:26px;line-height:1;color:var(--text2);cursor:pointer}
   .vn-dr-b{padding:16px 18px;overflow:auto;display:grid;gap:14px}.vn-dr-b h3{font:700 24px var(--head);margin:0}
   .vn-dr-b label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
-  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}.vn-agent{color:var(--text2)}.vn-agent a{color:var(--text2)}
+  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}.vn-agent{color:var(--text2)}.vn-holder{color:#b45309}.vn-agent a{color:var(--text2)}
   .vn-agent-ed{display:grid;grid-template-columns:1fr 1fr;gap:6px}.vn-agent-ed small{grid-column:1/-1;color:var(--text2)}
   .vn-doc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.vn-doc-h b{font-size:15px}
   .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
@@ -4486,6 +4486,7 @@ function vnDocBox(c,k,kind,edit,id){
       ${edit?`<label class="btn btn-sm" style="flex-direction:row;color:var(--text);cursor:pointer"><i class="ti ti-upload"></i> ${file||link?"Replace":"Attach"}<input type="file" accept=".pdf,image/*" hidden onchange="vnUpload('${id}','${k}',this.files[0])"></label>`:""}
       <span style="margin-left:auto">${backup}</span>
     </div>
+    ${k==="coi"&&c.coi_holder&&c.coi_holder!=="Bison"&&(file||link)?`<small class="vn-holder"><i class="ti ti-alert-triangle"></i> ${c.coi_holder==="Blank"?"Certificate holder is blank":c.coi_holder==="Unknown"?"Certificate holder not shown on the copy we have":`Made out to ${esc(c.coi_holder)}`} — ask the agent to reissue it to Bison Developments</small>`:""}
     ${ed?vnAgentEdit(c,k):vnAgentLine(c,k)}
   </div>`;
 }

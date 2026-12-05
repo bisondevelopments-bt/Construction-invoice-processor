@@ -690,3 +690,5 @@ alter table public.bt_ap_settings add column if not exists pay_history_from date
 -- Who insures the vendor (the agency/agent on each certificate), so renewals can be requested from the agent.
 alter table public.bt_vendor_compliance add column if not exists coi_agent jsonb;   -- {agency, name, phone, email}
 alter table public.bt_vendor_compliance add column if not exists wc_agent jsonb;
+-- Who the certificate is made out to ("Bison", "Blank", or another name), so the ones not issued to Bison stand out.
+alter table public.bt_vendor_compliance add column if not exists coi_holder text;
