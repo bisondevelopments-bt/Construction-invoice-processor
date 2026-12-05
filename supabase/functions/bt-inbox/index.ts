@@ -70,6 +70,17 @@ async function run(trigger: string) {
   const { data: st } = await sb.from("bt_inbox_state").select("*").eq("id", "billing").maybeSingle();
   const save = (o: Row) => sb.from("bt_inbox_state").upsert({ id: "billing", mailbox: USER, ...o });
   if (!PASS) { await save({ checked_at: new Date().toISOString(), last_error: "No app password for the billing inbox yet." }); return { ok: false, message: "The billing inbox isn't connected yet (no app password)." }; }
+  // one run at a time: claim the inbox, unless another run claimed it in the last 4 minutes
+  if (!st) await save({});
+  const stale = new Date(Date.now() - 4 * 60000).toISOString();
+  const { data: claim } = await sb.from("bt_inbox_state").update({ running_since: new Date().toISOString() })
+    .eq("id", "billing").or(`running_since.is.null,running_since.lt.${stale}`).select("id");
+  if (!claim?.length) return { ok: true, added: 0, busy: true, message: "The billing inbox is already being checked — try again in a minute." };
+  try { return await runLocked(trigger, sb, st, save); }
+  finally { await sb.from("bt_inbox_state").update({ running_since: null }).eq("id", "billing"); }
+}
+
+async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Promise<unknown>) {
 
   // homes, cost codes and POs to match against
   const [{ data: jobs }, { data: codes }, { data: pos }] = await Promise.all([
@@ -126,6 +137,13 @@ async function run(trigger: string) {
           const poRef = d.poNumber ? String(d.poNumber).trim() : null;
           const po = poRef ? (pos || []).find((p: Row) => String(p.po_number || "").toLowerCase() === poRef.toLowerCase()) : null;
           let amount = money(d.totalAmount); if (kind === "credit" && amount && amount > 0) amount = -amount;
+          if (d.invoiceNumber) {
+            // the same invoice emailed twice (or forwarded) goes on the queue once
+            let q = sb.from("bt_inbox_queue").select("id").eq("invoice_number", String(d.invoiceNumber)).neq("status", "rejected").limit(1);
+            if (amount != null) q = q.eq("amount", amount);
+            const { data: twice } = await q;
+            if (twice?.length) { skipped++; notes.push(`Skipped ${name}: invoice ${d.invoiceNumber} is already on the queue`); continue; }
+          }
           const extra: string[] = [];
           if (kind === "receipt") extra.push("This looks like a receipt (already paid).");
           if (kind === "credit") extra.push("This looks like a credit memo.");

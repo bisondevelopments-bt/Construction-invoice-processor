@@ -808,3 +808,4 @@ create table if not exists public.bt_inbox_state (
 alter table public.bt_inbox_state enable row level security;
 revoke all on public.bt_inbox_state from anon, authenticated;
 create index if not exists bt_q_source_key on public.bt_inbox_queue ((source->>'key'));
+alter table public.bt_inbox_state add column if not exists running_since timestamptz;
