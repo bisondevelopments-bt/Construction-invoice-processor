@@ -3395,6 +3395,7 @@ function renderQueue(){
   const sel=qState.selId?STORE.inbox_queue.get(qState.selId):null;
   const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span style="color:var(--red-text)">Not matched</span>';};
   const codeName=id=>{const c=STORE.cost_codes.get(id);return c?esc(c.code+" "+c.name):'<span style="color:var(--red-text)">Not matched</span>';};
+  const qApr=qState.filter==="approved";
   const chip=(k,l,n)=>`<button class="q-chip${qState.filter===k?" on":""}" onclick="qState.filter='${k}';qState.selId=null;qState.edit=null;renderQueue()">${l}<span>${n}</span></button>`;
 
   m.innerHTML=`
@@ -3416,21 +3417,22 @@ function renderQueue(){
   ${sel?qReviewHTML(sel):""}
   <div class="tbl-wrap" style="margin-top:14px">
     <table class="q-table"><thead><tr>
-      <th>Received</th><th>Vendor</th><th>Home</th><th>Cost code</th><th style="text-align:right">Amount</th><th>Claude</th><th>${qState.filter==="waiting"||qState.filter==="mine"?"Approver":"Decision"}</th>
+      ${qApr?"<th>PO</th>":""}<th>Received</th><th>Vendor</th><th>Home</th><th>Cost code</th><th style="text-align:right">Amount</th>${qApr?"":"<th>Claude</th>"}<th>${qState.filter==="waiting"||qState.filter==="mine"?"Approver":"Decision"}</th>
     </tr></thead><tbody>
     ${rows.length===0?`<tr><td colspan="7"><div style="text-align:center;padding:2.5rem 1rem;color:var(--text2)">
       <i class="ti ti-inbox" style="font-size:34px;display:block;margin-bottom:8px"></i>
       <b style="color:var(--text);font-family:var(--head);font-size:20px">${qState.filter==="waiting"?"Nothing waiting":"Nothing here yet"}</b>
       <p style="margin-top:4px">${qState.filter==="waiting"?"New invoices from the accounting inbox show up here, checked every hour on workdays.":""}</p></div></td></tr>`
     :rows.map(q=>{
-      const dup=q.status==="queued"&&qDupes(q).length;
+      const dup=q.status==="queued"&&qDupes(q).length;const qpo=q.po_id&&STORE.purchase_orders.get(q.po_id);
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
+        ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
         <td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>
-        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
+        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
         <td>${projName(q.project_id)}</td>
         <td>${codeName(q.cost_code_id)}</td>
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}</td>
-        <td>${qConf(q.confidence)}</td>
+        ${qApr?"":`<td>${qConf(q.confidence)}</td>`}
         <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
       </tr>`;}).join("")}
     </tbody></table>
