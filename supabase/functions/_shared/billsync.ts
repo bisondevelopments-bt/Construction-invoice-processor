@@ -121,8 +121,10 @@ export async function syncBills(personId: string | null, source: string) {
 
 // Every payment to a vendor since tracking began (bt_ap_settings.pay_track_from), read-only from QuickBooks.
 async function syncPayments(c: any, sb: any, vmap: Map<string, string>, vKey: (s: unknown) => string) {
-  const { data: set } = await sb.from("bt_ap_settings").select("pay_track_from").eq("id", "main").maybeSingle();
-  const from = set?.pay_track_from || "2026-12-01";
+  // the last 12 months (or from an earlier date if one is set)
+  const { data: set } = await sb.from("bt_ap_settings").select("pay_history_from").eq("id", "main").maybeSingle();
+  const year = new Date(); year.setFullYear(year.getFullYear() - 1);
+  const from = set?.pay_history_from || year.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const where = `TxnDate >= '${from}'`;
   const [bps, purchases] = await Promise.all([all(c, "BillPayment", where), all(c, "Purchase", where)]);
   const rows: any[] = [];

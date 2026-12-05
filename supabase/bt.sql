@@ -685,3 +685,5 @@ create policy bt_vp_read on public.bt_vendor_payments for select to authenticate
 revoke insert, update, delete on public.bt_vendor_payments from anon, authenticated;
 -- Payments are tracked from this date on (earlier ones weren't checked against certificates).
 alter table public.bt_ap_settings add column if not exists pay_track_from date default '2026-12-01';
+-- How far back the payment list goes (12 months); the compliance pill still only judges payments from pay_track_from on.
+alter table public.bt_ap_settings add column if not exists pay_history_from date;
