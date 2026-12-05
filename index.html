@@ -268,6 +268,12 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-pay{display:grid;grid-template-columns:auto 1fr auto 18px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:14px}.vn-pays{max-height:340px;overflow:auto}.vn-pay .num{text-align:right;font-variant-numeric:tabular-nums}
   .vn-dr-f{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px}
   .vn-shade{position:fixed;inset:0;background:rgba(0,0,0,.15);z-index:59;display:none}.vn-shade.open{display:block}
+  .tk-row{display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--border);align-items:flex-start}.tk-row:first-child{border-top:0}
+  .tk-check{flex:0 0 22px;height:22px;margin-top:2px;border:2px solid var(--border2);border-radius:50%;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+  .tk-check:hover{border-color:var(--green)}.tk-done .tk-check{background:var(--green);border-color:var(--green)}
+  .tk-main{flex:1;min-width:0}.tk-title{font-weight:600}.tk-done .tk-title{text-decoration:line-through;color:var(--text2)}
+  .tk-detail{color:var(--text2);font-size:14px;margin-top:2px}.tk-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--text2);margin-top:4px}
+  .tk-form{background:var(--bg2)}
   .vn-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:13px}
 tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
 .vn-payee{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)}
@@ -280,6 +286,7 @@ tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;f
     <nav>
       <div class="sub">Overview</div>
       <button class="nav-btn active" id="nav-dashboard" onclick="showTab('dashboard')"><i class="ti ti-chart-bar"></i>Dashboard</button>
+      <button class="nav-btn" id="nav-tasks" onclick="showTab('tasks')" hidden><i class="ti ti-checks"></i>Tasks<span class="count" id="tk-count" hidden></span></button>
       <button class="nav-btn" id="nav-projects" onclick="showTab('projects')"><i class="ti ti-home"></i>Projects</button>
       <div class="sub">Money in and out</div>
       <button class="nav-btn" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoice Processor<span class="count" id="q-count" hidden></span></button>
@@ -391,6 +398,7 @@ function showTab(tab){
   else if(tab==="po")renderPO();
   else if(tab==="field")renderField();
   else if(tab==="vendors")renderVendors();
+  else if(tab==="tasks")renderTasks();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4395,6 +4403,96 @@ function buildVendors(){
     ${payees.map(n=>`<div class="vn-payee"><span>${esc(n)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Sub')" data-n="${esc(n)}">Subcontractor</button><button class="btn btn-sm" onclick="vnAddPayee(this.dataset.n,'Supplier')" data-n="${esc(n)}">Supplier</button></span></div>`).join("")}
   </div>`:""}`;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TASKS — the accounting team's running to-do list. People add their own; BuildTrack adds a
+// "Get updated certificates" task for any subcontractor we pay whose papers need attention, and closes it
+// once they're current (public.bt_refresh_cert_tasks, also run by the weekday refresh).
+// ─────────────────────────────────────────────────────────────────────────────
+let tkState={list:[],loaded:false,adding:false,showDone:false,msg:"",edit:null};
+const tkCanEdit=()=>["admin","accounting"].includes(VIEWER.role);
+async function tkLoad(refresh){
+  if(refresh&&tkCanEdit()){try{await sb.rpc("bt_refresh_cert_tasks");}catch(_){}}
+  const since=new Date(Date.now()-30*86400000).toISOString();
+  const {data,error}=await sb.from("bt_tasks").select("*").or(`status.eq.open,done_at.gte.${since}`).order("due",{ascending:true,nullsFirst:false}).order("created_at");
+  if(error)throw new Error(error.message);
+  tkState.list=data||[];tkState.loaded=true;tkBadge();
+}
+function tkBadge(){const n=tkState.list.filter(t=>t.status==="open").length;const b=document.getElementById("tk-count");if(b){b.textContent=n;b.hidden=!n;}}
+async function tkInit(){const nb=document.getElementById("nav-tasks");if(!VIEWER.isOps||!nb)return;nb.hidden=false;try{await tkLoad(true);}catch(_){}}
+async function renderTasks(){
+  const m=document.getElementById("main-content");
+  if(!tkState.loaded){m.innerHTML=`<h1>Tasks</h1><p style="color:var(--text2);margin-top:8px">Loading…</p>`;
+    try{await tkLoad(true);if(!vnState.loaded)await vnLoad();}catch(e){m.innerHTML=`<h1>Tasks</h1><div class="alert alert-err" style="margin-top:12px"><i class="ti ti-circle-x"></i><div>${esc(e.message)}</div></div>`;return;}}
+  buildTasks();
+}
+function tkAgentMail(t){
+  const c=vnState.comp.get(String(t.vendor_id))||{};const v=STORE.vendors.get(String(t.vendor_id))||{};
+  const ags=[c.coi_agent,c.wc_agent].filter(a=>a&&a.email);const to=[...new Set(ags.map(a=>a.email))];
+  if(!to.length)return null;
+  const who=ags[0].name?ags[0].name.split(" ")[0]:"there";
+  const needWc=/workers/i.test(t.detail||"");
+  const body=`Hi ${who},\n\nCould you please send an updated certificate of insurance${needWc?" and workers' comp":""} for ${v.company}, with Bison Developments, LLC listed as the certificate holder?\n\nBison Developments, LLC\n102 S Hartmann Dr, Suite G329\nLebanon, TN 37087\nbisondevelopments@gmail.com\n\nWhat we have on file:\n${(t.detail||"").split("\n").map(x=>"- "+x).join("\n")}\n\nThank you,\nBison Developments`;
+  return `mailto:${to.join(",")}?subject=${encodeURIComponent("Certificate of insurance request – "+(v.company||""))}&body=${encodeURIComponent(body)}`;
+}
+function buildTasks(){
+  const m=document.getElementById("main-content");const S=tkState;const ed=tkCanEdit();
+  const today=new Date().toLocaleDateString("en-CA");
+  const open=S.list.filter(t=>t.status==="open"),done=S.list.filter(t=>t.status!=="open").sort((a,b)=>String(b.done_at).localeCompare(String(a.done_at)));
+  const ppl=[...PEOPLE.values()].filter(p=>p.active!==false&&["admin","accounting"].includes(p.role)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const pname=id=>PEOPLE.get(id)?.name||"";
+  const row=t=>{const late=t.status==="open"&&t.due&&t.due<today;const mail=t.kind==="certificates"&&t.status==="open"?tkAgentMail(t):null;
+    if(S.edit===t.id)return tkForm(t,ppl);
+    return`<div class="tk-row${t.status!=="open"?" tk-done":""}">
+      ${ed?`<button class="tk-check" title="${t.status==="open"?"Mark done":"Reopen"}" onclick="tkToggle('${t.id}')">${t.status==="open"?"":'<i class="ti ti-check"></i>'}</button>`:""}
+      <div class="tk-main">
+        <div class="tk-title">${esc(t.title)}${t.kind==="certificates"?' <span class="pill pill-blue" style="font-size:11px">Certificates</span>':""}</div>
+        ${t.detail?`<div class="tk-detail">${esc(t.detail).replace(/\n/g,"<br>")}</div>`:""}
+        <div class="tk-meta">${t.due?`<span style="${late?"color:var(--red-text);font-weight:600":""}">${late?"Overdue · ":"Due "}${qFmtDate(t.due)}</span>`:""}
+          ${t.assigned_to?`<span>· ${esc(pname(t.assigned_to))}</span>`:""}
+          ${t.status!=="open"?`<span>· Done ${qFmtDate(String(t.done_at).slice(0,10))}${t.done_by?` by ${esc(pname(t.done_by))}`:""}${t.done_note?` — ${esc(t.done_note)}`:""}</span>`:""}
+          ${t.vendor_id?`<a href="#" onclick="event.preventDefault();showTab('vendors');setTimeout(()=>vnOpen('${esc(String(t.vendor_id))}'),300)">Open vendor</a>`:""}
+          ${mail?`<a href="${mail}">Email the insurance agent</a>`:t.kind==="certificates"&&t.status==="open"?`<span style="color:var(--text3)">No agent email on file</span>`:""}
+          ${ed&&t.status==="open"?`<a href="#" onclick="event.preventDefault();tkState.edit='${t.id}';buildTasks()">Edit</a>`:""}</div>
+      </div></div>`;};
+  m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+    <div><h1>Tasks</h1><p style="color:var(--text2);margin-top:4px">What the accounting team needs to get done. Certificate requests are added automatically when a sub's papers need attention, and close on their own once they're current.</p></div>
+    ${ed?`<button class="btn-primary" onclick="tkState.adding=true;tkState.edit=null;buildTasks()"><i class="ti ti-plus"></i> Add task</button>`:""}</div>
+  ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
+  <div class="card" style="margin-top:16px;padding:0">
+    ${S.adding?tkForm(null,ppl):""}
+    ${open.length?open.map(row).join(""):`<p style="padding:16px;color:var(--text2)">Nothing to do. 🎉</p>`}
+  </div>
+  ${done.length?`<p style="margin-top:14px"><a href="#" onclick="event.preventDefault();tkState.showDone=!tkState.showDone;buildTasks()">${S.showDone?"Hide":"Show"} ${done.length} done in the last 30 days</a></p>
+    ${S.showDone?`<div class="card" style="margin-top:8px;padding:0">${done.map(row).join("")}</div>`:""}`:""}`;
+}
+function tkForm(t,ppl){t=t||{};return`<div class="tk-row tk-form">
+  <div class="tk-main" style="display:grid;gap:8px">
+    <input id="tk-title" placeholder="What needs to be done" value="${esc(t.title||"")}">
+    <textarea id="tk-detail" rows="2" placeholder="Details (optional)">${esc(t.detail||"")}</textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <label style="font-size:12px;color:var(--text2)">Due <input type="date" id="tk-due" value="${esc(t.due||"")}" style="width:auto"></label>
+      <label style="font-size:12px;color:var(--text2)">Who <select id="tk-who" style="width:auto"><option value="">Anyone</option>${ppl.map(p=>`<option value="${esc(p.id)}" ${p.id===t.assigned_to?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
+      <span style="margin-left:auto;display:flex;gap:6px">${t.id?`<button class="btn btn-sm" onclick="tkDelete('${t.id}')" title="Delete"><i class="ti ti-trash"></i></button>`:""}<button class="btn btn-sm" onclick="tkState.adding=false;tkState.edit=null;buildTasks()">Cancel</button><button class="btn-primary btn-sm" onclick="tkSave(${t.id?`'${t.id}'`:"null"})">Save</button></span>
+    </div></div></div>`;}
+async function tkSave(id){
+  const v=k=>(document.getElementById(k)?.value||"").trim();
+  if(!v("tk-title")){document.getElementById("tk-title").focus();return;}
+  const row={title:v("tk-title"),detail:v("tk-detail")||null,due:v("tk-due")||null,assigned_to:v("tk-who")||null};
+  try{const r=id?await sb.from("bt_tasks").update(row).eq("id",id):await sb.from("bt_tasks").insert(row);if(r.error)throw new Error(r.error.message);
+    tkState.adding=false;tkState.edit=null;tkState.msg="";await tkLoad();}catch(e){tkState.msg="!"+e.message;}
+  buildTasks();
+}
+async function tkToggle(id){
+  const t=tkState.list.find(x=>x.id===id);if(!t)return;
+  const open=t.status==="open";
+  const row=open?{status:"done",done_at:new Date().toISOString(),done_by:VIEWER.id,done_note:null}:{status:"open",done_at:null,done_by:null,done_note:null};
+  try{const r=await sb.from("bt_tasks").update(row).eq("id",id);if(r.error)throw new Error(r.error.message);await tkLoad();}catch(e){tkState.msg="!"+e.message;}
+  buildTasks();
+}
+async function tkDelete(id){if(!window.confirm("Delete this task?"))return;
+  try{const r=await sb.from("bt_tasks").delete().eq("id",id);if(r.error)throw new Error(r.error.message);tkState.edit=null;await tkLoad();}catch(e){tkState.msg="!"+e.message;}buildTasks();}
+
 // ── Vendor slide-out (from the right, like Job Tracker): details, contact, and the certificates themselves.
 // Certificates are kept in BuildTrack (storage) with a backup copy in the vendor's folder in Google Drive.
 const vnHasDoc=(c,k)=>!!(c&&(c[k+"_file"]||c[k+"_link"]));
@@ -4620,6 +4718,7 @@ async function vnAddPayee(name,kind){
     await loadRef();
     applyRoleNav();
     qUpdateCount();
+    tkInit();
   }catch(e){
     document.getElementById("conn-dot").style.background="var(--red)";
     document.getElementById("conn-label").textContent=e.message||"Connection failed";

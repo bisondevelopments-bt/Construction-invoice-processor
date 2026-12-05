@@ -692,3 +692,96 @@ alter table public.bt_vendor_compliance add column if not exists coi_agent jsonb
 alter table public.bt_vendor_compliance add column if not exists wc_agent jsonb;
 -- Who the certificate is made out to ("Bison", "Blank", or another name), so the ones not issued to Bison stand out.
 alter table public.bt_vendor_compliance add column if not exists coi_holder text;
+
+-------------------------------------------------------------------------------
+-- Tasks: the accounting team's running to-do list. People add their own; BuildTrack adds certificate
+-- requests on its own (source_key 'cert:<vendor>') and closes them when the certificates are current.
+-------------------------------------------------------------------------------
+create table if not exists public.bt_tasks (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null,
+  detail      text,
+  kind        text not null default 'manual',          -- manual | certificates
+  vendor_id   text references public.vendors (id) on delete cascade,
+  source_key  text unique,                              -- set on tasks BuildTrack makes itself
+  status      text not null default 'open',             -- open | done
+  due         date,
+  assigned_to uuid,
+  done_at     timestamptz,
+  done_by     uuid,
+  done_note   text,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid
+);
+create index if not exists bt_tasks_open on public.bt_tasks (status, due);
+drop trigger if exists bt_tasks_stamp on public.bt_tasks;
+create trigger bt_tasks_stamp before insert or update on public.bt_tasks for each row execute function public.hub_stamp();
+drop trigger if exists bt_tasks_created on public.bt_tasks;
+create trigger bt_tasks_created before insert on public.bt_tasks for each row execute function public.hub_stamp_created();
+drop trigger if exists bt_tasks_log on public.bt_tasks;
+create trigger bt_tasks_log after insert or update or delete on public.bt_tasks for each row execute function public.hub_log();
+alter table public.bt_tasks enable row level security;
+drop policy if exists bt_tasks_read on public.bt_tasks;
+drop policy if exists bt_tasks_write on public.bt_tasks;
+create policy bt_tasks_read  on public.bt_tasks for select to authenticated using (public.can_see_costs());
+create policy bt_tasks_write on public.bt_tasks for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+
+-- Make, update or close a "Get updated certificates" task for every subcontractor we've paid in the last year or
+-- owe on an open bill, whose certificate of insurance or workers' comp is missing, expired, expiring within 30 days,
+-- or not made out to Bison. Safe to run any time (page load, the weekday refresh).
+create or replace function public.bt_refresh_cert_tasks() returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  v record; c record; issues text[]; vdue date; d date := (now() at time zone 'America/Chicago')::date;
+  t record; n integer := 0; f text := 'FMMM/FMDD/YYYY';
+begin
+  if auth.uid() is not null and not public.can_edit_books() then raise exception 'not allowed'; end if;
+  for v in
+    select x.id, x.company from public.vendors x
+    where exists (select 1 from unnest(x.types) ty where lower(ty) = 'sub')
+      and (exists (select 1 from public.bt_vendor_payments p where p.vendor_id = x.id and p.pay_date >= d - 365)
+        or exists (select 1 from public.bt_ap_bills b where b.vendor_id = x.id and b.status = 'open'))
+  loop
+    select * into c from public.bt_vendor_compliance where vendor_id = v.id;
+    issues := '{}'; vdue := null;
+    if c.coi_expires is null then issues := array_append(issues, ('No certificate of insurance on file')::text); vdue := d;
+    elsif c.coi_expires < d then issues := array_append(issues, (('Insurance expired ' || to_char(c.coi_expires, f)))::text); vdue := d;
+    elsif c.coi_expires <= d + 30 then issues := array_append(issues, (('Insurance expires ' || to_char(c.coi_expires, f)))::text); vdue := least(coalesce(vdue, c.coi_expires), c.coi_expires);
+    end if;
+    if not coalesce(c.wc_exempt, false) then
+      if c.wc_expires is null then issues := array_append(issues, ('No workers'' comp (or exemption) on file')::text); vdue := d;
+      elsif c.wc_expires < d then issues := array_append(issues, (('Workers'' comp expired ' || to_char(c.wc_expires, f)))::text); vdue := d;
+      elsif c.wc_expires <= d + 30 then issues := array_append(issues, (('Workers'' comp expires ' || to_char(c.wc_expires, f)))::text); vdue := least(coalesce(vdue, c.wc_expires), c.wc_expires);
+      end if;
+    elsif c.wc_expires is not null and c.wc_expires <= d + 30 then
+      issues := array_append(issues, (('Workers'' comp exemption ' || case when c.wc_expires < d then 'expired ' else 'expires ' end || to_char(c.wc_expires, f)))::text);
+      vdue := least(coalesce(vdue, c.wc_expires), greatest(c.wc_expires, d));
+    end if;
+    if c.coi_expires is not null and c.coi_holder is not null and c.coi_holder <> 'Bison' then
+      issues := array_append(issues, (case c.coi_holder when 'Blank' then 'Certificate holder is blank — needs to be made out to Bison'
+                                           when 'Unknown' then 'Can''t see the certificate holder — confirm it''s made out to Bison'
+                                           else 'Made out to ' || c.coi_holder || ', not Bison' end)::text);
+    end if;
+    select * into t from public.bt_tasks where source_key = 'cert:' || v.id;
+    if array_length(issues, 1) > 0 then
+      if t.id is null then
+        insert into public.bt_tasks (title, detail, kind, vendor_id, source_key, due)
+        values ('Get updated certificates from ' || v.company, array_to_string(issues, E'\n'), 'certificates', v.id, 'cert:' || v.id, vdue);
+        n := n + 1;
+      elsif t.status = 'open' then
+        update public.bt_tasks set detail = array_to_string(issues, E'\n'), due = vdue, title = 'Get updated certificates from ' || v.company
+          where id = t.id and (detail is distinct from array_to_string(issues, E'\n') or bt_tasks.due is distinct from vdue);
+      elsif t.done_by is null or t.done_at < now() - interval '14 days' then
+        -- closed on its own earlier, or checked off over two weeks ago and still not fixed: back on the list
+        update public.bt_tasks set status = 'open', done_at = null, done_by = null, done_note = null,
+          detail = array_to_string(issues, E'\n'), due = vdue where id = t.id;
+        n := n + 1;
+      end if;
+    elsif t.id is not null and t.status = 'open' then
+      update public.bt_tasks set status = 'done', done_at = now(), done_by = null, done_note = 'Certificates are current now' where id = t.id;
+    end if;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.bt_refresh_cert_tasks() from public, anon;
+grant execute on function public.bt_refresh_cert_tasks() to authenticated, service_role;

@@ -107,6 +107,7 @@ export async function syncBills(personId: string | null, source: string) {
   await sb.from("bt_qbo_conn").update({ last_sync_at: new Date().toISOString() }).eq("id", "main");
   let paid = 0;
   try { paid = await syncPayments(c, sb, vmap, vKey); } catch (e) { console.error("payments", e); }
+  try { await sb.rpc("bt_refresh_cert_tasks"); } catch (e) { console.error("cert tasks", e); }
 
   const total = rows.reduce((s, r) => s + r.open_balance, 0);
   const qboTotal = aging ? apTotal(aging) : null;
