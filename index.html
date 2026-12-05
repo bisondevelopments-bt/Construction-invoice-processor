@@ -4423,7 +4423,8 @@ async function tkInit(){const nb=document.getElementById("nav-tasks");if(!VIEWER
 async function renderTasks(){
   const m=document.getElementById("main-content");
   if(!tkState.loaded){m.innerHTML=`<h1>Tasks</h1><p style="color:var(--text2);margin-top:8px">Loading…</p>`;
-    try{await tkLoad(true);if(!vnState.loaded)await vnLoad();}catch(e){m.innerHTML=`<h1>Tasks</h1><div class="alert alert-err" style="margin-top:12px"><i class="ti ti-circle-x"></i><div>${esc(e.message)}</div></div>`;return;}}
+    try{await tkLoad(true);}catch(e){m.innerHTML=`<h1>Tasks</h1><div class="alert alert-err" style="margin-top:12px"><i class="ti ti-circle-x"></i><div>${esc(e.message)}</div></div>`;return;}}
+  if(!vnState.loaded){try{await vnLoad();}catch(_){}}
   buildTasks();
 }
 function tkAgentMail(t){
