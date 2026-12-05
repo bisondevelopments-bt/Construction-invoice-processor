@@ -4543,7 +4543,10 @@ function ndItems(){
     if(b.to_pay){const g=pay.get(b.vendor)||{n:0,t:0};g.n++;g.t+=num(b.open_balance);pay.set(b.vendor,g);}}
   for(const [vn,g] of pay)add(3.5,"Bills to pay",false,vn,`${g.n} bill${g.n===1?"":"s"} checked to pay · ${fmt(g.t,2)}`,`apState.filter='selected';showTab('ap')`,g.n);
   // subs paid without current papers
-  for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")add(1,"Out of compliance",true,v.company,x.tip,vgo(v.id),1,{vid:String(v.id),cert:true});}
+  // subs out of compliance: one line per sub, whether it comes from its compliance pill or from an
+  // expired / missing certificate task (they're the same problem)
+  const ooc=new Map();
+  for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")ooc.set(String(v.id),{name:v.company,detail:x.tip});}
   // tasks
   for(const t of tkState.list.filter(t=>t.status==="open")){
     const go=t.vendor_id?vgo(t.vendor_id):`showTab('tasks')`;
@@ -4551,12 +4554,14 @@ function ndItems(){
     if(t.kind==="certificates"){
       const lines=(t.detail||"").split("\n").filter(Boolean);const first=lines[0]||"";
       const exp=/expired/i.test(first),miss=/^No /.test(first),soon=/expires/i.test(first);
-      const label=exp?"Certificate expired":miss?"Certificate missing":soon?"Expiring soon":"Not made out to Bison";
-      add(exp||miss?3:soon?5:6,label,exp||miss,name,lines.join(" · "),go,1,{vid:String(t.vendor_id),cert:true,task:t.id});
+      const vid=String(t.vendor_id);
+      if(exp||miss||ooc.has(vid)){const o=ooc.get(vid)||{name};o.detail=lines.join(" · ");o.task=t.id;ooc.set(vid,o);continue;}
+      add(soon?5:6,soon?"Expiring soon":"Not made out to Bison",false,name,lines.join(" · "),go,1,{vid,cert:true,task:t.id});
     }else if(t.due&&t.due<today)add(2,"Late",true,name,`${-days(t.due)} day${days(t.due)===-1?"":"s"} past due`,`showTab('tasks')`,1,{task:t.id});
     else if(t.due===today)add(4,"Due today",false,name,t.detail||"",`showTab('tasks')`,1,{task:t.id});
     else if(t.due&&days(t.due)<=3)add(7,"Due soon",false,name,`due in ${days(t.due)} day${days(t.due)===1?"":"s"}`,`showTab('tasks')`,1,{task:t.id});
   }
+  for(const [vid,o] of ooc)add(1,"Out of compliance",true,o.name,o.detail,vgo(vid),1,{vid,cert:true,task:o.task});
   // flagged bills
   const fl=new Map();for(const b of (apState.bills||[]))if(b.flagged&&b.status==="open")fl.set(b.vendor,(fl.get(b.vendor)||0)+1);
   for(const [vn,n] of fl)add(4,"Flagged bill",false,vn,`${n} bill${n===1?"":"s"} flagged as maybe paid — check and clear`,`apState.filter='flagged';showTab('ap')`,n);
