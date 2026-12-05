@@ -4440,13 +4440,8 @@ async function renderTasks(){
   buildTasks();
 }
 function tkAgentMsg(t){
-  const c=vnState.comp.get(String(t.vendor_id))||{};const v=STORE.vendors.get(String(t.vendor_id))||{};
-  const ags=[c.coi_agent,c.wc_agent].filter(a=>a&&a.email);const to=[...new Set(ags.map(a=>a.email))];
-  if(!to.length)return null;
-  const who=ags[0].name?ags[0].name.split(" ")[0]:"there";
-  const needWc=/workers/i.test(t.detail||"");
-  const body=`Hi ${who},\n\nCould you please send an updated certificate of insurance${needWc?" and workers' comp":""} for ${v.company}, with Bison Developments, LLC listed as the certificate holder?\n\nBison Developments, LLC\n102 S Hartmann Dr, Suite G329\nLebanon, TN 37087\nbisondevelopments@gmail.com\n\nWhat we have on file:\n${(t.detail||"").split("\n").map(x=>"- "+x).join("\n")}\n\nThank you,\nBison Developments`;
-  return {to,subject:"Certificate of insurance request – "+(v.company||""),body};
+  const v=STORE.vendors.get(String(t.vendor_id));if(!v)return null;
+  return vnRequestMsg(v,vnState.comp.get(String(t.vendor_id))||{});
 }
 function tkAgentMail(t){const x=tkAgentMsg(t);return x?`mailto:${x.to.join(",")}?subject=${encodeURIComponent(x.subject)}&body=${encodeURIComponent(x.body)}`:null;}
 async function tkSend(id){
@@ -4748,11 +4743,12 @@ function vnIssues(v,c){
 function vnRequestMsg(v,c){
   const ags=[c.coi_agent,c.wc_agent].filter(a=>a&&a.email);
   const ppl=vnPeople(v).filter(p=>p.email);
-  const to=[...new Set((ags.length?ags:ppl).map(a=>a.email))];if(!to.length)return null;
+  // the insurance agent(s) and the vendor's own contacts, so both see the request
+  const to=[...new Set([...ags,...ppl].map(a=>a.email.trim()).filter(Boolean))];if(!to.length)return null;
   const first=(ags[0]||ppl[0]).name?.split(" ")[0]||"there";
   const sub=vnKind(v)==="sub",issues=vnIssues(v,c);
   const body=`Hi ${first},\n\nCould you please send an updated certificate of insurance${sub?" and workers' comp (or exemption)":""} for ${v.company}, with Bison Developments, LLC listed as the certificate holder?\n\nBison Developments, LLC\n102 S Hartmann Dr, Suite G329\nLebanon, TN 37087\nbisondevelopments@gmail.com\n${issues.length?`\nWhat we have on file:\n${issues.map(x=>"- "+x).join("\n")}\n`:""}\nThank you,\nBison Developments`;
-  return{to,toAgent:!!ags.length,subject:"Certificate of insurance request – "+v.company,body};
+  return{to,agents:ags.length,vendor:ppl.length,subject:"Certificate of insurance request – "+v.company,body};
 }
 function vnRequestBtn(v,c){
   const m=vnRequestMsg(v,c);const id=esc(String(v.id));
@@ -4760,7 +4756,7 @@ function vnRequestBtn(v,c){
   const mail=`mailto:${m.to.join(",")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
   const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===String(v.id)&&x.requested_at);
   return`<div class="vn-req">${vnState.gd?.connected?`<button class="btn btn-sm" onclick="vnRequest('${id}')"><i class="ti ti-mail"></i> Request certificates</button>`:`<a class="btn btn-sm" href="${mail}"><i class="ti ti-mail"></i> Request certificates</a>`}
-    <small>to ${esc(m.to.join(", "))}${m.toAgent?" (insurance agent)":" (vendor contact)"}${t?` · last requested ${qFmtDate(String(t.requested_at).slice(0,10))}`:""}</small></div>`;
+    <small>to ${esc(m.to.join(", "))} (${[m.agents&&"insurance agent",m.vendor&&"vendor"].filter(Boolean).join(" + ")})${t?` · last requested ${qFmtDate(String(t.requested_at).slice(0,10))}`:""}</small></div>`;
 }
 async function vnRequest(id){
   const v=STORE.vendors.get(id);const m=v&&vnRequestMsg(v,vnState.comp.get(id)||{});if(!m)return;
