@@ -3979,7 +3979,7 @@ function apCertPill(name){
     return days<0?{lvl:2,t:label+" expired"}:days<=30?{lvl:1,t:label+" expires "+qFmtDate(d)}:null;};
   const issues=[look(c.coi_expires,"Insurance"),look(c.wc_expires,"Workers' comp",c.wc_exempt)].filter(Boolean);if(!issues.length)return"";
   const red=issues.some(i=>i.lvl===2);const txt=issues.map(i=>i.t).join(" · ");
-  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open vendor card" onclick="event.stopPropagation();vnPeek('${esc(String(v.id))}'),400)"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
+  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open vendor card" onclick="event.stopPropagation();vnPeek('${esc(String(v.id))}')"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
 }
 // ── QuickBooks connection (read-only): BuildTrack pulls open bills, with their jobs, straight from QuickBooks.
 async function apQbo(action){
