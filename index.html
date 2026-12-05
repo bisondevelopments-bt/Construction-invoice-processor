@@ -275,10 +275,14 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .nd-gh{display:flex;gap:10px;align-items:baseline;padding:10px 0;cursor:pointer;user-select:none}.nd-gh:hover .nd-gl{text-decoration:underline}
   .nd-car{width:14px;color:var(--text3)}.nd-cnt{font:700 18px var(--head);min-width:34px;text-align:right;color:var(--text2)}.nd-cnt.red,.nd-gl.red{color:var(--red-text)}
   .nd-gl{font:600 16px var(--font)}
-  .nd-row{padding:6px 0 6px 58px;cursor:pointer;font-size:15px}.nd-row:hover b{text-decoration:underline}.nd-g.open{padding-bottom:6px}
+  .nd-row{display:flex;align-items:flex-start;gap:10px;padding:6px 0 6px 34px;font-size:15px}.nd-g.open{padding-bottom:6px}
+  .nd-txt{flex:1;min-width:0;cursor:pointer}.nd-txt:hover b{text-decoration:underline}.nd-ck{flex:0 0 20px;height:20px;margin-top:1px}
+  .nd-req{color:var(--text3);font-size:13px}
+  .nd-send{flex:0 0 auto;border:1px solid var(--border2);background:var(--bg);border-radius:4px;padding:3px 10px;font:600 12px var(--font);cursor:pointer;white-space:nowrap;color:var(--text)}
+  .nd-send:hover:not([disabled]){border-color:var(--text2);background:var(--bg2)}.nd-send[disabled]{opacity:.45;cursor:not-allowed}
   .nd-l{font:600 13px var(--font);letter-spacing:.05em;text-transform:uppercase;color:var(--text2)}.nd-l.red{color:var(--red-text)}
   .nd-d{color:var(--text)}.nd-more{display:inline-block;margin:6px 0 2px;font-size:14px}
-  @media(max-width:700px){.nd-row{padding-left:24px}}
+  @media(max-width:700px){.nd-row{padding-left:4px;flex-wrap:wrap}}
   .tk-row{display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--border);align-items:flex-start}.tk-row:first-child{border-top:0}
   .tk-check{flex:0 0 22px;height:22px;margin-top:2px;border:2px solid var(--border2);border-radius:50%;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
   .tk-check:hover{border-color:var(--green)}.tk-done .tk-check{background:var(--green);border-color:var(--green)}
@@ -4525,19 +4529,19 @@ async function ndEnsure(){
 }
 function ndItems(){
   const today=new Date().toLocaleDateString("en-CA");const days=d=>Math.round((Date.parse(d)-Date.parse(today))/86400000);
-  const out=[];const add=(rank,label,red,name,detail,go,n=1)=>out.push({rank,label,red,name,detail,go,n});
+  const out=[];const add=(rank,label,red,name,detail,go,n=1,x={})=>out.push({rank,label,red,name,detail,go,n,key:label+"|"+name,...x});
   const vgo=id=>`showTab('vendors');setTimeout(()=>vnOpen('${esc(String(id))}'),300)`;
   // bills checked to pay for a sub whose papers aren't current
   const holds=new Map();
   for(const b of (apState.bills||[]))if(b.status==="open"&&b.to_pay){const v=vendorByName(b.vendor);if(v&&vnKind(v)==="sub"&&!vnDocsOn(v,vnState.comp.get(String(v.id)),today))holds.set(String(v.id),(holds.get(String(v.id))||0)+1);}
-  for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id));}
+  for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id),1,{vid:id,cert:true});}
   // bills approved to pay (checked on Bill pay, not on hold), one line per vendor
   const pay=new Map();
   for(const b of (apState.bills||[])){if(b.status!=="open"||num(b.open_balance)<=0)continue;const v=vendorByName(b.vendor);if(v&&holds.has(String(v.id)))continue;
     if(b.to_pay){const g=pay.get(b.vendor)||{n:0,t:0};g.n++;g.t+=num(b.open_balance);pay.set(b.vendor,g);}}
   for(const [vn,g] of pay)add(3.5,"Bills to pay",false,vn,`${g.n} bill${g.n===1?"":"s"} checked to pay · ${fmt(g.t,2)}`,`apState.filter='selected';showTab('ap')`,g.n);
   // subs paid without current papers
-  for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")add(1,"Out of compliance",true,v.company,x.tip,vgo(v.id));}
+  for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")add(1,"Out of compliance",true,v.company,x.tip,vgo(v.id),1,{vid:String(v.id),cert:true});}
   // tasks
   for(const t of tkState.list.filter(t=>t.status==="open")){
     const go=t.vendor_id?vgo(t.vendor_id):`showTab('tasks')`;
@@ -4546,10 +4550,10 @@ function ndItems(){
       const lines=(t.detail||"").split("\n").filter(Boolean);const first=lines[0]||"";
       const exp=/expired/i.test(first),miss=/^No /.test(first),soon=/expires/i.test(first);
       const label=exp?"Certificate expired":miss?"Certificate missing":soon?"Expiring soon":"Not made out to Bison";
-      add(exp||miss?3:soon?5:6,label,exp||miss,name,lines.join(" · "),go);
-    }else if(t.due&&t.due<today)add(2,"Late",true,name,`${-days(t.due)} day${days(t.due)===-1?"":"s"} past due`,`showTab('tasks')`);
-    else if(t.due===today)add(4,"Due today",false,name,t.detail||"",`showTab('tasks')`);
-    else if(t.due&&days(t.due)<=3)add(7,"Due soon",false,name,`due in ${days(t.due)} day${days(t.due)===1?"":"s"}`,`showTab('tasks')`);
+      add(exp||miss?3:soon?5:6,label,exp||miss,name,lines.join(" · "),go,1,{vid:String(t.vendor_id),cert:true,task:t.id});
+    }else if(t.due&&t.due<today)add(2,"Late",true,name,`${-days(t.due)} day${days(t.due)===-1?"":"s"} past due`,`showTab('tasks')`,1,{task:t.id});
+    else if(t.due===today)add(4,"Due today",false,name,t.detail||"",`showTab('tasks')`,1,{task:t.id});
+    else if(t.due&&days(t.due)<=3)add(7,"Due soon",false,name,`due in ${days(t.due)} day${days(t.due)===1?"":"s"}`,`showTab('tasks')`,1,{task:t.id});
   }
   // flagged bills
   const fl=new Map();for(const b of (apState.bills||[]))if(b.flagged&&b.status==="open")fl.set(b.vendor,(fl.get(b.vendor)||0)+1);
@@ -4557,7 +4561,25 @@ function ndItems(){
   // invoices waiting
   const q=typeof qWaiting==="function"?qWaiting().length:0;
   if(q)add(4,"To review",false,`${q} invoice${q===1?"":"s"}`,"waiting in the invoice queue",`invState.view='queue';showTab('invoice')`,q);
-  return out.sort((a,b)=>a.rank-b.rank||String(a.name).localeCompare(String(b.name)));
+  const off=ndChecked();
+  return out.filter(i=>!off.has(i.key)).sort((a,b)=>a.rank-b.rank||String(a.name).localeCompare(String(b.name)));
+}
+function ndChecked(){try{const j=JSON.parse(localStorage.getItem("bt-nd-off")||"{}");return new Set(j.day===new Date().toLocaleDateString("en-CA")?j.keys:[]);}catch(_){return new Set();}}
+async function ndCheck(key,task){
+  if(task){const t=tkState.list.find(x=>x.id===task);if(t&&t.status==="open"){
+      const r=await sb.from("bt_tasks").update({status:"done",done_at:new Date().toISOString(),done_by:VIEWER.id,done_note:null}).eq("id",task);
+      if(r.error){tkState.msg="!"+r.error.message;buildTasks();return;}await tkLoad();}}
+  else{const off=ndChecked();off.add(key);try{localStorage.setItem("bt-nd-off",JSON.stringify({day:new Date().toLocaleDateString("en-CA"),keys:[...off]}));}catch(_){}}
+  buildTasks();
+}
+async function ndSend(vid){
+  const v=STORE.vendors.get(String(vid));const m=v&&vnRequestMsg(v,vnState.comp.get(String(vid))||{});if(!m)return;
+  if(!vnState.gd?.connected){location.href=`mailto:${m.to.join(",")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;return;}
+  if(!window.confirm(`Send the certificate request to ${m.to.join(", ")} from the Bison Gmail?`))return;
+  try{const t=tkState.list.find(x=>x.kind==="certificates"&&String(x.vendor_id)===String(vid)&&x.status==="open");
+    await vnGd("send",{to:m.to.join(","),subject:m.subject,body:m.body,task_id:t?.id});await tkLoad();tkState.msg=`Request sent to ${m.to.join(", ")}.`;}
+  catch(e){tkState.msg="!"+e.message;}
+  buildTasks();
 }
 // One line per kind of item ("12 certificates expired"), opened with its arrow to see each one.
 const ND_NAMES={"Pay hold":["sub on pay hold","subs on pay hold"],"Out of compliance":["sub out of compliance","subs out of compliance"],
@@ -4573,7 +4595,14 @@ function ndCard(){
   return`<div class="nd-card"><div class="nd-h"><h2>Needs you today</h2><span class="nd-n">${total} item${total===1?"":"s"}</span></div>
     ${groups.map(g=>{const open=ndState.open.has(g.label);const nm=ND_NAMES[g.label]||[g.label,g.label];const key=esc(g.label).replace(/'/g,"&#39;");
       return`<div class="nd-g${open?" open":""}"><div class="nd-gh" onclick="ndToggle('${key}')"><span class="nd-car">${open?"▾":"▸"}</span><span class="nd-cnt${g.red?" red":""}">${g.n}</span><span class="nd-gl${g.red?" red":""}">${esc(g.n===1?nm[0]:nm[1])}</span>${g.items.length>1&&g.items.length!==g.n?`<span class="nd-n">· ${g.items.length} vendors</span>`:""}</div>
-        ${open?g.items.map(i=>`<div class="nd-row" onclick="${i.go}"><span><b>${esc(i.name)}</b> <span class="nd-d">${esc(i.detail)}</span></span></div>`).join(""):""}</div>`;}).join("")}</div>`;
+        ${open?g.items.map(i=>{const k=esc(i.key).replace(/'/g,"&#39;");
+          const m=i.cert&&i.vid?vnRequestMsg(STORE.vendors.get(i.vid)||{},vnState.comp.get(i.vid)||{}):null;
+          const req=i.task?tkState.list.find(t=>t.id===i.task)?.requested_at:null;
+          return`<div class="nd-row">
+            ${tkCanEdit()?`<button class="tk-check nd-ck" title="Check off" onclick="ndCheck('${k}',${i.task?`'${i.task}'`:"null"})"></button>`:""}
+            <span class="nd-txt" onclick="${i.go}"><b>${esc(i.name)}</b> <span class="nd-d">${esc(i.detail)}</span>${req?` <span class="nd-req">· requested ${qFmtDate(String(req).slice(0,10))}</span>`:""}</span>
+            ${i.cert&&tkCanEdit()?(m?`<button class="nd-send" title="To ${esc(m.to.join(", "))}" onclick="ndSend('${esc(i.vid)}')">Send for Certificates</button>`:`<button class="nd-send" disabled title="No insurance agent or vendor email on file — add one on the vendor card">Send for Certificates</button>`):""}
+          </div>`;}).join(""):""}</div>`;}).join("")}</div>`;
 }
 function ndToggle(label){ndState.open.has(label)?ndState.open.delete(label):ndState.open.add(label);ndRefresh();}
 function ndRefresh(){document.querySelectorAll(".nd-slot").forEach(el=>el.innerHTML=ndCard());}
