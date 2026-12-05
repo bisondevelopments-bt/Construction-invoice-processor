@@ -256,13 +256,13 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-dr-h .x{margin-left:auto;background:none;border:0;font-size:26px;line-height:1;color:var(--text2);cursor:pointer}
   .vn-dr-b{padding:16px 18px;overflow:auto;display:grid;gap:14px}.vn-dr-b h3{font:700 24px var(--head);margin:0}
   .vn-dr-b label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:3px}
-  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px;display:grid;gap:8px}
+  .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}
   .vn-doc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.vn-doc-h b{font-size:15px}
   .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
   .vn-sec{display:grid;gap:8px}.vn-sec-h{font:600 12px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--text3)}
   .vn-person{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)}
   .vn-person b{flex-basis:100%}.vn-person a{color:var(--text);text-decoration:none;font-size:14px}.vn-person a:hover{text-decoration:underline}
-  .vn-person-ed{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;align-items:center}.vn-person-ed .x{background:none;border:0;font-size:20px;color:var(--text2);cursor:pointer}
+  .vn-person-ed{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center}.vn-person-ed input[data-f=phone]{grid-column:1}.vn-person-ed .x{grid-row:1;grid-column:3}.vn-person-ed .x{background:none;border:0;font-size:20px;color:var(--text2);cursor:pointer}
   .vn-add{justify-self:start;background:none;border:1px dashed var(--border2);border-radius:var(--radius);padding:6px 12px;color:var(--text2);cursor:pointer;font:inherit;font-size:14px}.vn-add:hover{color:var(--text);border-color:var(--text2)}
   .vn-pay{display:grid;grid-template-columns:auto 1fr auto 18px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:14px}.vn-pay .num{text-align:right;font-variant-numeric:tabular-nums}
   .vn-dr-f{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px}
@@ -4470,19 +4470,19 @@ function vnDocBox(c,k,kind,edit,id){
   const isWc=k==="wc",title=isWc?"Workers' comp":"Certificate of insurance";
   const date=c[k+"_expires"],file=c[k+"_file"],link=c[k+"_link"];const ed=edit&&vnState.dedit;
   const status=isWc?vnStatus(date,{exempt:c.wc_exempt}):vnStatus(date,{required:kind==="sub"});
-  const backup=file?(c[k+"_drive_id"]?`<small><i class="ti ti-circle-check" style="color:var(--green-text)"></i> Backed up in Google Drive${link?` · <a href="${esc(link)}" target="_blank" rel="noopener">open in Drive</a>`:""}</small>`
-      :`<small><i class="ti ti-clock"></i> Not in Google Drive yet${vnState.gd?.connected&&edit?` · <a href="#" onclick="event.preventDefault();vnBackup('${id}')">back up now</a>`:""}</small>`)
-    :link?`<small><i class="ti ti-brand-google-drive"></i> Kept in Google Drive</small>`:"";
+  const backup=file?(c[k+"_drive_id"]?`<small><i class="ti ti-circle-check" style="color:var(--green-text)"></i> ${link?`<a href="${esc(link)}" target="_blank" rel="noopener">Backed up in Drive</a>`:"Backed up in Drive"}</small>`
+      :`<small><i class="ti ti-clock"></i> ${vnState.gd?.connected&&edit?`<a href="#" onclick="event.preventDefault();vnBackup('${id}')">Back up to Drive</a>`:"Not in Drive yet"}</small>`)
+    :link?`<small><i class="ti ti-brand-google-drive"></i> In Google Drive</small>`:"";
   return`<div class="vn-doc">
     <div class="vn-doc-h"><b>${title}</b>${status}</div>
     ${ed?`<label>${isWc?"Good through (or the exemption's end date)":"Good through"}<input type="date" id="vn-${k}" value="${esc(date||"")}"></label>
       ${isWc?`<label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="vn-wcx" ${c.wc_exempt?"checked":""}> Has a workers' comp exemption</label>`:""}`
-      :`<small>${isWc&&c.wc_exempt?"Exemption":"Policy"}${date?` good through ${qFmtDate(date)}`:" — no date on file"}${(c[k+"_history"]||[]).length?` · ${(c[k+"_history"]||[]).length} earlier on file`:""}</small>`}
+      :""}
     <div class="vn-doc-a">
-      ${file||link?`<button class="btn btn-sm" onclick="vnView('${id}','${k}')"><i class="ti ti-eye"></i> View</button>`:`<small>No file on record.</small>`}
+      ${file||link?`<button class="btn btn-sm" onclick="vnView('${id}','${k}')"><i class="ti ti-eye"></i> View</button>`:`<small>No file</small>`}
       ${edit?`<label class="btn btn-sm" style="flex-direction:row;color:var(--text);cursor:pointer"><i class="ti ti-upload"></i> ${file||link?"Replace":"Attach"}<input type="file" accept=".pdf,image/*" hidden onchange="vnUpload('${id}','${k}',this.files[0])"></label>`:""}
+      <span style="margin-left:auto">${backup}</span>
     </div>
-    ${backup}
   </div>`;
 }
 function vnPaint(){
@@ -4494,10 +4494,11 @@ function vnPaint(){
   const pays=vnPayments(id);
   const person=(p,i)=>ed?`<div class="vn-person vn-person-ed">
       <input data-p="${i}" data-f="name" placeholder="Name" value="${esc(p.name)}">
+      <input data-p="${i}" data-f="role" placeholder="Role (owner, office…)" value="${esc(p.role||"")}">
       <input data-p="${i}" data-f="phone" placeholder="Phone" value="${esc(p.phone)}">
       <input data-p="${i}" data-f="email" placeholder="Email" value="${esc(p.email)}">
       <button class="x" title="Remove" onclick="vnPersonDrop(${i})">×</button></div>`
-    :`<div class="vn-person"><b>${esc(p.name||"—")}</b>${p.phone?`<a href="tel:${esc(p.phone)}"><i class="ti ti-phone"></i> ${esc(p.phone)}</a>`:""}${p.email?`<a href="mailto:${esc(p.email)}"><i class="ti ti-mail"></i> ${esc(p.email)}</a>`:""}</div>`;
+    :`<div class="vn-person"><b>${esc(p.name||"—")}${p.role?` <span style="font-weight:400;color:var(--text2)">· ${esc(p.role)}</span>`:""}</b>${p.phone?`<a href="tel:${esc(p.phone)}"><i class="ti ti-phone"></i> ${esc(p.phone)}</a>`:""}${p.email?`<a href="mailto:${esc(p.email)}"><i class="ti ti-mail"></i> ${esc(p.email)}</a>`:""}</div>`;
   d.innerHTML=`<div class="vn-dr-h"><span style="color:var(--text2);font-size:14px">${kindName}${v.role?` · ${esc(v.role)}`:""}</span>
     ${edit&&!ed?`<button class="btn btn-sm" style="margin-left:auto" onclick="vnEdit(true)"><i class="ti ti-pencil"></i> Edit</button>`:""}<button class="x" ${edit&&!ed?'style="margin-left:4px"':""} onclick="vnClose()" aria-label="Close">×</button></div>
   <div class="vn-dr-b">
@@ -4530,7 +4531,7 @@ function vnPaint(){
 function vnEdit(on){vnState.dedit=on;vnState.dpeople=null;if(on)vnState.dmsg="";vnPaint();}
 function vnReadPeople(){const ppl=(vnState.dpeople||vnPeople(STORE.vendors.get(vnState.open))).map(p=>({...p}));
   document.querySelectorAll("#vn-dr [data-p]").forEach(i=>{const p=ppl[+i.dataset.p];if(p)p[i.dataset.f]=i.value.trim();});return ppl;}
-function vnPersonAdd(){const keep=vnState.dedit?vnReadPeople():vnPeople(STORE.vendors.get(vnState.open));vnState.dedit=true;vnState.dpeople=[...keep,{name:"",phone:"",email:""}];vnPaint();
+function vnPersonAdd(){const keep=vnState.dedit?vnReadPeople():vnPeople(STORE.vendors.get(vnState.open));vnState.dedit=true;vnState.dpeople=[...keep,{name:"",role:"",phone:"",email:""}];vnPaint();
   const i=document.querySelectorAll('#vn-dr [data-f="name"]');i[i.length-1]?.focus();}
 function vnPersonDrop(i){const ppl=vnReadPeople();ppl.splice(i,1);vnState.dpeople=ppl;vnPaint();}
 
