@@ -268,6 +268,14 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-pay{display:grid;grid-template-columns:auto 1fr auto 18px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:14px}.vn-pays{max-height:340px;overflow:auto}.vn-pay .num{text-align:right;font-variant-numeric:tabular-nums}
   .vn-dr-f{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px}
   .vn-shade{position:fixed;inset:0;background:rgba(0,0,0,.15);z-index:59;display:none}.vn-shade.open{display:block}
+  .nd-card{background:var(--bg);border:1px solid var(--border);border-left:5px solid var(--red);border-radius:var(--radius-lg);padding:14px 20px 10px}
+  .nd-card.nd-clear{border-left-color:var(--green);display:flex;gap:12px;align-items:baseline;padding-bottom:14px}
+  .nd-h{display:flex;gap:12px;align-items:baseline;margin-bottom:6px}.nd-card h2{font:700 22px var(--head);margin:0}.nd-n{color:var(--text2);font-size:14px}
+  .nd-row{display:grid;grid-template-columns:200px 1fr;gap:14px;padding:8px 0;border-top:1px solid var(--border);cursor:pointer;align-items:baseline}
+  .nd-row:first-of-type{border-top:0}.nd-row:hover b{text-decoration:underline}
+  .nd-l{font:600 13px var(--font);letter-spacing:.05em;text-transform:uppercase;color:var(--text2)}.nd-l.red{color:var(--red-text)}
+  .nd-d{color:var(--text)}.nd-more{display:inline-block;margin:6px 0 2px;font-size:14px}
+  @media(max-width:700px){.nd-row{grid-template-columns:1fr;gap:2px}}
   .tk-row{display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--border);align-items:flex-start}.tk-row:first-child{border-top:0}
   .tk-check{flex:0 0 22px;height:22px;margin-top:2px;border:2px solid var(--border2);border-radius:50%;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
   .tk-check:hover{border-color:var(--green)}.tk-done .tk-check{background:var(--green);border-color:var(--green)}
@@ -4424,7 +4432,7 @@ async function renderTasks(){
   const m=document.getElementById("main-content");
   if(!tkState.loaded){m.innerHTML=`<h1>Tasks</h1><p style="color:var(--text2);margin-top:8px">Loading…</p>`;
     try{await tkLoad(true);}catch(e){m.innerHTML=`<h1>Tasks</h1><div class="alert alert-err" style="margin-top:12px"><i class="ti ti-circle-x"></i><div>${esc(e.message)}</div></div>`;return;}}
-  if(!vnState.loaded){try{await vnLoad();}catch(_){}}
+  await ndEnsure();
   buildTasks();
 }
 function tkAgentMail(t){
@@ -4460,7 +4468,9 @@ function buildTasks(){
     <div><h1>Tasks</h1><p style="color:var(--text2);margin-top:4px">What the accounting team needs to get done. Certificate requests are added automatically when a sub's papers need attention, and close on their own once they're current.</p></div>
     ${ed?`<button class="btn-primary" onclick="tkState.adding=true;tkState.edit=null;buildTasks()"><i class="ti ti-plus"></i> Add task</button>`:""}</div>
   ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
-  <div class="card" style="margin-top:16px;padding:0">
+  <div class="nd-slot" style="margin-top:16px">${ndCard()}</div>
+  <h2 style="margin-top:22px">All open tasks <span style="color:var(--text2);font-weight:500">(${open.length})</span></h2>
+  <div class="card" style="margin-top:8px;padding:0">
     ${S.adding?tkForm(null,ppl):""}
     ${open.length?open.map(row).join(""):`<p style="padding:16px;color:var(--text2)">Nothing to do. 🎉</p>`}
   </div>
@@ -4493,6 +4503,57 @@ async function tkToggle(id){
 }
 async function tkDelete(id){if(!window.confirm("Delete this task?"))return;
   try{const r=await sb.from("bt_tasks").delete().eq("id",id);if(r.error)throw new Error(r.error.message);tkState.edit=null;await tkLoad();}catch(e){tkState.msg="!"+e.message;}buildTasks();}
+
+
+// ── "Needs you today" (same idea as Job Tracker's home card): everything accounting should act on, worst first.
+let ndState={more:false};
+async function ndEnsure(){
+  const jobs=[];
+  if(!tkState.loaded)jobs.push(tkLoad(false));
+  if(!vnState.loaded)jobs.push(vnLoad());
+  else if(!apState.loaded)jobs.push(apLoad());
+  await Promise.all(jobs.map(j=>j.catch(()=>{})));
+}
+function ndItems(){
+  const today=new Date().toLocaleDateString("en-CA");const days=d=>Math.round((Date.parse(d)-Date.parse(today))/86400000);
+  const out=[];const add=(rank,label,red,name,detail,go)=>out.push({rank,label,red,name,detail,go});
+  const vgo=id=>`showTab('vendors');setTimeout(()=>vnOpen('${esc(String(id))}'),300)`;
+  // bills checked to pay for a sub whose papers aren't current
+  const holds=new Map();
+  for(const b of (apState.bills||[]))if(b.status==="open"&&b.to_pay){const v=vendorByName(b.vendor);if(v&&vnKind(v)==="sub"&&!vnDocsOn(v,vnState.comp.get(String(v.id)),today))holds.set(String(v.id),(holds.get(String(v.id))||0)+1);}
+  for(const [id,n] of holds){const v=STORE.vendors.get(id);add(0,"Pay hold",true,v.company,`${n} bill${n===1?"":"s"} checked to pay, but insurance or workers' comp isn't current`,vgo(id));}
+  // subs paid without current papers
+  for(const v of STORE.vendors.values()){const x=vnCompliance(v);if(x?.lvl==="bad")add(1,"Out of compliance",true,v.company,x.tip,vgo(v.id));}
+  // tasks
+  for(const t of tkState.list.filter(t=>t.status==="open")){
+    const go=t.vendor_id?vgo(t.vendor_id):`showTab('tasks')`;
+    const name=t.kind==="certificates"?(STORE.vendors.get(String(t.vendor_id))?.company||t.title):t.title;
+    if(t.kind==="certificates"){
+      const lines=(t.detail||"").split("\n").filter(Boolean);const first=lines[0]||"";
+      const exp=/expired/i.test(first),miss=/^No /.test(first),soon=/expires/i.test(first);
+      const label=exp?"Certificate expired":miss?"Certificate missing":soon?"Expiring soon":"Not made out to Bison";
+      add(exp||miss?3:soon?5:6,label,exp||miss,name,lines.join(" · "),go);
+    }else if(t.due&&t.due<today)add(2,"Late",true,name,`${-days(t.due)} day${days(t.due)===-1?"":"s"} past due`,`showTab('tasks')`);
+    else if(t.due===today)add(4,"Due today",false,name,t.detail||"",`showTab('tasks')`);
+    else if(t.due&&days(t.due)<=3)add(7,"Due soon",false,name,`due in ${days(t.due)} day${days(t.due)===1?"":"s"}`,`showTab('tasks')`);
+  }
+  // flagged bills
+  const fl=new Map();for(const b of (apState.bills||[]))if(b.flagged&&b.status==="open")fl.set(b.vendor,(fl.get(b.vendor)||0)+1);
+  for(const [vn,n] of fl)add(4,"Flagged bill",false,vn,`${n} bill${n===1?"":"s"} flagged as maybe paid — check and clear`,`apState.filter='flagged';showTab('ap')`);
+  // invoices waiting
+  const q=typeof qWaiting==="function"?qWaiting().length:0;
+  if(q)add(4,"To review",false,`${q} invoice${q===1?"":"s"}`,"waiting in the invoice queue",`invState.view='queue';showTab('invoice')`);
+  return out.sort((a,b)=>a.rank-b.rank||String(a.name).localeCompare(String(b.name)));
+}
+function ndCard(){
+  const items=ndItems();if(!items.length)return`<div class="nd-card nd-clear"><h2>Needs you today</h2><span class="nd-n">Nothing — all caught up</span></div>`;
+  const show=ndState.more?items:items.slice(0,10);
+  return`<div class="nd-card"><div class="nd-h"><h2>Needs you today</h2><span class="nd-n">${items.length} item${items.length===1?"":"s"}</span></div>
+    ${show.map(i=>`<div class="nd-row" onclick="${i.go}"><span class="nd-l${i.red?" red":""}">${esc(i.label)}</span><span><b>${esc(i.name)}</b> <span class="nd-d">${esc(i.detail)}</span></span></div>`).join("")}
+    ${items.length>10?`<a href="#" class="nd-more" onclick="event.preventDefault();ndState.more=!ndState.more;ndRefresh()">${ndState.more?"Show fewer":`Show all ${items.length}`}</a>`:""}</div>`;
+}
+function ndRefresh(){document.querySelectorAll(".nd-slot").forEach(el=>el.innerHTML=ndCard());}
+async function ndMount(){if(!VIEWER.isOps)return;await ndEnsure();ndRefresh();}
 
 // ── Vendor slide-out (from the right, like Job Tracker): details, contact, and the certificates themselves.
 // Certificates are kept in BuildTrack (storage) with a backup copy in the vendor's folder in Google Drive.
