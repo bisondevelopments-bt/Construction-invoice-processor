@@ -259,7 +259,7 @@ tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:fl
   .vn-doc{border:1px solid var(--border);border-radius:var(--radius-lg);padding:8px 12px;display:grid;gap:6px}.vn-doc .btn-sm{padding:3px 10px}
   .vn-doc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.vn-doc-h b{font-size:15px}
   .vn-doc-a{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.vn-doc small{color:var(--text2)}
-  .vn-sec{display:grid;gap:8px}.vn-sec-h{font:600 12px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--text3)}
+  .vn-cp{display:inline-block;min-width:150px;margin-right:10px}.vn-sec{display:grid;gap:8px}.vn-sec-h{font:600 12px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--text3)}
   .vn-person{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)}
   .vn-person{position:relative}.vn-person b{flex-basis:100%;padding-right:28px}.vn-pen{position:absolute;top:6px;right:6px;background:none;border:0;color:var(--text3);cursor:pointer;font-size:16px}.vn-pen:hover{color:var(--text)}.vn-person a{color:var(--text);text-decoration:none;font-size:14px}.vn-person a:hover{text-decoration:underline}
   .vn-person-ed{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center}.vn-person-ed input[data-f=phone]{grid-column:1}.vn-person-ed .x{grid-row:1;grid-column:3}.vn-person-ed .x{background:none;border:0;font-size:20px;color:var(--text2);cursor:pointer}
@@ -4368,7 +4368,7 @@ function buildVendors(){
   const showOwed=false; // open-bill totals left off the vendor list
   const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
     return`<tr class="clickable-row${S.open===String(v.id)?" selected":""}" onclick="vnOpen('${esc(String(v.id))}')">
-      <td><b>${esc(v.company)}</b> ${kind==="sub"?vnCompPill(v):""}${v.role?` <small style="color:var(--text2)">· ${esc(v.role)}</small>`:""}${c.notes?` <span title="${esc(c.notes)}" style="color:var(--text2);cursor:help">ⓘ</span>`:""}</td>
+      <td>${kind==="sub"?`<span class="vn-cp">${vnCompPill(v)}</span>`:""}<b>${esc(v.company)}</b>${v.role?` <small style="color:var(--text2)">· ${esc(v.role)}</small>`:""}${c.notes?` <span title="${esc(c.notes)}" style="color:var(--text2);cursor:help">ⓘ</span>`:""}</td>
       <td>${vnStatus(c.coi_expires,{required:kind==="sub"})}${vnHasDoc(c,"coi")?' <i class="ti ti-paperclip" style="color:var(--text3)" title="Certificate on file"></i>':""}</td>
       ${kind==="sub"?`<td>${vnStatus(c.wc_expires,{exempt:c.wc_exempt})}${vnHasDoc(c,"wc")?' <i class="ti ti-paperclip" style="color:var(--text3)" title="On file"></i>':""}</td>`:""}
       ${showOwed?`<td style="text-align:right">${o?fmt(o,2):"—"}</td>`:""}
@@ -4505,7 +4505,7 @@ function vnPaint(){
   <div class="vn-dr-b">
     ${vnState.dmsg?`<div class="alert ${vnState.dmsg.startsWith("!")?"alert-err":"alert-ok"}"><i class="ti ${vnState.dmsg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(vnState.dmsg.replace(/^!/,""))}</div></div>`:""}
     <div>
-      <div style="display:flex;align-items:center;gap:10px;justify-content:space-between"><h3>${esc(v.company)}</h3>${vnCompPill(v)}</div>
+      <div style="display:flex;align-items:center;gap:10px">${vnCompPill(v)}<h3>${esc(v.company)}</h3></div>
       ${ed?`<label style="margin-top:6px">Address<input id="vn-addr" value="${esc(v.extra?.address||"")}" placeholder="Street, city, state ZIP"></label>`
         :`<div style="color:var(--text2);margin-top:2px">${v.extra?.address?esc(v.extra.address):(edit?`<a href="#" style="color:var(--text3)" onclick="event.preventDefault();vnEdit(true)">Add address</a>`:"")}</div>`}
     </div>
