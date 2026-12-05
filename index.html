@@ -3979,7 +3979,7 @@ function apCertPill(name){
     return days<0?{lvl:2,t:label+" expired"}:days<=30?{lvl:1,t:label+" expires "+qFmtDate(d)}:null;};
   const issues=[look(c.coi_expires,"Insurance"),look(c.wc_expires,"Workers' comp",c.wc_exempt)].filter(Boolean);if(!issues.length)return"";
   const red=issues.some(i=>i.lvl===2);const txt=issues.map(i=>i.t).join(" · ");
-  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open Vendors" onclick="event.stopPropagation();showTab('vendors');setTimeout(()=>vnOpen('${esc(String(v.id))}'),400)"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
+  return ` <span class="pill ${red?"pill-red":"pill-amber"}" style="cursor:pointer" title="${esc(txt)} — open vendor card" onclick="event.stopPropagation();vnPeek('${esc(String(v.id))}'),400)"><i class="ti ti-${red?"x":"alert-triangle"}"></i> ${esc(txt)}</span>`;
 }
 // ── QuickBooks connection (read-only): BuildTrack pulls open bills, with their jobs, straight from QuickBooks.
 async function apQbo(action){
@@ -4412,7 +4412,15 @@ async function renderVendors(){
   try{await vnLoad();}catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;return;}
   buildVendors();
 }
+// Open a vendor's card over whatever page you're on (Tasks, Bill pay) without leaving it.
+async function vnPeek(id){
+  if(currentTab==="vendors")return vnOpen(id);
+  if(!vnState.loaded){try{await vnLoad();}catch(e){alert("Couldn't load the vendor: "+e.message);return;}}
+  vnOpen(id);
+}
 function buildVendors(){
+  // Saves in the vendor card call this; off the Vendors page, just refresh the card and the page underneath.
+  if(currentTab!=="vendors"){if(vnState.open)vnPaint();if(typeof ndRefresh==="function")ndRefresh();if(currentTab==="tasks"&&typeof buildTasks==="function")buildTasks();return;}
   const m=document.getElementById("main-content");const S=vnState;const q=S.q.trim().toLowerCase();
   const owed=new Map();(apState.bills||[]).filter(b=>b.status==="open").forEach(b=>{const v=vendorByName(b.vendor);const k=v?String(v.id):"name:"+normName(b.vendor);owed.set(k,(owed.get(k)||0)+num(b.open_balance));});
   const vs=[...STORE.vendors.values()].filter(v=>v.company&&(!q||[v.company,v.role,v.contact].some(x=>String(x||"").toLowerCase().includes(q))))
@@ -4507,7 +4515,7 @@ function buildTasks(){
         <div class="tk-meta">${t.due?`<span style="${late?"color:var(--red-text);font-weight:600":""}">${late?"Overdue · ":"Due "}${qFmtDate(t.due)}</span>`:""}
           ${t.assigned_to?`<span>· ${esc(pname(t.assigned_to))}</span>`:""}
           ${t.status!=="open"?`<span>· Done ${qFmtDate(String(t.done_at).slice(0,10))}${t.done_by?` by ${esc(pname(t.done_by))}`:""}${t.done_note?` — ${esc(t.done_note)}`:""}</span>`:""}
-          ${t.vendor_id?`<a href="#" onclick="event.preventDefault();showTab('vendors');setTimeout(()=>vnOpen('${esc(String(t.vendor_id))}'),300)">Open vendor</a>`:""}
+          ${t.vendor_id?`<a href="#" onclick="event.preventDefault();vnPeek('${esc(String(t.vendor_id))}')">Open vendor</a>`:""}
           ${mail?(vnState.gd?.connected&&ed?`<button class="btn btn-sm" onclick="tkSend('${t.id}')">Send request</button> <a href="${mail}" style="color:var(--text2)">or write it yourself</a>`:`<a href="${mail}">Email the insurance agent</a>`):t.kind==="certificates"&&t.status==="open"?`<span style="color:var(--text3)">No agent email on file</span>`:""}
           ${t.requested_at?`<span>· Requested ${qFmtDate(String(t.requested_at).slice(0,10))}</span>`:""}
           ${ed&&t.status==="open"?`<a href="#" onclick="event.preventDefault();tkState.edit='${t.id}';buildTasks()">Edit</a>`:""}</div>
@@ -4565,7 +4573,7 @@ async function ndEnsure(){
 function ndItems(){
   const today=new Date().toLocaleDateString("en-CA");const days=d=>Math.round((Date.parse(d)-Date.parse(today))/86400000);
   const out=[];const add=(rank,label,red,name,detail,go,n=1,x={})=>out.push({rank,label,red,name,detail,go,n,key:label+"|"+name,...x});
-  const vgo=id=>`showTab('vendors');setTimeout(()=>vnOpen('${esc(String(id))}'),300)`;
+  const vgo=id=>`vnPeek('${esc(String(id))}')`;
   // bills checked to pay for a sub whose papers aren't current
   const holds=new Map();
   for(const b of (apState.bills||[]))if(b.status==="open"&&b.to_pay){const v=vendorByName(b.vendor);if(v&&vnKind(v)==="sub"&&!vnDocsOn(v,vnState.comp.get(String(v.id)),today))holds.set(String(v.id),(holds.get(String(v.id))||0)+1);}
