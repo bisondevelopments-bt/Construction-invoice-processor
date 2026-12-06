@@ -2,12 +2,13 @@
 // queue (bt_inbox_queue), read by Claude: vendor, number, dates, amount, home, cost code, PO, line items.
 //   - the database's scheduler calls it every 15 minutes with the private cron key (x-bt-cron)
 //   - Operations or accounting can call it from the app: { action: "status" } or { action: "check" }
-// Read-only on the mailbox: it never moves, labels, deletes or answers email. It remembers the last message it
+// The only change it makes in the mailbox is the "Uploaded to Invoice Processor" label on emails it put on the queue; it never moves, deletes or answers email. It remembers the last message it
 // read (bt_inbox_state) and skips any attachment it has already queued, so running it twice adds nothing.
 // Secrets: BILLING_GMAIL_USER, BILLING_GMAIL_APP_PASSWORD (a Google app password for that mailbox),
 //          ANTHROPIC_API_KEY (already set for the hub's jt-ai), optional AI_MODEL_DEFAULT.
 import { ImapFlow } from "npm:imapflow@1.0.171";
 import PostalMime from "npm:postal-mime@2.4.4";
+const LABEL = "Uploaded to Invoice Processor";
 import { admin, cors, json, requirePerson } from "../_shared/qbo.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -167,8 +168,27 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
         if (more) break;
         lastUid = Math.max(lastUid, uid);
       }
+      // Label every email that has an invoice on the queue "Uploaded to Invoice Processor" (new ones, and any from before this).
+      let labeled = 0;
+      try {
+        const { data: todo } = await sb.from("bt_inbox_queue").select("id,source").eq("channel", "inbox").is("source->>labeled", null).order("received_at", { ascending: false }).limit(40);
+        if (todo?.length) {
+          try { await client.mailboxCreate(LABEL); } catch (_) { /* already there */ }
+          const done = new Set<string>();
+          for (const r of todo) {
+            const mid = String(r.source?.message_id || "");
+            if (mid && !done.has(mid)) {
+              const hits = (await client.search({ header: { "message-id": mid } }, { uid: true })) || [];
+              if (hits.length) await client.messageFlagsAdd(hits.join(","), [LABEL], { uid: true, useLabels: true });
+              done.add(mid);
+            }
+            await sb.from("bt_inbox_queue").update({ source: { ...(r.source || {}), labeled: true } }).eq("id", r.id);
+            labeled++;
+          }
+        }
+      } catch (e) { notes.push(`Couldn't label emails: ${(e as Error).message}`); }
       await save({ uid_validity: validity, last_uid: lastUid, checked_at: new Date().toISOString(), last_error: null,
-        last_result: { added, skipped, seen, more, notes: notes.slice(-10), trigger } });
+        last_result: { added, skipped, seen, more, labeled, notes: notes.slice(-10), trigger } });
     } finally { lock.release(); }
   } catch (e) {
     await save({ checked_at: new Date().toISOString(), last_error: String((e as Error).message || e).slice(0, 500) });
