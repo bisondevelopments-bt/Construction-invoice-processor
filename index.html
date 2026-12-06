@@ -404,6 +404,7 @@ function showTab(tab){
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
   if(fieldMode()&&tab!=="field")tab="field";
+  if(pmMode()&&tab!=="invoice"){tab="invoice";invState.view="queue";}
   document.getElementById("nav-"+tab)?.classList.add("active");
   const m=document.getElementById("main-content");
   m.style.animation="none";m.offsetHeight;m.style.animation="fadeIn .2s ease";
@@ -3388,10 +3389,11 @@ async function qInboxCheck(){
 function renderQueue(){
   if(VIEWER.isOps&&!qInbox)qInboxStatus();
   const m=document.getElementById("main-content");
-  const all=qItems().sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
+  const pm=pmMode();
+  const all=qItems().filter(q=>!pm||qCanApprove(q)).sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
   const waiting=all.filter(q=>q.status==="queued");
   const mine=waiting.filter(qCanApprove);
-  const lists={waiting,mine,approved:all.filter(q=>q.status==="approved"&&!q.filed_at),filed:all.filter(q=>q.status==="approved"&&q.filed_at),rejected:all.filter(q=>q.status==="rejected")};
+  const lists={waiting,mine,approved:all.filter(q=>q.status==="approved"&&(pm||!q.filed_at)),filed:all.filter(q=>q.status==="approved"&&q.filed_at),rejected:all.filter(q=>q.status==="rejected")};
   const rows=lists[qState.filter]||waiting;
   const sel=qState.selId?STORE.inbox_queue.get(qState.selId):null;
   const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span style="color:var(--red-text)">Not matched</span>';};
@@ -3401,20 +3403,20 @@ function renderQueue(){
 
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
-    <div><h1>Invoice queue</h1>
-    <p style="color:var(--text2);margin-top:4px">Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent.</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
+    <div><h1>${pm?"Invoices to approve":"Invoice queue"}</h1>
+    <p style="color:var(--text2);margin-top:4px">${pm?"Invoices for your homes. Check the home, cost code and amount, then approve it or send it back.":"Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent."}</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
   </div>
   ${qState.msg?`<div class="alert ${qState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${qState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(qState.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="q-chips">
-    ${chip("waiting","Waiting",waiting.length)}
-    ${VIEWER.role==="project_manager"?chip("mine","Mine to approve",mine.length):""}
+    ${pm?"":chip("waiting","Waiting",waiting.length)}
+    ${VIEWER.role==="project_manager"?chip("mine",pm?"To approve":"Mine to approve",mine.length):""}
     ${chip("approved","Approved",lists.approved.length)}
-    ${chip("rejected","Rejected",lists.rejected.length)}
-    ${chip("filed","Filed",lists.filed.length)}
-    <div class="q-actions">
+    ${chip("rejected",pm?"Sent back":"Rejected",lists.rejected.length)}
+    ${pm?"":chip("filed","Filed",lists.filed.length)}
+    ${pm?"":`<div class="q-actions">
         <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-edit"></i> Upload or enter by hand</button>
         ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
-      </div>
+      </div>`}
   </div>
   ${sel?qReviewHTML(sel):""}
   <div class="tbl-wrap" style="margin-top:14px">
@@ -3825,10 +3827,18 @@ function qSuggestPO(item){
 // ─────────────────────────────────────────────────────────────────────────────
 let fState={file:null,project_id:"",vendor:"",amount:"",date:"",note:"",busy:false,msg:"",reading:false};
 function fieldMode(){return VIEWER.role==="field_supervisor";}
+// Opened from the Job Tracker (?view=pm): a project manager sees only the invoices for their own homes, to approve.
+function pmMode(){if(VIEWER.role!=="project_manager")return false;try{if(new URLSearchParams(location.search).get("view")==="pm")sessionStorage.setItem("bt-pm","1");return sessionStorage.getItem("bt-pm")==="1";}catch(_){return new URLSearchParams(location.search).get("view")==="pm";}}
 function applyRoleNav(){
   const rail=document.querySelector("#rail nav");if(!rail)return;
   const who=document.getElementById("bt-who");
   if(who)who.textContent=(VIEWER.name||"Signed in")+" · "+({admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor"}[VIEWER.role]||"");
+  if(pmMode()){
+    rail.innerHTML=`<div class="sub">Project manager</div>
+    <button class="nav-btn active" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoices to approve</button>
+    <a class="nav-btn" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" style="text-decoration:none" onclick="try{sessionStorage.removeItem('bt-pm')}catch(_){}"><i class="ti ti-arrow-left"></i>Back to Job Tracker</a>`;
+    return;
+  }
   if(!fieldMode())return;
   rail.innerHTML=`<div class="sub">Field</div>
     <button class="nav-btn active" id="nav-field" onclick="showTab('field')"><i class="ti ti-upload"></i>Send in a receipt</button>`;
@@ -4956,7 +4966,8 @@ async function vnAddPayee(name,kind){
     apState.msg=qp.get("qbo")==="connected"?"QuickBooks is connected. Click Run report to pull the open bills.":"!"+(qp.get("m")||"QuickBooks didn't connect.");
     history.replaceState(null,"",location.pathname);
     showTab("ap");
-  }else showTab(fieldMode()?"field":"dashboard");
+  }else if(pmMode()){qState.filter="mine";showTab("invoice");}
+  else showTab(fieldMode()?"field":"dashboard");
 })();
 </script>
 <!-- Bison app switcher: click the B mark to switch apps. Same block in every Bison app; only data-current differs. -->
