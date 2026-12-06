@@ -842,3 +842,7 @@ create trigger bt_jobs_code after insert on public.jobs for each row execute fun
 do $$ declare r record; begin
   for r in select id from public.jobs order by created_at, id loop perform public.bt_assign_job_code(r.id); end loop;
 end $$;
+
+-- Approved invoices get "Filed" once accounting has put them away; filed ones leave the Approved tab.
+alter table public.bt_inbox_queue add column if not exists filed_at timestamptz;
+alter table public.bt_inbox_queue add column if not exists filed_by uuid references public.people (id);

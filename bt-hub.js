@@ -31,7 +31,7 @@ const COLS = {
   bt_budget_lines: "id job_id cost_code_id budgeted_amount original_amount notes",
   bt_change_orders: "id job_id cost_code_id co_number description original_amount change_amount new_amount approved_by approved_date",
   bt_purchase_orders: "id po_number job_id kind vendor_id vendor cost_code_id reason lines amount status requested_by notes source",
-  bt_inbox_queue: "id status channel received_at source file_asset_id file_name file_type submitted_by vendor invoice_number po_ref invoice_date due_date amount job_id cost_code_id line_items notes confidence reason po_id invoice_id decided_by decided_at reject_reason",
+  bt_inbox_queue: "id status channel received_at source file_asset_id file_name file_type submitted_by vendor invoice_number po_ref invoice_date due_date amount job_id cost_code_id line_items notes confidence reason po_id invoice_id decided_by decided_at reject_reason filed_at filed_by",
   bt_cost_categories: "id code name sort_order active",
   bt_cost_codes: "id category_id code name active",
 };
