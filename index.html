@@ -3830,7 +3830,7 @@ function fieldMode(){return VIEWER.role==="field_supervisor";}
 // Opened from the Job Tracker (?view=pm): a project manager sees only the invoices for their own homes, to approve.
 function pmMode(){
   const qp=new URLSearchParams(location.search);
-  try{if(qp.get("view")==="pm")sessionStorage.setItem("bt-pm",qp.get("as")||"me");}catch(_){}
+  try{if(qp.get("view")==="pm")sessionStorage.setItem("bt-pm",qp.get("as")||"me");if(qp.get("view")==="queue")sessionStorage.removeItem("bt-pm");}catch(_){}
   let v="";try{v=sessionStorage.getItem("bt-pm")||"";}catch(_){v=qp.get("view")==="pm"?(qp.get("as")||"me"):"";}
   if(!v)return false;
   if(VIEWER.role==="project_manager")return true;
@@ -4976,6 +4976,7 @@ async function vnAddPayee(name,kind){
     apState.msg=qp.get("qbo")==="connected"?"QuickBooks is connected. Click Run report to pull the open bills.":"!"+(qp.get("m")||"QuickBooks didn't connect.");
     history.replaceState(null,"",location.pathname);
     showTab("ap");
+  }else if(qp.get("view")==="queue"&&!pmMode()){history.replaceState(null,"",location.pathname);invState.view="queue";showTab("invoice");
   }else if(pmMode()){qState.filter="mine";showTab("invoice");}
   else showTab(fieldMode()?"field":"dashboard");
 })();
