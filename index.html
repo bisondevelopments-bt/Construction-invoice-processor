@@ -3390,7 +3390,7 @@ function renderQueue(){
   if(VIEWER.isOps&&!qInbox)qInboxStatus();
   const m=document.getElementById("main-content");
   const pm=pmMode();
-  const all=qItems().filter(q=>!pm||qCanApprove(q)).sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
+  const all=qItems().filter(q=>!pm||STORE.projects.get(q.project_id)?.pm_id===pmId()).sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
   const waiting=all.filter(q=>q.status==="queued");
   const mine=waiting.filter(qCanApprove);
   const lists={waiting,mine,approved:all.filter(q=>q.status==="approved"&&(pm||!q.filed_at)),filed:all.filter(q=>q.status==="approved"&&q.filed_at),rejected:all.filter(q=>q.status==="rejected")};
@@ -3404,12 +3404,12 @@ function renderQueue(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
     <div><h1>${pm?"Invoices to approve":"Invoice queue"}</h1>
-    <p style="color:var(--text2);margin-top:4px">${pm?"Invoices for your homes. Check the home, cost code and amount, then approve it or send it back.":"Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent."}</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
+    ${pm&&VIEWER.isOps?`<p class="pill pill-amber" style="display:inline-block;margin-top:6px">Viewing as ${esc(pmName()||"the project manager")}: what they see in the Job Tracker</p>`:""}<p style="color:var(--text2);margin-top:4px">${pm?"Invoices for your homes. Check the home, cost code and amount, then approve it or send it back.":"Invoices from the accounting inbox, uploads and receipts sent in from the field. The home's PM, Operations or accounting approves each one before it counts as spent."}</p>${VIEWER.isOps?`<p class="q-inbox" style="color:var(--text2);font-size:13px;margin-top:4px">${qInboxLine()}</p>`:""}</div>
   </div>
   ${qState.msg?`<div class="alert ${qState.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${qState.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(qState.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="q-chips">
     ${pm?"":chip("waiting","Waiting",waiting.length)}
-    ${VIEWER.role==="project_manager"?chip("mine",pm?"To approve":"Mine to approve",mine.length):""}
+    ${VIEWER.role==="project_manager"||pm?chip("mine",pm?"To approve":"Mine to approve",mine.length):""}
     ${chip("approved","Approved",lists.approved.length)}
     ${chip("rejected",pm?"Sent back":"Rejected",lists.rejected.length)}
     ${pm?"":chip("filed","Filed",lists.filed.length)}
@@ -3508,7 +3508,7 @@ function qReviewHTML(q){
   </div>`;
 }
 
-function qCanFile(){return !!VIEWER.isOps;}
+function qCanFile(){return !!VIEWER.isOps&&!pmMode();}
 async function qFile(id,undo){
   const q=STORE.inbox_queue.get(id);if(!q)return;
   try{await btWrite("inbox_queue",{...q,filed_at:undo?null:new Date().toISOString(),filed_by:undo?null:VIEWER.id});
@@ -3828,7 +3828,17 @@ function qSuggestPO(item){
 let fState={file:null,project_id:"",vendor:"",amount:"",date:"",note:"",busy:false,msg:"",reading:false};
 function fieldMode(){return VIEWER.role==="field_supervisor";}
 // Opened from the Job Tracker (?view=pm): a project manager sees only the invoices for their own homes, to approve.
-function pmMode(){if(VIEWER.role!=="project_manager")return false;try{if(new URLSearchParams(location.search).get("view")==="pm")sessionStorage.setItem("bt-pm","1");return sessionStorage.getItem("bt-pm")==="1";}catch(_){return new URLSearchParams(location.search).get("view")==="pm";}}
+function pmMode(){
+  const qp=new URLSearchParams(location.search);
+  try{if(qp.get("view")==="pm")sessionStorage.setItem("bt-pm",qp.get("as")||"me");}catch(_){}
+  let v="";try{v=sessionStorage.getItem("bt-pm")||"";}catch(_){v=qp.get("view")==="pm"?(qp.get("as")||"me"):"";}
+  if(!v)return false;
+  if(VIEWER.role==="project_manager")return true;
+  return VIEWER.isOps&&v!=="me"; // Operations looking at what one PM sees
+}
+// Whose homes the PM view shows: the PM signed in, or the PM Operations picked in the Job Tracker.
+function pmId(){if(VIEWER.role==="project_manager")return VIEWER.id;try{return sessionStorage.getItem("bt-pm");}catch(_){return null;}}
+function pmName(){const id=pmId();for(const p of STORE.projects.values())if(p.pm_id===id&&p.pm_name)return p.pm_name;return "";}
 function applyRoleNav(){
   const rail=document.querySelector("#rail nav");if(!rail)return;
   const who=document.getElementById("bt-who");
