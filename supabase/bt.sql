@@ -946,3 +946,6 @@ begin
   return t;
 end $$;
 grant execute on function public.bt_receipt_link_for(uuid) to authenticated;
+
+-- Rejected invoices can be cleared off the Rejected tab (kept for the record).
+alter table public.bt_inbox_queue add column if not exists cleared_at timestamptz;
