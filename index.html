@@ -3533,7 +3533,7 @@ function qSplitHTML(q,e,open,projOpts){
       <small style="display:block;color:var(--text2);font-size:13px">${lines>1?`This invoice has ${lines} line items. Turn this on to code them separately.`:"Use this when one bill covers more than one home or cost code."}</small></span></label>
     ${e.split?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px">
         ${mode("line",lines>1?"By line item":"By amount")}${mode("even","Evenly")}${mode("pct","By percent")}
-        ${by==="even"?`<span style="display:flex;align-items:center;gap:6px;font-size:14px;margin-left:4px">Split it <input type="number" min="2" max="50" step="1" value="${rows.length}"${d} onchange="qSplitEven(parseInt(this.value)||2)" style="width:64px"> ways</span>`:""}
+        ${by!=="line"?`<span style="display:flex;align-items:center;gap:6px;font-size:14px;margin-left:4px">Split it <input type="number" min="2" max="50" step="1" value="${rows.length}"${d} onchange="qSplitWays(parseInt(this.value)||2)" style="width:64px" aria-label="Number of ways"> ways</span>`:""}
       </div>
       <div style="display:grid;gap:10px;margin-top:10px">
       ${rows.map((r,i)=>`<div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:grid;gap:6px">
@@ -3564,6 +3564,12 @@ function qSplitEven(n){
   const e=qState.edit;n=Math.max(2,Math.min(50,n|0));const rows=(e.splits||[]).slice(0,n);while(rows.length<n)rows.push(qSplitBlank(e));
   const amts=qSpread(parseFloat(e.amount)||0,rows.map(()=>1/n));
   e.splits=rows.map((r,i)=>({...r,amount:amts[i],pct:Math.round(10000/n)/100}));renderQueue();
+}
+// "Split it N ways": evenly → equal dollars; by percent → equal percents you can then adjust
+function qSplitWays(n){
+  const e=qState.edit;if(e.split_by!=="pct")return qSplitEven(n);
+  n=Math.max(2,Math.min(50,n|0));const rows=(e.splits||[]).slice(0,n);while(rows.length<n)rows.push(qSplitBlank(e));
+  const ps=qSpread(100,rows.map(()=>1/n));e.splits=rows.map((r,i)=>({...r,pct:ps[i]}));qSplitPctApply();renderQueue();
 }
 function qSplitPctApply(){
   const e=qState.edit,rows=e.splits||[],tot=parseFloat(e.amount)||0;
