@@ -932,3 +932,17 @@ begin
   where id = p_id;
 end $$;
 grant execute on function public.bt_queue_assign(uuid, text) to authenticated;
+
+-- The Job Tracker's "Send a receipt" button: your own receipt link (Operations may ask for anyone's,
+-- to see what they see). Returns null when there is none or it's turned off.
+create or replace function public.bt_receipt_link_for(p_person uuid default null) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare me public.people := public.hub_me(); who uuid := coalesce(p_person, me.id); t text;
+begin
+  if me.id is null then return null; end if;
+  if who <> me.id and me.role <> 'admin' then return null; end if;
+  select l.token into t from public.bt_receipt_links l join public.people p on p.id = l.person_id
+   where l.person_id = who and l.active and p.active;
+  return t;
+end $$;
+grant execute on function public.bt_receipt_link_for(uuid) to authenticated;
