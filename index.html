@@ -3397,12 +3397,13 @@ function renderQueue(){
   // PM view: every open invoice (so nothing sits without a home), and the decided ones on their own homes
   const all=qItems().filter(q=>!pm||own(q)||q.status==="queued").sort((a,b)=>String(b.received_at||b.created_at||"").localeCompare(String(a.received_at||a.created_at||"")));
   const waiting=all.filter(q=>q.status==="queued");
-  const mine=pm?waiting.filter(own):waiting.filter(qCanApprove);
+  // PM view: their homes' invoices plus any with no home yet (shown as "Needs a home" in the row)
+  const mine=pm?waiting.filter(q=>own(q)||!q.project_id):waiting.filter(qCanApprove);
   const nohome=waiting.filter(q=>!q.project_id);
   const lists={waiting,mine,nohome,approved:all.filter(q=>q.status==="approved"&&(pm||!q.filed_at)),filed:all.filter(q=>q.status==="approved"&&q.filed_at),rejected:all.filter(q=>q.status==="rejected")};
   const rows=lists[qState.filter]||waiting;
   const sel=qState.selId?STORE.inbox_queue.get(qState.selId):null;
-  const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span style="color:var(--red-text)">Not matched</span>';};
+  const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span class="pill pill-amber">Needs a home</span>';};
   const codeName=id=>{const c=STORE.cost_codes.get(id);return c?esc(c.code+" "+c.name):'<span style="color:var(--red-text)">Not matched</span>';};
   const qApr=qState.filter==="approved"||qState.filter==="filed",qFil=qState.filter==="filed";
   const chip=(k,l,n)=>`<button class="q-chip${qState.filter===k?" on":""}" onclick="qState.filter='${k}';qState.selId=null;qState.edit=null;renderQueue()">${l}<span>${n}</span></button>`;
@@ -3416,8 +3417,7 @@ function renderQueue(){
   <div class="q-chips">
     ${pm?"":chip("waiting","Waiting",waiting.length)}
     ${VIEWER.role==="project_manager"||pm?chip("mine",pm?"To approve":"Mine to approve",mine.length):""}
-    ${pm||nohome.length?chip("nohome",`<span style="${nohome.length?"color:var(--amber-text,#9a6700)":""}">Needs a home</span>`,nohome.length):""}
-    ${pm?chip("waiting","All open",waiting.length):""}
+
     ${chip("approved","Approved",lists.approved.length)}
     ${chip("rejected",pm?"Sent back":"Rejected",lists.rejected.length)}
     ${pm?"":chip("filed","Filed",lists.filed.length)}
