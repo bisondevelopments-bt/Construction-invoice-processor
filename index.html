@@ -958,7 +958,7 @@ function renderInvoice(){
         <!-- SPLIT ROWS -->
         <div class="card" style="margin-bottom:14px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-            <p class="section-label" style="margin:0">Split lines</p>
+            <div style="display:flex;gap:6px;align-items:center"><button type="button" class="btn btn-sm${invState.splitEven?" btn-primary":""}" onclick="setSplitEven(true)">Evenly</button><button type="button" class="btn btn-sm${invState.splitEven?"":" btn-primary"}" onclick="setSplitEven(false)">${(editData.lineItems?.length||0)>1?"By line item":"By amount"}</button></div>
             <span id="alloc-summary" style="font-size:12px;font-weight:600;color:${allocMatches?"var(--green-text)":"var(--amber-text)"}">
               ${allocMatches?"<i class='ti ti-circle-check' style='margin-right:3px'></i>":"<i class='ti ti-alert-triangle' style='margin-right:3px'></i>"}Allocated ${fmt(allocated,2)} of ${fmt(totalAmt,2)}
             </span>
@@ -969,10 +969,10 @@ function renderInvoice(){
               return`<div style="border:.5px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:10px;background:var(--bg2)" id="split-block-${i}">
                 <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px">
                   <span style="font-size:11px;font-weight:700;background:var(--blue);color:#fff;padding:2px 8px;border-radius:20px;white-space:nowrap;margin-top:2px">#${i+1}</span>
-                  <div style="flex:1">
+                  ${invState.splitEven?`<div style="flex:1;font-weight:600;font-size:15px;margin-top:2px">${fmt(r.amount||0,2)}</div>`:`<div style="flex:1">
                     <input value="${(r.description||"").replace(/"/g,"&quot;")}" placeholder="Description (optional)" style="margin-bottom:6px;font-size:13px" oninput="invState.splitRows[${i}].description=this.value">
                     <input type="number" step="0.01" value="${r.amount||""}" style="width:130px;font-weight:600" placeholder="Amount" oninput="invState.splitRows[${i}].amount=parseFloat(this.value)||0;updateAllocSummary();updateApproveBtn()">
-                  </div>
+                  </div>`}
                   ${invState.splitRows.length>2?`<button onclick="removeSplitRow(${i})" title="Remove this split" style="background:none;border:none;cursor:pointer;color:var(--text3);padding:2px;margin-top:2px"><i class="ti ti-x" style="font-size:16px"></i></button>`:""}
                 </div>
                 <div class="grid2" style="margin-bottom:8px">
@@ -998,7 +998,7 @@ function renderInvoice(){
               </div>`;
             }).join("")}
           </div>
-          <button class="btn btn-sm" onclick="addSplitRow()"><i class="ti ti-plus" style="margin-right:4px"></i>Add another split</button>
+          <button class="btn btn-sm" onclick="addSplitRow()"><i class="ti ti-plus" style="margin-right:4px"></i>${invState.splitEven?"Add a home":"Add another split"}</button>
           <div style="margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:var(--radius);border:.5px solid var(--border);font-size:12px;color:var(--text2)">
             <i class="ti ti-info-circle" style="margin-right:5px;color:var(--blue)"></i>
             Each split saves as a separate invoice record, linked together by the same invoice group.
@@ -1167,6 +1167,7 @@ function addToLedger(){
   // Snapshot current state into a ledger entry — nothing writes to DB yet
   syncInvFields();
   const splitMode=invState.splitMode;
+  if(splitMode&&invState.splitEven)splitEvenAmounts(); // the total may have been edited since
   const proj=DB.projects.find(p=>p.id===invState.selProjId);
   const code=DB.codes.find(c=>c.id===invState.selCodeId);
 
@@ -1407,8 +1408,21 @@ function updateAllocSummary(){
   el.innerHTML=`${matches?"<i class='ti ti-circle-check' style='margin-right:3px'></i>":"<i class='ti ti-alert-triangle' style='margin-right:3px'></i>"}Allocated ${fmt(allocated,2)} of ${fmt(total,2)}`;
 }
 
+// Evenly: just add homes; the whole invoice is divided between them (pennies left over go on the last one).
+function splitEvenAmounts(){
+  const rows=invState.splitRows,n=rows.length;if(!n)return;
+  const c=Math.round((parseFloat(document.getElementById("f-t")?.value??invState.editData?.totalAmount)||0)*100);
+  let used=0;rows.forEach((r,i)=>{const v=i===n-1?c-used:Math.round(c/n);used+=v;r.amount=v/100;});
+}
+function setSplitEven(on){
+  invState.splitEven=on;
+  if(on){if(invState.splitRows.length<2)invState.splitRows=[{description:"",amount:0,projId:invState.selProjId||"",catId:"",codeId:""},{description:"",amount:0,projId:"",catId:"",codeId:""}];splitEvenAmounts();}
+  else{const items=invState.editData?.lineItems;if(items&&items.length>1)invState.splitRows=items.map((li,i)=>({...(invState.splitRows[i]||{projId:"",catId:"",codeId:""}),description:li.description||"",amount:li.amount||0}));}
+  renderInvoice();
+}
 function toggleSplitMode(checked){
   invState.splitMode=checked;
+  if(checked&&invState.splitRows.length<2){invState.splitEven=true;invState.splitRows=[];return setSplitEven(true);}
   if(checked&&invState.splitRows.length<2){
     // Initialize with the existing AI line items if present, otherwise 2 blank rows splitting the total evenly
     const items=invState.editData?.lineItems;
@@ -1428,6 +1442,7 @@ function toggleSplitMode(checked){
 
 function addSplitRow(){
   invState.splitRows.push({description:"",amount:0,projId:"",catId:"",codeId:""});
+  if(invState.splitEven)splitEvenAmounts();
   renderInvoice();
 }
 
@@ -1438,6 +1453,7 @@ function removeSplitRow(i){
     invState.splitMode=false;
     invState.splitRows=[];
   }
+  if(invState.splitEven)splitEvenAmounts();
   renderInvoice();
 }
 
@@ -3540,7 +3556,7 @@ function qSplitHTML(q,e,open,projOpts){
       </div>
       <div style="display:grid;gap:10px;margin-top:10px">
       ${rows.map((r,i)=>`<div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:grid;gap:6px">
-        <div style="display:flex;gap:6px;align-items:center"><input value="${esc(r.description||"")}" placeholder="What it's for (optional)"${d} oninput="qState.edit.splits[${i}].description=this.value" style="flex:1">
+        <div style="display:flex;gap:6px;align-items:center">${by==="even"?`<span style="flex:1;color:var(--text2);font-size:14px">Home ${i+1}</span>`:`<input value="${esc(r.description||"")}" placeholder="What it's for (optional)"${d} oninput="qState.edit.splits[${i}].description=this.value" style="flex:1">`}
           ${by==="pct"?`<input type="number" step="0.01" min="0" max="100" inputmode="decimal" value="${esc(r.pct??"")}" placeholder="%"${d} oninput="qSplitPct(${i},this.value)" style="width:74px;font-weight:600" aria-label="Percent"><span style="color:var(--text2)">%</span>
             <span id="q-split-amt-${i}" style="width:96px;text-align:right;font-weight:600">${fmt(parseFloat(r.amount)||0,2)}</span>`
           :by==="even"?`<span style="width:120px;text-align:right;font-weight:600">${fmt(parseFloat(r.amount)||0,2)}</span>`
@@ -3550,7 +3566,7 @@ function qSplitHTML(q,e,open,projOpts){
           <select${d} onchange="qState.edit.splits[${i}].cost_code_id=this.value" style="flex:1"><option value="">Choose a cost code</option>${codeOpts(r.cost_code_id)}</select></div>
       </div>`).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        ${open?`<button class="btn btn-sm" onclick="qSplitAdd()"><i class="ti ti-plus"></i> Add a split</button>`:"<span></span>"}
+        ${open?`<button class="btn btn-sm" onclick="qSplitAdd()"><i class="ti ti-plus"></i> ${by==="even"?"Add a home":"Add a split"}</button>`:"<span></span>"}
         <span id="q-split-tot" style="font-size:14px">${qSplitTotText(alloc,left,by==="pct"?pctSum:null)}</span></div>
     </div>`:""}
   </div>`;
@@ -3598,9 +3614,7 @@ function qSplitToggle(on){
   if(on&&!(e.splits||[]).length){
     const total=parseFloat(e.amount)||0,li=Array.isArray(q?.line_items)?q.line_items:[];
     const fits=li.length>1&&Math.abs(li.reduce((t,l)=>t+num(l.amount),0)-total)<0.02;
-    e.split_by=fits?"line":"even";
-    if(fits)e.splits=li.map(l=>({...qSplitBlank(e),description:l.description||"",amount:num(l.amount)}));
-    else{e.splits=[];return qSplitEven(2);}
+    e.split_by="even";e.splits=[];return qSplitEven(2); // evenly by default: just add homes
   }
   renderQueue();
 }
