@@ -116,7 +116,7 @@ function render(){
     ${r&&!S.reading?`<div class="row"><div><label for="v">Store</label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
     <div><label>Which home?</label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
       <div class="homes">${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${rest.map(btn).join("")}
-      <button type="button" class="home shop ${S.home==="shop"?"on":""}" onclick="pick('shop')">Shop / office (no home)</button></div></div>
+      <button type="button" class="home shop ${S.home==="shop"?"on":""}" onclick="pick('shop')">Administrative (shop / office)</button></div></div>
     <div><label for="n">What was it for? (optional)</label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>
     ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
     <button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":"Send"}</button>`;

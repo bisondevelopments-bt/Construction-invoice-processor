@@ -380,6 +380,9 @@ const canvasToBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",0.88));
 
 // ── Shared state ─────────────────────────────────────────────────────────────
 let DB={projects:[],categories:[],codes:[],loaded:false};
+// Office / overhead invoices that aren't billed to a home go on the "Administrative" bucket (a jobs row with id "admin").
+const ADMIN_JOB="admin",ADMIN_LABEL="Administrative (not a home)";
+const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option>`;
 
 async function loadRef(){
   const[proj,cats,codes]=await Promise.all([
@@ -805,7 +808,7 @@ function renderInvoice(){
         <div class="fw"><label class="lbl">Project *</label>
           <select id="s-p" onchange="invState.selProjId=this.value;updateManualBtn()">
             <option value="">— Select project —</option>
-            ${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${p.address}</option>`).join("")}
+            ${adminOpt(selProjId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${p.address}</option>`).join("")}
           </select>
         </div>
         <div class="fw"><label class="lbl">Cost category *</label>
@@ -924,7 +927,7 @@ function renderInvoice(){
             ${splitMode?"":`<div class="fw"><label class="lbl" for="s-p">Home</label>
               <select id="s-p" onchange="invState.selProjId=this.value;updateApproveBtn()">
                 <option value="">Choose a home</option>
-                ${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${esc(p.address)}</option>`).join("")}
+                ${adminOpt(selProjId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${esc(p.address)}</option>`).join("")}
               </select></div>
             <div class="fw"><label class="lbl" for="s-c">Category</label>
               <select id="s-c" onchange="invState.selCatId=this.value;invState.selCodeId=DB.codes.find(c=>c.category_id===this.value)?.id||'';renderInvoice()">
@@ -975,7 +978,7 @@ function renderInvoice(){
                   <div><label class="lbl">Home</label>
                     <select onchange="onSplitProjChange(${i},this.value)" style="font-size:12px">
                       <option value="">Choose a home</option>
-                      ${DB.projects.map(p=>`<option value="${p.id}"${p.id===r.projId?" selected":""}>${p.address}</option>`).join("")}
+                      ${adminOpt(r.projId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===r.projId?" selected":""}>${p.address}</option>`).join("")}
                     </select>
                   </div>
                   <div><label class="lbl">Category</label>
@@ -3468,7 +3471,7 @@ function qReviewHTML(q){
   const dupes=open?qDupes({...q,...e}):[];
   const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
   const dis=open?"":" disabled";
-  const projOpts=[...STORE.projects.values()].filter(p=>p.status!=="completed").sort((a,b)=>String(a.address).localeCompare(String(b.address)))
+  const projOpts=adminOpt(e.project_id)+[...STORE.projects.values()].filter(p=>p.status!=="completed"&&p.id!==ADMIN_JOB).sort((a,b)=>String(a.address).localeCompare(String(b.address)))
     .map(p=>`<option value="${esc(p.id)}"${p.id===e.project_id?" selected":""}>${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
   return`
   <div class="q-review card" id="q-review">
@@ -3512,43 +3515,83 @@ function qReviewHTML(q){
   </div>`;
 }
 
-// Split one queued invoice across several homes / cost codes (same as the upload screen's split).
+// Split one queued invoice across several homes / cost codes: by line item, evenly ("split it 3 ways"), or by percent.
 function qSplitHTML(q,e,open,projOpts){
   const lines=Array.isArray(q.line_items)?q.line_items.length:0;
   if(!open&&!e.split)return"";
-  const total=parseFloat(e.amount)||0,rows=e.splits||[];
+  const total=parseFloat(e.amount)||0,rows=e.splits||[],by=e.split_by||"line";
   const alloc=rows.reduce((t,r)=>t+(parseFloat(r.amount)||0),0),left=Math.round((total-alloc)*100)/100;
+  const pctSum=rows.reduce((t,r)=>t+(parseFloat(r.pct)||0),0);
   const codeOpts=sel=>DB.codes.map(c=>`<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("");
   const homeOpts=sel=>projOpts.replace(/ selected/g,"").replace(`value="${esc(sel)}"`,`value="${esc(sel)}" selected`);
+  const d=open?"":" disabled";
+  const mode=(k,l)=>`<button type="button" class="btn btn-sm${by===k?" btn-primary":""}"${d} onclick="qSplitMode('${k}')">${l}</button>`;
   return`<div class="card" style="margin:0;padding:12px 14px;${e.split?"border-color:var(--blue)":""}">
     <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:0">
-      <input type="checkbox" ${e.split?"checked":""}${open?"":" disabled"} onchange="qSplitToggle(this.checked)" style="width:auto;margin-top:3px">
+      <input type="checkbox" ${e.split?"checked":""}${d} onchange="qSplitToggle(this.checked)" style="width:auto;margin-top:3px">
       <span><b style="font-size:15px">Split this invoice across multiple homes / cost codes</b>
       <small style="display:block;color:var(--text2);font-size:13px">${lines>1?`This invoice has ${lines} line items. Turn this on to code them separately.`:"Use this when one bill covers more than one home or cost code."}</small></span></label>
-    ${e.split?`<div style="display:grid;gap:10px;margin-top:12px">
+    ${e.split?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px">
+        ${mode("line",lines>1?"By line item":"By amount")}${mode("even","Evenly")}${mode("pct","By percent")}
+        ${by==="even"?`<span style="display:flex;align-items:center;gap:6px;font-size:14px;margin-left:4px">Split it <input type="number" min="2" max="50" step="1" value="${rows.length}"${d} onchange="qSplitEven(parseInt(this.value)||2)" style="width:64px"> ways</span>`:""}
+      </div>
+      <div style="display:grid;gap:10px;margin-top:10px">
       ${rows.map((r,i)=>`<div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:grid;gap:6px">
-        <div style="display:flex;gap:6px"><input value="${esc(r.description||"")}" placeholder="What it's for (optional)"${open?"":" disabled"} oninput="qState.edit.splits[${i}].description=this.value" style="flex:1">
-          <input type="number" step="0.01" inputmode="decimal" value="${esc(r.amount??"")}" placeholder="Amount"${open?"":" disabled"} oninput="qState.edit.splits[${i}].amount=this.value;qSplitTotals()" style="width:120px;font-weight:600">
-          ${open&&rows.length>2?`<button class="btn btn-sm" title="Remove this split" aria-label="Remove this split" onclick="qState.edit.splits.splice(${i},1);renderQueue()"><i class="ti ti-x"></i></button>`:""}</div>
-        <div style="display:flex;gap:6px"><select${open?"":" disabled"} onchange="qState.edit.splits[${i}].project_id=this.value;renderQueue()" style="flex:1"><option value="">Choose a home</option>${homeOpts(r.project_id)}</select>
-          <select${open?"":" disabled"} onchange="qState.edit.splits[${i}].cost_code_id=this.value" style="flex:1"><option value="">Choose a cost code</option>${codeOpts(r.cost_code_id)}</select></div>
+        <div style="display:flex;gap:6px;align-items:center"><input value="${esc(r.description||"")}" placeholder="What it's for (optional)"${d} oninput="qState.edit.splits[${i}].description=this.value" style="flex:1">
+          ${by==="pct"?`<input type="number" step="0.01" min="0" max="100" inputmode="decimal" value="${esc(r.pct??"")}" placeholder="%"${d} oninput="qSplitPct(${i},this.value)" style="width:74px;font-weight:600" aria-label="Percent"><span style="color:var(--text2)">%</span>
+            <span id="q-split-amt-${i}" style="width:96px;text-align:right;font-weight:600">${fmt(parseFloat(r.amount)||0,2)}</span>`
+          :by==="even"?`<span style="width:120px;text-align:right;font-weight:600">${fmt(parseFloat(r.amount)||0,2)}</span>`
+          :`<input type="number" step="0.01" inputmode="decimal" value="${esc(r.amount??"")}" placeholder="Amount"${d} oninput="qState.edit.splits[${i}].amount=this.value;qSplitTotals()" style="width:120px;font-weight:600">`}
+          ${open&&rows.length>2?`<button class="btn btn-sm" title="Remove this split" aria-label="Remove this split" onclick="qSplitRemove(${i})"><i class="ti ti-x"></i></button>`:""}</div>
+        <div style="display:flex;gap:6px"><select${d} onchange="qState.edit.splits[${i}].project_id=this.value;renderQueue()" style="flex:1"><option value="">Choose a home</option>${homeOpts(r.project_id)}</select>
+          <select${d} onchange="qState.edit.splits[${i}].cost_code_id=this.value" style="flex:1"><option value="">Choose a cost code</option>${codeOpts(r.cost_code_id)}</select></div>
       </div>`).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        ${open?`<button class="btn btn-sm" onclick="qState.edit.splits.push({description:'',amount:'',project_id:qState.edit.project_id||'',cost_code_id:''});renderQueue()"><i class="ti ti-plus"></i> Add a split</button>`:"<span></span>"}
-        <span id="q-split-tot" style="font-size:14px">${qSplitTotText(alloc,left)}</span></div>
+        ${open?`<button class="btn btn-sm" onclick="qSplitAdd()"><i class="ti ti-plus"></i> Add a split</button>`:"<span></span>"}
+        <span id="q-split-tot" style="font-size:14px">${qSplitTotText(alloc,left,by==="pct"?pctSum:null)}</span></div>
     </div>`:""}
   </div>`;
 }
-function qSplitTotText(alloc,left){return `Split ${fmt(alloc,2)} · ${Math.abs(left)<0.005?'<span style="color:var(--green-text,#1a7f37)">matches the total</span>':left>0?`<span style="color:var(--amber-text,#9a6700)">${fmt(left,2)} left to split</span>`:`<span style="color:var(--red-text)">${fmt(-left,2)} over the total</span>`}`;}
-function qSplitTotals(){const e=qState.edit;const a=(e.splits||[]).reduce((t,r)=>t+(parseFloat(r.amount)||0),0);const el=document.getElementById("q-split-tot");if(el)el.innerHTML=qSplitTotText(a,Math.round(((parseFloat(e.amount)||0)-a)*100)/100);}
+function qSplitTotText(alloc,left,pct){
+  const p=pct==null?"":Math.abs(pct-100)<0.005?"100% · ":`<span style="color:var(--amber-text,#9a6700)">${Math.round(pct*100)/100}% of 100%</span> · `;
+  return `${p}Split ${fmt(alloc,2)} · ${Math.abs(left)<0.005?'<span style="color:var(--green-text,#1a7f37)">matches the total</span>':left>0?`<span style="color:var(--amber-text,#9a6700)">${fmt(left,2)} left to split</span>`:`<span style="color:var(--red-text)">${fmt(-left,2)} over the total</span>`}`;}
+function qSplitTotals(){const e=qState.edit;const rows=e.splits||[];const a=rows.reduce((t,r)=>t+(parseFloat(r.amount)||0),0);const el=document.getElementById("q-split-tot");
+  if(el)el.innerHTML=qSplitTotText(a,Math.round(((parseFloat(e.amount)||0)-a)*100)/100,e.split_by==="pct"?rows.reduce((t,r)=>t+(parseFloat(r.pct)||0),0):null);}
+// cents that don't divide evenly go on the last row
+function qSpread(total,parts){const c=Math.round(total*100);let used=0;return parts.map((w,i)=>{const v=i===parts.length-1?c-used:Math.round(c*w);used+=v;return v/100;});}
+function qSplitBlank(e){return{description:"",amount:"",pct:"",project_id:e.project_id||"",cost_code_id:e.cost_code_id||""};}
+function qSplitEven(n){
+  const e=qState.edit;n=Math.max(2,Math.min(50,n|0));const rows=(e.splits||[]).slice(0,n);while(rows.length<n)rows.push(qSplitBlank(e));
+  const amts=qSpread(parseFloat(e.amount)||0,rows.map(()=>1/n));
+  e.splits=rows.map((r,i)=>({...r,amount:amts[i],pct:Math.round(10000/n)/100}));renderQueue();
+}
+function qSplitPctApply(){
+  const e=qState.edit,rows=e.splits||[],tot=parseFloat(e.amount)||0;
+  const ps=rows.map(r=>(parseFloat(r.pct)||0)/100),sum=ps.reduce((a,b)=>a+b,0);
+  const amts=Math.abs(sum-1)<0.0001?qSpread(tot,ps):ps.map(p=>Math.round(tot*p*100)/100);
+  rows.forEach((r,i)=>r.amount=amts[i]);
+}
+function qSplitPct(i,v){const e=qState.edit;e.splits[i].pct=v;qSplitPctApply();e.splits.forEach((r,k)=>{const el=document.getElementById("q-split-amt-"+k);if(el)el.textContent=fmt(parseFloat(r.amount)||0,2);});qSplitTotals();}
+function qSplitMode(by){
+  const e=qState.edit,q=STORE.inbox_queue.get(qState.selId);e.split_by=by;
+  const n=Math.max(2,(e.splits||[]).length);
+  if(by==="even")return qSplitEven(n);
+  if(by==="pct"){const ps=qSpread(100,Array(n).fill(1/n));e.splits=(e.splits||[]).slice(0,n).map((r,i)=>({...r,pct:ps[i]}));while(e.splits.length<n)e.splits.push({...qSplitBlank(e),pct:ps[e.splits.length]});qSplitPctApply();return renderQueue();}
+  const li=Array.isArray(q?.line_items)?q.line_items:[];
+  if(li.length>1)e.splits=li.map((l,i)=>({...(e.splits?.[i]||qSplitBlank(e)),description:l.description||"",amount:num(l.amount),pct:""}));
+  renderQueue();
+}
+function qSplitAdd(){const e=qState.edit;e.splits.push(qSplitBlank(e));if(e.split_by==="even")return qSplitEven(e.splits.length);if(e.split_by==="pct")qSplitPctApply();renderQueue();}
+function qSplitRemove(i){const e=qState.edit;e.splits.splice(i,1);if(e.split_by==="even")return qSplitEven(e.splits.length);if(e.split_by==="pct")qSplitPctApply();renderQueue();}
 function qSplitToggle(on){
   const e=qState.edit,q=STORE.inbox_queue.get(qState.selId);if(!e)return;
   e.split=on;
   if(on&&!(e.splits||[]).length){
     const total=parseFloat(e.amount)||0,li=Array.isArray(q?.line_items)?q.line_items:[];
     const fits=li.length>1&&Math.abs(li.reduce((t,l)=>t+num(l.amount),0)-total)<0.02;
-    e.splits=fits?li.map(l=>({description:l.description||"",amount:num(l.amount),project_id:e.project_id||"",cost_code_id:e.cost_code_id||""}))
-      :[{description:"",amount:total||"",project_id:e.project_id||"",cost_code_id:e.cost_code_id||""},{description:"",amount:"",project_id:e.project_id||"",cost_code_id:""}];
+    e.split_by=fits?"line":"even";
+    if(fits)e.splits=li.map(l=>({...qSplitBlank(e),description:l.description||"",amount:num(l.amount)}));
+    else{e.splits=[];return qSplitEven(2);}
   }
   renderQueue();
 }
@@ -3602,6 +3645,7 @@ async function qApprove(id){
   const splits=e.split?(e.splits||[]).map(r=>({...r,amount:parseFloat(r.amount)})).filter(r=>r.amount>0||r.project_id||r.cost_code_id):null;
   if(splits){
     if(splits.length<2){qState.msg="!Add at least two splits, or turn split off.";renderQueue();return;}
+    if(e.split_by==="pct"&&Math.abs(e.splits.reduce((t,r)=>t+(parseFloat(r.pct)||0),0)-100)>0.01){qState.msg="!The percents need to add up to 100%.";renderQueue();return;}
     if(splits.some(r=>!r.project_id||!r.cost_code_id||!(r.amount>0))){qState.msg="!Each split needs a home, a cost code and an amount.";renderQueue();return;}
     const sum=splits.reduce((t,r)=>t+r.amount,0);
     if(Math.abs(sum-amount)>0.01){qState.msg=`!The splits add up to ${fmt(sum,2)}, but the invoice is ${fmt(amount,2)}. Make them match.`;renderQueue();return;}

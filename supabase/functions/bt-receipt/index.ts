@@ -99,7 +99,10 @@ Deno.serve(async (req) => {
       if ((count || 0) >= PER_DAY) return json({ error: "That's a lot of receipts for one day. Call the office." }, 429);
       const f = decode(body.file, body.type);
       let job: Row = null;
-      if (body.job_id) {
+      if (!body.job_id) { // Shop / office: the Administrative bucket
+        const { data } = await sb.from("jobs").select("id,name").eq("id", "admin").maybeSingle();
+        job = data || null;
+      } else {
         const { data } = await sb.from("jobs").select("id,name").eq("id", String(body.job_id)).maybeSingle();
         if (!data) return json({ error: "Pick the home again." }, 400);
         job = data;
@@ -117,7 +120,7 @@ Deno.serve(async (req) => {
       const vendor = clip(body.vendor ?? d.vendor, 120) || null;
       const amount = money(body.amount ?? d.amount);
       const note = clip(body.note, 500);
-      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, job ? "" : "No home picked (shop / office).", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
+      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "debit", submitted_by: person.id, received_at: new Date().toISOString(),
         source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link" },

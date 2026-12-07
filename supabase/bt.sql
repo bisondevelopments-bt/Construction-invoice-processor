@@ -949,3 +949,9 @@ grant execute on function public.bt_receipt_link_for(uuid) to authenticated;
 
 -- Rejected invoices can be cleared off the Rejected tab (kept for the record).
 alter table public.bt_inbox_queue add column if not exists cleared_at timestamptz;
+
+-- "Administrative (not a home)": where office / overhead invoices and shop receipts are coded. It's a jobs row so
+-- invoices keep their required home, but it's archived and hidden from the Job Tracker's homes. Only Operations
+-- and accounting approve on it (no PM).
+insert into public.jobs (id, name, stage) values ('admin', 'Administrative (not a home)', 'archived')
+on conflict (id) do nothing;
