@@ -3475,7 +3475,7 @@ function qReviewHTML(q){
     .map(p=>`<option value="${esc(p.id)}"${p.id===e.project_id?" selected":""}>${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
   return`
   <div class="q-review card" id="q-review">
-    <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(q.file.name||"the invoice")}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
+    <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(qFileName(q))}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
     <div class="q-file" id="q-file"><p style="color:var(--text2);text-align:center;padding:2rem">Loading the invoice…</p></div></div>
     <div class="q-form">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
@@ -3620,9 +3620,16 @@ async function qAssign(id){
   catch(err){qState.msg="!Couldn't send it: "+err.message;}
   qState.busy=false;renderQueue();
 }
+// Once an invoice is approved with a PO, its file downloads named after the PO (e.g. NS01-L001.pdf).
+function qFileName(q){
+  const po=q.status==="approved"&&q.po_id&&STORE.purchase_orders.get(q.po_id);
+  if(!po?.po_number)return q.file?.name||"invoice";
+  const ext=(String(q.file?.name||q.file?.asset_id||"").match(/\.([a-z0-9]{2,5})$/i)?.[1]||(/pdf/i.test(q.file?.content_type||"")?"pdf":"jpg")).toLowerCase();
+  return `${po.po_number}.${ext}`;
+}
 async function qDownload(id){
   const q=STORE.inbox_queue.get(id);if(!q?.file?.asset_id)return;
-  try{const {data,error}=await sb.storage.from("documents").createSignedUrl(q.file.asset_id,300,{download:q.file.name||true});if(error)throw error;
+  try{const {data,error}=await sb.storage.from("documents").createSignedUrl(q.file.asset_id,300,{download:qFileName(q)});if(error)throw error;
     const a=document.createElement("a");a.href=data.signedUrl;a.rel="noopener";document.body.appendChild(a);a.click();a.remove();}
   catch(e){qState.msg="!Couldn't download it: "+e.message;renderQueue();}
 }
