@@ -103,6 +103,8 @@ jobs:
           supabase functions deploy bt-qbo-cron --remote="$REF" --use-api --no-verify-jwt --yes
           # The billing-inbox watcher: called by the scheduler with the key, or by a signed-in person from the app.
           supabase functions deploy bt-inbox --remote="$REF" --use-api --no-verify-jwt --yes
+          # Receipt links: no sign-in; each person's private link is checked inside the function.
+          supabase functions deploy bt-receipt --remote="$REF" --use-api --no-verify-jwt --yes
           IURL="${SUPABASE_URL%/}/functions/v1/bt-inbox"
           URL="${SUPABASE_URL%/}/functions/v1/bt-qbo-cron"
           SQL="create extension if not exists pg_net; create extension if not exists pg_cron;

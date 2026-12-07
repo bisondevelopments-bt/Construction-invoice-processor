@@ -10,7 +10,7 @@ if not url or not anon:
 
 shutil.rmtree(SITE, ignore_errors=True)
 os.makedirs(SITE)
-for f in ("index.html", "bt-hub.js"):
+for f in ("index.html", "bt-hub.js", "receipt.html", "receipt-icon.png"):
     shutil.copy(os.path.join(ROOT, f), SITE)
 shutil.copytree(os.path.join(ROOT, "legal"), os.path.join(SITE, "legal"))
 with open(os.path.join(SITE, "config.js"), "w") as fh:

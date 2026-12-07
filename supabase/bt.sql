@@ -389,11 +389,11 @@ create policy bt_co_insert on public.bt_change_orders for insert to authenticate
 create policy bt_co_change on public.bt_change_orders for update to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
 create policy bt_co_delete on public.bt_change_orders for delete to authenticated using (public.can_edit_books());
 
--- Queue: books editors see everything; a PM sees the items on their jobs (and unmatched ones);
+-- Queue: books editors see everything; a PM sees every open item (so nothing sits unassigned) and the decided ones on their jobs;
 -- anyone sees what they sent in themselves. Anyone on staff can send one in as their own.
 create policy bt_q_read on public.bt_inbox_queue for select to authenticated using (
   public.can_edit_books()
-  or (public.my_role() = 'project_manager' and (job_id is null or public.bt_is_job_pm(job_id)))
+  or (public.my_role() = 'project_manager' and (status = 'queued' or job_id is null or public.bt_is_job_pm(job_id)))
   or submitted_by = public.hub_person_id());
 create policy bt_q_submit on public.bt_inbox_queue for insert to authenticated with check (
   public.can_edit_books()
@@ -846,3 +846,89 @@ end $$;
 -- Approved invoices get "Filed" once accounting has put them away; filed ones leave the Approved tab.
 alter table public.bt_inbox_queue add column if not exists filed_at timestamptz;
 alter table public.bt_inbox_queue add column if not exists filed_by uuid references public.people (id);
+
+-------------------------------------------------------------------------------
+-- Receipt links: every project manager and field person gets a private link (no login) to send in
+-- debit-card receipts from their phone. Each one lands on the Invoice Processor queue as
+-- "Receipt · paid by debit card · from <name>". New people get a link when they're added; a
+-- link stops working when the person is turned off, or when Operations turns it off / makes a new one.
+-------------------------------------------------------------------------------
+alter table public.bt_inbox_queue drop constraint if exists bt_inbox_queue_channel_check;
+alter table public.bt_inbox_queue add constraint bt_inbox_queue_channel_check check (channel in ('inbox','upload','field','receipt'));
+alter table public.bt_inbox_queue add column if not exists paid_by text;   -- 'debit' for receipts already paid with the company card
+
+create table if not exists public.bt_receipt_links (
+  person_id     uuid primary key references public.people (id) on delete cascade,
+  token         text not null unique,
+  active        boolean not null default true,
+  last_used_at  timestamptz,
+  sent_count    integer not null default 0,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+alter table public.bt_receipt_links enable row level security;
+drop policy if exists bt_rl_read on public.bt_receipt_links;
+create policy bt_rl_read on public.bt_receipt_links for select to authenticated using (public.my_role() in ('admin','accounting'));
+drop policy if exists bt_rl_write on public.bt_receipt_links;
+create policy bt_rl_write on public.bt_receipt_links for update to authenticated using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
+
+create or replace function public.bt_receipt_token() returns text language sql volatile as $$
+  select replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')
+$$;
+create or replace function public.bt_wants_receipt_link(p public.people) returns boolean language sql immutable as $$
+  select p.active and (p.role in ('project_manager','field_supervisor')
+    or coalesce(p.work_role,'') in ('Project manager','Field supervisor','Excavation field supervisor'))
+$$;
+create or replace function public.bt_people_receipt_link() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.bt_wants_receipt_link(new) then
+    insert into public.bt_receipt_links (person_id, token) values (new.id, public.bt_receipt_token())
+    on conflict (person_id) do nothing;
+    if tg_op = 'UPDATE' then
+      if not old.active then  -- turned back on: their link works again
+        update public.bt_receipt_links set active = true, updated_at = now() where person_id = new.id;
+      end if;
+    end if;
+  elsif not new.active then
+    update public.bt_receipt_links set active = false, updated_at = now() where person_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists bt_people_receipt_link on public.people;
+create trigger bt_people_receipt_link after insert or update of role, work_role, active on public.people
+  for each row execute function public.bt_people_receipt_link();
+insert into public.bt_receipt_links (person_id, token)
+  select p.id, public.bt_receipt_token() from public.people p where public.bt_wants_receipt_link(p)
+  on conflict (person_id) do nothing;
+
+-- Operations: a fresh link for someone (the old one stops working right away).
+create or replace function public.bt_new_receipt_link(p_person uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare t text := public.bt_receipt_token();
+begin
+  if public.my_role() is distinct from 'admin' then raise exception 'Only Operations can make a new receipt link'; end if;
+  insert into public.bt_receipt_links (person_id, token) values (p_person, t)
+  on conflict (person_id) do update set token = excluded.token, active = true, updated_at = now();
+  return t;
+end $$;
+grant execute on function public.bt_new_receipt_link(uuid) to authenticated;
+
+-- Queue: a project manager can put an open invoice on any home (it then waits on that home's PM).
+-- Ops and accounting can too. It says who moved it in the notes.
+create or replace function public.bt_queue_assign(p_id uuid, p_job text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me public.people := public.hub_me(); q public.bt_inbox_queue; j public.jobs;
+begin
+  if me.id is null or not (public.can_edit_books() or me.role = 'project_manager') then raise exception 'Only project managers and Operations can assign invoices'; end if;
+  select * into q from public.bt_inbox_queue where id = p_id for update;
+  if q.id is null then raise exception 'That invoice is gone'; end if;
+  if q.status <> 'queued' then raise exception 'That invoice was already decided'; end if;
+  select * into j from public.jobs where id = p_job;
+  if j.id is null then raise exception 'Pick a home'; end if;
+  update public.bt_inbox_queue set job_id = j.id,
+    notes = trim(both ' ' from coalesce(notes,'') || ' Assigned to ' || j.name || ' by ' || me.name || ' on ' || to_char(now() at time zone 'America/Chicago','MM/DD') || '.'),
+    updated_at = now(), updated_by = me.id
+  where id = p_id;
+end $$;
+grant execute on function public.bt_queue_assign(uuid, text) to authenticated;

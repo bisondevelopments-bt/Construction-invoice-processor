@@ -1,0 +1,138 @@
+// Receipt links: a project manager or field person sends a debit-card receipt from their phone, with no login.
+// Their private link (receipt.html?t=<token>) is the key: bt_receipt_links ties it to one person, and Operations
+// can turn it off or make a new one. Each receipt goes on the Invoice Processor queue (bt_inbox_queue) as
+// channel "receipt", paid_by "debit", ready for the PM or Operations to approve like any invoice.
+//   { action: "me",   t }                                   → { name, homes: [{ id, name, sub, mine }] }
+//   { action: "read", t, file: base64, type }               → what Claude reads: vendor, amount, date, cost code …
+//   { action: "send", t, file, type, name, job_id, note, read } → puts it on the queue
+// Secrets: ANTHROPIC_API_KEY (already set for the hub), optional AI_MODEL_DEFAULT.
+import { admin, cors, json } from "../_shared/qbo.ts";
+
+// deno-lint-ignore no-explicit-any
+type Row = any;
+const MODEL = Deno.env.get("AI_MODEL_DEFAULT") || "claude-sonnet-5-5";
+const MAX_BYTES = 9_000_000;
+const PER_DAY = 60;
+const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
+
+const isoDate = (s: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? String(s) : null;
+const money = (v: unknown) => { const n = Number(String(v ?? "").replace(/[$,\s]/g, "")); return Number.isFinite(n) && String(v ?? "").trim() !== "" ? Math.round(n * 100) / 100 : null; };
+const clip = (v: unknown, n: number) => String(v ?? "").slice(0, n).trim();
+
+async function who(sb: Row, t: unknown) {
+  const token = String(t || "");
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const { data } = await sb.from("bt_receipt_links").select("person_id,active,sent_count,last_used_at,people(id,name,active)").eq("token", token).maybeSingle();
+  if (!data?.active || !data.people?.active) return null;
+  return data;
+}
+
+async function homes(sb: Row, personId: string) {
+  const { data } = await sb.from("jobs").select("id,name,subdivision,stage,pm_id,supervisor_id").not("stage", "in", "(closed,archived)");
+  return (data || []).filter((j: Row) => !/\btest\b/i.test(j.name || ""))
+    .map((j: Row) => ({ id: j.id, name: j.name, sub: j.subdivision || "", mine: j.pm_id === personId || j.supervisor_id === personId }))
+    .sort((a: Row, b: Row) => (Number(b.mine) - Number(a.mine)) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+}
+
+function decode(file: unknown, type: unknown) {
+  const t = String(type || "").toLowerCase();
+  if (!TYPES.includes(t)) throw new Error("Send a photo (JPG or PNG) or a PDF.");
+  const s = String(file || "").replace(/^data:[^,]*,/, "");
+  if (s.length > MAX_BYTES * 1.4) throw new Error("That file is too big. Try a smaller photo.");
+  const bin = atob(s); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { type: t, bytes, b64: s };
+}
+
+async function readWithClaude(f: { type: string; b64: string }, homeName: string | null, codes: string[]) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("No ANTHROPIC_API_KEY on the server.");
+  const block = f.type === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.b64 } }
+    : { type: "image", source: { type: "base64", media_type: f.type, data: f.b64 } };
+  const prompt = `This is a receipt a Bison Developments crew member paid with the company debit card. Bison builds homes.${homeName ? `\nIt's for the home: ${homeName}` : ""}
+Return ONLY a JSON object, no markdown:
+{"isReceipt":true or false,"vendor":"the store or company","receiptNumber":"string or null","date":"YYYY-MM-DD or null","totalAmount":number,
+"costCode":"exactly one of: ${codes.join(" | ")} — or null","lineItems":[{"description":"string","amount":number}],
+"confidence":"high | medium | low","reason":"one plain sentence on the cost code you picked and why"}`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 3000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Claude couldn't read it: " + (j?.error?.message || r.status));
+  let t = (j.content || []).filter((c: Row) => c.type === "text").map((c: Row) => c.text).join("").replace(/```json|```/g, "").trim();
+  const a = t.indexOf("{"), b = t.lastIndexOf("}"); if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  return JSON.parse(t);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const body = await req.json().catch(() => ({}));
+    const sb = admin();
+    const link = await who(sb, body.t);
+    if (!link) return json({ error: "This receipt link doesn't work anymore. Ask the office for a new one." }, 403);
+    const person = link.people;
+
+    if (body.action === "me") return json({ name: person.name, homes: await homes(sb, person.id) });
+
+    const { data: codes } = await sb.from("bt_cost_codes").select("id,code,name").eq("active", true).order("code");
+    const codeLabels = (codes || []).map((c: Row) => `${c.code} ${c.name}`);
+
+    if (body.action === "read") {
+      const f = decode(body.file, body.type);
+      const d = await readWithClaude(f, null, codeLabels);
+      const cc = (codes || []).find((c: Row) => `${c.code} ${c.name}` === d.costCode);
+      return json({ ok: true, read: {
+        isReceipt: d.isReceipt !== false, vendor: clip(d.vendor, 120), number: clip(d.receiptNumber, 60) || null,
+        date: isoDate(d.date), amount: money(d.totalAmount), cost_code_id: cc?.id || null,
+        line_items: Array.isArray(d.lineItems) ? d.lineItems.slice(0, 60).map((l: Row) => ({ description: clip(l.description, 300), amount: money(l.amount) })) : [],
+        confidence: ["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium", reason: clip(d.reason, 400) || null,
+      } });
+    }
+
+    if (body.action === "send") {
+      const since = new Date(Date.now() - 864e5).toISOString();
+      const { count } = await sb.from("bt_inbox_queue").select("id", { count: "exact", head: true }).eq("channel", "receipt").eq("submitted_by", person.id).gte("received_at", since);
+      if ((count || 0) >= PER_DAY) return json({ error: "That's a lot of receipts for one day. Call the office." }, 429);
+      const f = decode(body.file, body.type);
+      let job: Row = null;
+      if (body.job_id) {
+        const { data } = await sb.from("jobs").select("id,name").eq("id", String(body.job_id)).maybeSingle();
+        if (!data) return json({ error: "Pick the home again." }, 400);
+        job = data;
+      }
+      let d: Row = body.read && typeof body.read === "object" ? body.read : null;
+      if (!d) { // the read didn't finish on the phone: read it now
+        const r = await readWithClaude(f, job?.name || null, codeLabels);
+        d = { vendor: r.vendor, number: r.receiptNumber, date: r.date, amount: r.totalAmount, line_items: r.lineItems, confidence: r.confidence, reason: r.reason,
+          cost_code_id: (codes || []).find((c: Row) => `${c.code} ${c.name}` === r.costCode)?.id || null };
+      }
+      const ext = f.type === "application/pdf" ? "pdf" : (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+      const path = `bt/${crypto.randomUUID()}.${ext}`;
+      const up = await sb.storage.from("documents").upload(path, f.bytes, { contentType: f.type, upsert: false });
+      if (up.error) throw up.error;
+      const vendor = clip(body.vendor ?? d.vendor, 120) || null;
+      const amount = money(body.amount ?? d.amount);
+      const note = clip(body.note, 500);
+      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, job ? "" : "No home picked (shop / office).", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
+      const ins = await sb.from("bt_inbox_queue").insert({
+        status: "queued", channel: "receipt", paid_by: "debit", submitted_by: person.id, received_at: new Date().toISOString(),
+        source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link" },
+        file_asset_id: path, file_name: clip(body.name, 120) || `receipt.${ext}`, file_type: f.type,
+        vendor, invoice_number: clip(d.number, 60) || null, invoice_date: isoDate(d.date) || new Date().toISOString().slice(0, 10),
+        amount, job_id: job?.id || null, cost_code_id: (codes || []).some((c: Row) => c.id === d.cost_code_id) ? d.cost_code_id : null,
+        line_items: Array.isArray(d.line_items) ? d.line_items.slice(0, 60).map((l: Row) => ({ description: clip(l.description, 300), amount: money(l.amount) })) : [],
+        confidence: ["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium", reason: clip(d.reason, 400) || null, notes,
+      }).select("id").single();
+      if (ins.error) throw ins.error;
+      await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString(), sent_count: (link.sent_count || 0) + 1 }).eq("person_id", person.id);
+      return json({ ok: true, id: ins.data.id, home: job?.name || null, vendor, amount });
+    }
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message || String(e) }, 500);
+  }
+});
