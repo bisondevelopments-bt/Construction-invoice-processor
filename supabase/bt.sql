@@ -955,3 +955,27 @@ alter table public.bt_inbox_queue add column if not exists cleared_at timestampt
 -- and accounting approve on it (no PM).
 insert into public.jobs (id, name, stage) values ('admin', 'Administrative (not a home)', 'archived')
 on conflict (id) do nothing;
+
+-------------------------------------------------------------------------------
+-- Uncategorized bank and card activity: the rows waiting "For review" in QuickBooks' bank feeds.
+-- QuickBooks' API doesn't share bank feeds, so Claude reads them with the QuickBooks connector and loads
+-- them here (btImportBankFeed). The Invoice Processor matches each one to a receipt or invoice on the queue
+-- so accounting knows how to categorize it. Read-only in QuickBooks.
+-------------------------------------------------------------------------------
+create table if not exists public.bt_bank_feed (
+  id                  text primary key,          -- QuickBooks bank feed row id
+  account_id          text,
+  account_name        text,
+  txn_date            date,
+  amount              numeric(14,2),             -- signed: negative = money out
+  description         text,
+  original_description text,
+  merchant            text,
+  suggested_category  text,
+  suggested_payee     text,
+  loaded_at           timestamptz not null default now()
+);
+alter table public.bt_bank_feed enable row level security;
+drop policy if exists bt_bf_rw on public.bt_bank_feed;
+create policy bt_bf_rw on public.bt_bank_feed for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+alter table public.bt_ap_settings add column if not exists feed_refreshed_at timestamptz;

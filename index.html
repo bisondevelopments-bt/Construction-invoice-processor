@@ -726,6 +726,7 @@ function renderInvoice(){
   const canApprove=selProjId&&selCodeId;
 
   if(view==="queue"){renderQueue();return;}
+  if(view==="feed"){renderFeed();return;}
   if(view==="upload"){
     const hasKey=!!SAMPLE;
     m.innerHTML=`
@@ -3384,6 +3385,7 @@ async function qInboxCheck(){
   await qInboxStatus();renderQueue();
 }
 function renderQueue(){
+  if(VIEWER.isOps&&!FEED.rows&&!FEED.loading)feedLoad().then(()=>{if(currentTab==="invoice"&&invState.view==="queue"&&!qState.edit)renderQueue();});
   if(VIEWER.isOps&&!qInbox)qInboxStatus();
   const m=document.getElementById("main-content");
   const pm=pmMode();
@@ -3416,6 +3418,7 @@ function renderQueue(){
     ${chip("rejected",pm?"Sent back":"Rejected",lists.rejected.length)}
     ${pm?"":chip("filed","Filed",lists.filed.length)}
     ${pm?"":`<div class="q-actions">
+        ${VIEWER.isOps?`<button class="btn" onclick="invState.view='feed';renderInvoice()" title="Bank and card purchases waiting to be categorized in QuickBooks, matched to receipts">QuickBooks uncategorized${FEED.rows?` · ${FEED.rows.length}`:""}</button>`:""}
         <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-edit"></i> Upload or enter by hand</button>
         ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add invoices or receipts<input type="file" multiple accept="application/pdf,image/*,.heic,.heif" style="display:none" onchange="qAddFiles([...this.files]);this.value=''"></label>`:""}
       </div>`}
@@ -3746,6 +3749,85 @@ async function readableFile(f){
   const out=await window.heic2any({blob:f,toType:"image/jpeg",quality:0.85});
   return new File([Array.isArray(out)?out[0]:out],(f.name||"photo").replace(/\.hei[cf]$/i,"")+".jpg",{type:"image/jpeg"});
 }
+// ─────────────────────────────────────────────────────────────────────────────
+// QUICKBOOKS UNCATEGORIZED: bank and card rows waiting "For review" in QuickBooks, each matched to a receipt or
+// invoice on the queue (same amount, within 7 days) so accounting knows how to categorize it.
+// QuickBooks' API doesn't share bank feeds, so Claude loads them (btImportBankFeed) with the QuickBooks connector.
+// ─────────────────────────────────────────────────────────────────────────────
+const FEED_SKILL_PROMPT="Refresh BuildTrack's QuickBooks uncategorized transactions";
+let FEED={rows:null,at:null,filter:"all",loading:false};
+async function feedLoad(){
+  if(!VIEWER.isOps)return;
+  FEED.loading=true;
+  try{const [{data,error},{data:set}]=await Promise.all([sb.from("bt_bank_feed").select("*").order("txn_date",{ascending:false}),sb.from("bt_ap_settings").select("feed_refreshed_at").eq("id","main").maybeSingle()]);
+    if(error)throw error;FEED.rows=data||[];FEED.at=set?.feed_refreshed_at||null;}
+  catch(e){FEED.err=e.message;FEED.rows=FEED.rows||[];}
+  FEED.loading=false;
+}
+// a receipt or invoice on the queue for the same amount, dated within 7 days (closest date wins; debit receipts first)
+function feedMatch(r){
+  const amt=Math.abs(num(r.amount));if(!(amt>0))return null;
+  const d=new Date(r.txn_date+"T12:00:00");
+  let best=null,bestScore=1e9;
+  for(const q of STORE.inbox_queue.values()){
+    if(q.status==="rejected"||Math.abs(num(q.amount)-amt)>0.01)continue;
+    const qd=q.invoice_date||String(q.received_at||"").slice(0,10);if(!qd)continue;
+    const days=Math.abs((new Date(qd+"T12:00:00")-d)/864e5);if(days>7)continue;
+    const score=days-(q.paid_by==="debit"?3:0);
+    if(score<bestScore){best=q;bestScore=score;}
+  }
+  return best;
+}
+async function renderFeed(){
+  const m=document.getElementById("main-content");
+  if(!VIEWER.isOps){invState.view="queue";return renderQueue();}
+  if(!FEED.rows&&!FEED.loading){m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;await feedLoad();}
+  const rows=(FEED.rows||[]).map(r=>({r,q:feedMatch(r)}));
+  const has=rows.filter(x=>x.q),none=rows.filter(x=>!x.q);
+  const list=FEED.filter==="matched"?has:FEED.filter==="missing"?none:rows;
+  const chip=(k,l,n)=>`<button class="q-chip${FEED.filter===k?" on":""}" onclick="FEED.filter='${k}';renderFeed()">${l}<span>${n}</span></button>`;
+  const home=q=>q.project_id?(STORE.projects.get(q.project_id)?.address||""):"";
+  const code=q=>{const c=STORE.cost_codes.get(q.cost_code_id);return c?`${c.code} ${c.name}`:"";};
+  m.innerHTML=`<div class="page-header" style="align-items:flex-start"><div><h1>QuickBooks uncategorized</h1>
+    <p style="color:var(--text2);margin-top:4px">Bank and card purchases waiting "For review" in QuickBooks, matched to the receipts and invoices on the queue by amount and date. Use the match to categorize it in QuickBooks.</p>
+    <p style="color:var(--text2);font-size:14px;margin-top:4px">${FEED.at?`Last pulled from QuickBooks ${new Date(FEED.at).toLocaleString("en-US",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})}`:"Not pulled from QuickBooks yet."}</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="invState.view='queue';renderInvoice()"><i class="ti ti-arrow-left"></i> Invoice queue</button>
+    <a class="btn-primary" style="text-decoration:none" target="_blank" rel="noopener" href="https://claude.ai/new?q=${encodeURIComponent(FEED_SKILL_PROMPT)}" title="Opens Claude, which reads the For review rows in QuickBooks and loads them here"><i class="ti ti-refresh"></i> Refresh from QuickBooks</a>
+    <button class="btn" onclick="FEED.rows=null;renderFeed()" title="Reload this list">Reload</button></div></div>
+    ${FEED.err?`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(FEED.err)}</div>`:""}
+    <div class="q-chips" style="margin-bottom:12px">${chip("all","All",rows.length)}${chip("matched","Has a receipt",has.length)}${chip("missing","No receipt yet",none.length)}</div>
+    <div class="tbl-wrap"><table class="q-table q-compact"><thead><tr><th>Date</th><th>Card / bank</th><th>Purchase</th><th style="text-align:right">Amount</th><th>Receipt or invoice</th></tr></thead><tbody>
+    ${list.map(({r,q})=>`<tr${q?` class="clickable-row" onclick="feedOpen('${esc(q.id)}')"`:""}>
+      <td style="white-space:nowrap">${qFmtDate(r.txn_date)}</td>
+      <td>${esc(r.account_name||"")}</td>
+      <td><b>${esc(r.merchant||r.description||"")}</b><small style="display:block;color:var(--text2)">${esc(r.original_description||"")}${r.suggested_category?` · QuickBooks suggests ${esc(r.suggested_category)}`:""}</small></td>
+      <td style="text-align:right;white-space:nowrap;font-weight:600">${num(r.amount)<0?"":"+ "}${fmt(Math.abs(num(r.amount)),2)}</td>
+      <td>${q?`<span class="pill ${q.status==="approved"?"pill-green":"pill-amber"}">${q.status==="approved"?"Approved":"Waiting"}</span> ${esc(q.vendor||"")}
+        <small style="display:block;color:var(--text2)">${esc([home(q),code(q)].filter(Boolean).join(" · ")||"No home or cost code yet")}${q.paid_by==="debit"&&q.source?.from?` · from ${esc(q.source.from)}`:""}</small>`
+        :`<span style="color:var(--amber-text,#9a6700)">No receipt yet</span>`}</td></tr>`).join("")
+      ||`<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text2)">${FEED.rows?.length?"Nothing in this list.":"Nothing loaded yet. Click Refresh from QuickBooks."}</td></tr>`}
+    </tbody></table></div>`;
+}
+function feedOpen(id){invState.view="queue";const q=STORE.inbox_queue.get(id);qState.filter=q?.status==="approved"?"approved":"waiting";renderInvoice();qOpen(id);}
+// Claude calls this with the For review rows from every bank and card feed. Replaces the list.
+window.btImportBankFeed=async(rows,asOf)=>{
+  if(!VIEWER.isOps)throw new Error("Only Operations and accounting can load QuickBooks activity.");
+  if(!Array.isArray(rows))throw new Error("rows must be a list");
+  const clean=rows.map(r=>({id:String(r.id),account_id:r.account_id!=null?String(r.account_id):null,account_name:r.account_name||null,txn_date:r.txn_date||null,
+    amount:num(r.amount),description:r.description||null,original_description:r.original_description||null,merchant:r.merchant||null,
+    suggested_category:r.suggested_category||null,suggested_payee:r.suggested_payee||null,loaded_at:new Date().toISOString()})).filter(r=>r.id&&r.txn_date);
+  for(let i=0;i<clean.length;i+=200){const {error}=await sb.from("bt_bank_feed").upsert(clean.slice(i,i+200));if(error)throw new Error(error.message);}
+  const keep=new Set(clean.map(r=>r.id));
+  const {data:old}=await sb.from("bt_bank_feed").select("id");
+  const gone=(old||[]).map(r=>r.id).filter(id=>!keep.has(id));
+  for(let i=0;i<gone.length;i+=200){const {error}=await sb.from("bt_bank_feed").delete().in("id",gone.slice(i,i+200));if(error)throw new Error(error.message);}
+  await sb.from("bt_ap_settings").upsert({id:"main",feed_refreshed_at:new Date().toISOString()});
+  FEED.rows=null;await feedLoad();
+  const matched=(FEED.rows||[]).filter(r=>feedMatch(r)).length;
+  if(currentTab==="invoice"&&invState.view==="feed")renderFeed();
+  return `Loaded ${clean.length} uncategorized bank and card transactions${asOf?` as of ${asOf}`:""}; ${matched} match a receipt or invoice, ${clean.length-matched} don't yet. ${gone.length} dropped off since the last pull.`;
+};
+
 // Clear the Rejected tab: they stay in the records (cleared_at), just off the list.
 async function qClearRejected(){
   const list=[...STORE.inbox_queue.values()].filter(q=>q.status==="rejected"&&!q.cleared_at);
