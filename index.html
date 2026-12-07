@@ -749,7 +749,7 @@ function renderInvoice(){
         <p style="font-size:12px;color:var(--text2)">No invoice? Enter a charge manually — reimbursements, cash purchases, or any expense without a document</p>
       </div>
     </div>
-    <input type="file" id="inv-fi" accept="application/pdf,image/*" style="display:none">
+    <input type="file" id="inv-fi" accept="application/pdf,image/*,.heic,.heif" style="display:none">
     <div class="surface">
       ${[["ti-scan","Upload: Claude reads the invoice and extracts vendor, date, amounts, and line items"],["ti-pencil-plus","Manual: Type the details directly — no document needed"],["ti-edit","Review and assign project & cost code before saving"],["ti-database","Entries save straight to the BuildTrack database"]].map(([ic,t])=>`<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px"><i class="ti ${ic}" style="color:var(--blue);font-size:16px;flex-shrink:0;margin-top:1px"></i><span style="font-size:13px;color:var(--text2)">${t}</span></div>`).join("")}
     </div>`;
@@ -1573,6 +1573,7 @@ async function addManualToLedger(){
 }
 
 async function processInvoice(file){
+  try{file=await readableFile(file);}catch(e){alert("Couldn't open that photo: "+e.message);return;}
 
   // Revoke any previous object URL to avoid memory leaks
   if(invState.previewURL){URL.revokeObjectURL(invState.previewURL);invState.previewURL=null;}
@@ -3423,7 +3424,7 @@ function renderQueue(){
     ${pm?"":chip("filed","Filed",lists.filed.length)}
     ${pm?"":`<div class="q-actions">
         <button class="btn" onclick="invState.view='upload';renderInvoice()"><i class="ti ti-edit"></i> Upload or enter by hand</button>
-        ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
+        ${ASSETS&&SAMPLE?`<label class="btn" style="cursor:pointer"><i class="ti ti-upload"></i> Add a PDF to the queue<input type="file" accept="application/pdf,image/*,.heic,.heif" style="display:none" onchange="qAddFile(this.files[0]);this.value=''"></label>`:""}
       </div>`}
   </div>
   ${sel?qReviewHTML(sel):""}
@@ -3628,8 +3629,19 @@ Return ONLY a JSON object, no markdown:
     project_id:pr?.id||"",cost_code_id:cc?.id||"",line_items:Array.isArray(d.lineItems)?d.lineItems.slice(0,60):[],confidence:d.confidence||"medium",reason:d.reason||""};
 }
 
+// iPhone photos come as HEIC, which Claude and most browsers can't open: turn them into JPEG first.
+const HEIC_LIB="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";
+let heicLib=null;
+async function readableFile(f){
+  if(!f||!(/^image\/hei[cf]/i.test(f.type||"")||/\.hei[cf]$/i.test(f.name||"")))return f;
+  heicLib=heicLib||new Promise((ok,no)=>{const s=document.createElement("script");s.src=HEIC_LIB;s.onload=ok;s.onerror=()=>no(new Error("couldn't load the iPhone photo converter"));document.head.appendChild(s);});
+  await heicLib;
+  const out=await window.heic2any({blob:f,toType:"image/jpeg",quality:0.85});
+  return new File([Array.isArray(out)?out[0]:out],(f.name||"photo").replace(/\.hei[cf]$/i,"")+".jpg",{type:"image/jpeg"});
+}
 async function qAddFile(file){
   if(!file)return;
+  try{file=await readableFile(file);}catch(e){qState.msg="!Couldn't open that photo: "+e.message;renderQueue();return;}
   if(!ASSETS||!SAMPLE){qState.msg="!Adding files needs editor access and Claude in this view.";renderQueue();return;}
   qState.msg="";qState.busy=true;
   const m=document.getElementById("main-content");
@@ -3887,7 +3899,7 @@ function renderField(){
       <i class="ti ti-upload"></i>
       <b style="font:700 20px var(--head)">${fState.file?esc(fState.file.name):"Take a photo or choose a file"}</b>
       <p style="color:var(--text2);margin-top:4px">${fState.file?"Tap to choose a different one":"Photo or PDF"}</p>
-      <input type="file" accept="image/*,application/pdf" capture="environment" style="display:none" onchange="fPick(this.files[0])">
+      <input type="file" accept="image/*,application/pdf,.heic,.heif" capture="environment" style="display:none" onchange="fPick(this.files[0])">
     </label>
     ${fState.reading?`<p style="margin-top:10px;color:var(--text2)"><i class="ti ti-loader"></i> Reading it…</p>`:""}
     <div class="fw" style="margin-top:14px"><label class="lbl" for="f-home">Home</label>
@@ -3910,6 +3922,7 @@ function renderField(){
 }
 async function fPick(file){
   if(!file)return;
+  try{file=await readableFile(file);}catch(e){fState.msg="Couldn't open that photo: "+e.message;renderField();return;}
   fState.file=file;fState.msg="";fState.reading=true;renderField();
   try{
     const d=await qExtract(file);

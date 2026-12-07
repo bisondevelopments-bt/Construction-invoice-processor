@@ -29,7 +29,15 @@ function wanted(a: Row) {
   const size = (a.content as ArrayBuffer)?.byteLength || 0;
   if (type.includes("pdf") || /\.pdf$/i.test(name)) return { type: "application/pdf", size };
   if (/^image\/(jpeg|png|webp|gif)$/.test(type) && size > 60_000) return { type, size }; // a photo or scan, not a logo
+  if ((/^image\/hei[cf]/.test(type) || /\.hei[cf]$/i.test(name)) && size > 60_000) return { type: "image/heic", size }; // iPhone photo
   return null;
+}
+
+// iPhone photos (HEIC) → JPEG, so Claude can read them and anyone can open them.
+async function heicToJpeg(bytes: Uint8Array): Promise<Uint8Array> {
+  const { default: convert } = await import("npm:heic-convert@2.1.0");
+  const out = await convert({ buffer: bytes, format: "JPEG", quality: 0.85 });
+  return new Uint8Array(out as ArrayBuffer);
 }
 
 async function readWithClaude(file: { type: string; bytes: Uint8Array; name: string }, email: Row, homes: string[], codes: string[]) {
@@ -124,13 +132,18 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
           const { data: dup } = await sb.from("bt_inbox_queue").select("id").eq("source->>key", key).limit(1);
           if (dup?.length) { skipped++; continue; }
           files++;
-          const bytes = new Uint8Array(a.content as ArrayBuffer);
+          let bytes = new Uint8Array(a.content as ArrayBuffer);
+          let name2 = name;
+          if (w.type === "image/heic") {
+            try { bytes = await heicToJpeg(bytes); w.type = "image/jpeg"; name2 = name.replace(/\.hei[cf]$/i, "") + ".jpg"; }
+            catch (e) { skipped++; notes.push(`${name}: couldn't open this iPhone photo (${(e as Error).message})`); continue; }
+          }
           let d: Row;
-          try { d = await readWithClaude({ type: w.type, bytes, name }, email, homes, codeLabels); }
+          try { d = await readWithClaude({ type: w.type, bytes, name: name2 }, email, homes, codeLabels); }
           catch (e) { notes.push(`${name}: ${(e as Error).message}`); more = true; break; } // try this email again next run
           const kind = String(d.docType || "").toLowerCase();
           if (!["invoice", "receipt", "credit"].includes(kind)) { skipped++; notes.push(`Skipped ${name} (${kind || "not an invoice"}) from ${from}`); continue; }
-          const path = `bt/${crypto.randomUUID()}.${extOf(name, w.type)}`;
+          const path = `bt/${crypto.randomUUID()}.${extOf(name2, w.type)}`;
           const up = await sb.storage.from("documents").upload(path, bytes, { contentType: w.type, upsert: false });
           if (up.error) throw up.error;
           const job = (jobs || []).find((j: Row) => j.name === d.home);
@@ -155,7 +168,7 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
           const ins = await sb.from("bt_inbox_queue").insert({
             status: "queued", channel: "inbox", received_at: ((msg as Row).internalDate || new Date()).toISOString?.() || new Date().toISOString(),
             source: { from, subject: email.subject, message_id: email.messageId, mailbox: USER, key, trigger },
-            file_asset_id: path, file_name: name, file_type: w.type,
+            file_asset_id: path, file_name: name2, file_type: w.type,
             vendor: d.vendor || null, invoice_number: d.invoiceNumber || null, po_ref: poRef, invoice_date: isoDate(d.invoiceDate), due_date: isoDate(d.dueDate),
             amount, job_id: job?.id || null, cost_code_id: cc?.id || null, po_id: po?.id || null,
             line_items: Array.isArray(d.lineItems) ? d.lineItems.slice(0, 60).map((l: Row) => ({ description: String(l.description || "").slice(0, 300), amount: money(l.amount) })) : [],

@@ -49,7 +49,7 @@ input,textarea{width:100%;background:#1f252b;border:1px solid #3a434c;border-rad
 <body>
 <main id="app"><p class="dim">Loading…</p></main>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
-<input type="file" id="lib" accept="image/*,application/pdf" hidden>
+<input type="file" id="lib" accept="image/*,application/pdf,.heic,.heif" hidden>
 <script>
 "use strict";
 const CFG=window.BT_CONFIG||{};
@@ -70,7 +70,16 @@ async function call(body){
 }
 
 // Shrink big phone photos before sending: faster on a job site, and plenty sharp to read.
-function shrink(file){
+// iPhone photos (HEIC) that the browser can't open get turned into JPEG first.
+let heicLib=null;
+async function readable(file){
+  if(!(/^image\/hei[cf]/i.test(file.type||"")||/\.hei[cf]$/i.test(file.name||"")))return file;
+  heicLib=heicLib||new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";s.onload=ok;s.onerror=()=>no(new Error("Couldn't open that photo. Try again."));document.head.appendChild(s);});
+  await heicLib;const out=await window.heic2any({blob:file,toType:"image/jpeg",quality:0.85});
+  return new File([Array.isArray(out)?out[0]:out],"receipt.jpg",{type:"image/jpeg"});
+}
+async function shrink(file){
+  try{file=await readable(file);}catch(e){throw new Error("Couldn't open that photo. Try again.");}
   return new Promise((res,rej)=>{
     if(file.type==="application/pdf"){const fr=new FileReader();fr.onload=()=>res({b64:String(fr.result).split(",")[1],type:"application/pdf",preview:""});fr.onerror=rej;fr.readAsDataURL(file);return;}
     const img=new Image(),u=URL.createObjectURL(file);
