@@ -3475,6 +3475,13 @@ function qOpen(id){
   qState.edit={vendor:q.vendor||"",invoice_number:q.invoice_number||"",invoice_date:q.invoice_date||"",due_date:q.due_date||"",
     amount:q.amount??"",project_id:q.project_id||"",cat_id:c?.category_id||"",cost_code_id:q.cost_code_id||"",notes:q.notes||"",
     po_mode:"none",po_id:"",po_desc:"",po_why:""};
+  { // a receipt sent for several homes: open it already split evenly between them, ready to approve
+    const sh=Array.isArray(q.source?.split_homes)?q.source.split_homes.filter(Boolean):[];
+    if(q.status==="queued"&&sh.length>1){const e=qState.edit;e.split=true;e.split_by="even";
+      e.splits=sh.map(id=>({...qSplitBlank(e),project_id:id}));
+      const amts=qSpread(parseFloat(e.amount)||0,sh.map(()=>1/sh.length));
+      e.splits=e.splits.map((r,i)=>({...r,amount:amts[i],pct:Math.round(10000/sh.length)/100}));}
+  }
   const sug=q.po_id?{po:STORE.purchase_orders.get(q.po_id),why:"Linked earlier."}:qSuggestPO(q);
   if(sug&&sug.po){qState.edit.po_mode="link";qState.edit.po_id=sug.po.id;qState.edit.po_why=sug.why;}
   renderQueue();

@@ -44,6 +44,10 @@ input,textarea{width:100%;background:#1f252b;border:1px solid #3a434c;border-rad
 .tick{width:68px;height:68px;border-radius:50%;background:rgba(93,202,165,.16);display:flex;align-items:center;justify-content:center}
 .search{margin-bottom:6px}
 [hidden]{display:none!important}
+.sendbar{position:sticky;bottom:0;margin:0 -16px calc(-24px - env(safe-area-inset-bottom));padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:#14181c;box-shadow:0 -10px 16px -8px rgba(0,0,0,.6);z-index:5}
+.home .chk{float:right;width:20px;height:20px;border:1.5px solid #6b7782;border-radius:5px;margin-left:8px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;color:#2a1f00}
+.home.on .chk{background:#F5B700;border-color:#F5B700}
+.split{font-size:13px;color:#F5B700;margin:8px 2px 0}
 </style>
 </head>
 <body>
@@ -57,7 +61,7 @@ const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-receipt";
 const qs=new URLSearchParams(location.search);
 let T=qs.get("t")||"";
 try{if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
-const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,home:"",note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
+const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -109,22 +113,31 @@ function render(){
   const r=S.read, f=S.find.trim().toLowerCase();
   const list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
   const mine=list.filter(h=>h.mine), rest=list.filter(h=>!h.mine);
-  const btn=h=>`<button type="button" class="home ${S.home===h.id?"on":""}" onclick="pick('${esc(h.id)}')">${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
+  const on=id=>S.homes_on.includes(id);
+  const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="pick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${S.reading?`<b>Reading it…</b><br><span class="dim">Pick the home while Claude reads it.</span>`:r?`<b>${esc(r.vendor||"Receipt")}</b><br>${money(r.amount)||"Amount not found"}${r.date?" · "+esc(r.date):""}<br>${r.isReceipt?`<span class="ok">Read by Claude</span>`:`<span class="warn">This may not be a receipt</span>`}`:`<b>Receipt</b><br><span class="dim">Claude will read it when you send.</span>`}
       <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button></div></div>
     ${r&&!S.reading?`<div class="row"><div><label for="v">Store</label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
-    <div><label>Which home?</label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
+    <div><label>Which home? <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
       <div class="homes">${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${rest.map(btn).join("")}
-      <button type="button" class="home shop ${S.home==="shop"?"on":""}" onclick="pick('shop')">Administrative (shop / office)</button></div></div>
+      <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
+      ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
     <div><label for="n">What was it for? (optional)</label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>
     ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
-    <button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":"Send"}</button>`;
+    <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
 }
 function keep(el){const p=el.selectionStart;render();const n=$("find");if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}}
-function pick(id){S.home=id;S.msg="";render();}
+// Several homes can be picked (the receipt is split evenly between them); Shop / office goes alone.
+function pick(id){
+  const h=S.homes_on;
+  if(h.includes(id))S.homes_on=h.filter(x=>x!==id);
+  else S.homes_on=id==="shop"?["shop"]:h.filter(x=>x!=="shop").concat(id);
+  S.msg="";const y=window.scrollY,l=document.querySelector(".homes"),ly=l?l.scrollTop:0;render();window.scrollTo(0,y);const n=document.querySelector(".homes");if(n)n.scrollTop=ly;
+}
+function num(v){const n=parseFloat(String(v??"").replace(/[$,]/g,""));return isFinite(n)?n:0;}
 function retake(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,vendor:"",amount:"",msg:""});render();}
-function again(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,home:"",note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
+function again(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
 
 async function got(file){
   if(!file)return;
@@ -139,10 +152,11 @@ async function got(file){
   S.reading=false;render();
 }
 async function send(){
-  if(!S.home){S.msg="Pick the home it's for (or Shop / office).";render();return;}
+  if(!S.homes_on.length){S.msg="Pick the home it's for (or Shop / office).";render();return;}
+  const ids=S.homes_on.filter(x=>x!=="shop");
   S.busy=true;S.msg="";render();
   try{
-    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:S.home==="shop"?null:S.home,note:S.note,
+    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,
       vendor:S.read?S.vendor:undefined,amount:S.read?S.amount:undefined,read:S.read&&!S.reading?S.read:null});
     S.sent=j;S.busy=false;render();
   }catch(e){S.busy=false;S.msg="Didn't send: "+e.message+" Try again.";render();}

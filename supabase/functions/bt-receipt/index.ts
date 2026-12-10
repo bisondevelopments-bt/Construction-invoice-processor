@@ -107,6 +107,15 @@ Deno.serve(async (req) => {
         if (!data) return json({ error: "Pick the home again." }, 400);
         job = data;
       }
+      // Several homes picked: the receipt goes to the first home's PM, and the queue opens it already split evenly between them.
+      let split: Row[] = [];
+      const ids = Array.isArray(body.job_ids) ? [...new Set(body.job_ids.map(String))].slice(0, 20) : [];
+      if (ids.length > 1) {
+        const { data } = await sb.from("jobs").select("id,name").in("id", ids);
+        split = ids.map((id) => (data || []).find((j: Row) => j.id === id)).filter(Boolean);
+        if (split.length !== ids.length) return json({ error: "Pick the homes again." }, 400);
+        job = split[0];
+      }
       let d: Row = body.read && typeof body.read === "object" ? body.read : null;
       if (!d) { // the read didn't finish on the phone: read it now
         const r = await readWithClaude(f, job?.name || null, codeLabels);
@@ -120,10 +129,10 @@ Deno.serve(async (req) => {
       const vendor = clip(body.vendor ?? d.vendor, 120) || null;
       const amount = money(body.amount ?? d.amount);
       const note = clip(body.note, 500);
-      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
+      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "debit", submitted_by: person.id, received_at: new Date().toISOString(),
-        source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link" },
+        source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link", ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
         file_asset_id: path, file_name: clip(body.name, 120) || `receipt.${ext}`, file_type: f.type,
         vendor, invoice_number: clip(d.number, 60) || null, invoice_date: isoDate(d.date) || new Date().toISOString().slice(0, 10),
         amount, job_id: job?.id || null, cost_code_id: (codes || []).some((c: Row) => c.id === d.cost_code_id) ? d.cost_code_id : null,
@@ -132,7 +141,7 @@ Deno.serve(async (req) => {
       }).select("id").single();
       if (ins.error) throw ins.error;
       await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString(), sent_count: (link.sent_count || 0) + 1 }).eq("person_id", person.id);
-      return json({ ok: true, id: ins.data.id, home: job?.name || null, vendor, amount });
+      return json({ ok: true, id: ins.data.id, home: split.length > 1 ? split.map((j: Row) => j.name).join(", ") : job?.name || null, vendor, amount });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
