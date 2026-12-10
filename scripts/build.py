@@ -19,8 +19,8 @@ HEAD = """<meta name="theme-color" content="#1D2733">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BuildTrack">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=1">
-<link rel="icon" href="icon-192.png?v=1">
+<link rel="apple-touch-icon" href="icon-180.png?v=2">
+<link rel="icon" href="icon-192.png?v=2">
 """
 html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
 if "</head>" not in html:
@@ -30,9 +30,9 @@ for f in os.listdir(os.path.join(ROOT, "static")):
     shutil.copy(os.path.join(ROOT, "static", f), SITE)
 json.dump({
     "name": "Bison BuildTrack", "short_name": "BuildTrack", "start_url": "./", "scope": "./",
-    "display": "standalone", "background_color": "#1D2733", "theme_color": "#1D2733",
-    "icons": [{"src": "icon-192.png?v=1", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-              {"src": "icon-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "any"}],
+    "display": "standalone", "background_color": "#2E7D4F", "theme_color": "#2E7D4F",
+    "icons": [{"src": "icon-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+              {"src": "icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any"}],
 }, open(os.path.join(SITE, "manifest.webmanifest"), "w"))
 shutil.copytree(os.path.join(ROOT, "legal"), os.path.join(SITE, "legal"))
 with open(os.path.join(SITE, "config.js"), "w") as fh:
