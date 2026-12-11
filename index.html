@@ -382,11 +382,21 @@ const canvasToBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",0.88));
 let DB={projects:[],categories:[],codes:[],loaded:false};
 // Office / overhead invoices that aren't billed to a home go on the "Administrative" bucket (a jobs row with id "admin").
 const ADMIN_JOB="admin",ADMIN_LABEL="Administrative (not a home)";
+// Home dropdowns: grouped by subdivision (scattered lots last), and in each group by street, then number.
+function homeOpts(list,sel,withCode){
+  const sub=p=>String(p.buyer_name||p.subdivision||"").trim();
+  const key=p=>{const a=String(p.address||"");const m=a.match(/^\s*(\d+)\s+(.*)$/);return m?[m[2].toLowerCase(),+m[1]]:[a.toLowerCase(),0];};
+  const groups=new Map();
+  for(const p of (list||[]).filter(p=>p&&p.id!==ADMIN_JOB)){const g=sub(p)||"Scattered lots";if(!groups.has(g))groups.set(g,[]);groups.get(g).push(p);}
+  const names=[...groups.keys()].sort((a,b)=>(a==="Scattered lots")-(b==="Scattered lots")||a.localeCompare(b));
+  return names.map(g=>`<optgroup label="${esc(g)}">${groups.get(g).sort((a,b)=>{const x=key(a),y=key(b);return x[0].localeCompare(y[0])||x[1]-y[1];})
+    .map(p=>`<option value="${esc(p.id)}"${p.id===sel?" selected":""}>${withCode&&jobCode(p.id)?esc(jobCode(p.id))+" · ":""}${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("")}</optgroup>`).join("");
+}
 const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option>`;
 
 async function loadRef(){
   const[proj,cats,codes]=await Promise.all([
-    sbGet("projects?status=eq.active&order=address.asc&select=id,address"),
+    sbGet("projects?status=eq.active&order=address.asc&select=id,address,buyer_name,is_test"),
     sbGet("cost_categories?order=sort_order.asc&select=id,code,name"),
     sbGet("cost_codes?select=id,category_id,code,name&order=code.asc"),
   ]);
@@ -809,7 +819,7 @@ function renderInvoice(){
         <div class="fw"><label class="lbl">Project *</label>
           <select id="s-p" onchange="invState.selProjId=this.value;updateManualBtn()">
             <option value="">— Select project —</option>
-            ${adminOpt(selProjId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${p.address}</option>`).join("")}
+            ${adminOpt(selProjId)}${homeOpts(DB.projects,selProjId)}
           </select>
         </div>
         <div class="fw"><label class="lbl">Cost category *</label>
@@ -928,7 +938,7 @@ function renderInvoice(){
             ${splitMode?"":`<div class="fw"><label class="lbl" for="s-p">Home</label>
               <select id="s-p" onchange="invState.selProjId=this.value;updateApproveBtn()">
                 <option value="">Choose a home</option>
-                ${adminOpt(selProjId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===selProjId?" selected":""}>${esc(p.address)}</option>`).join("")}
+                ${adminOpt(selProjId)}${homeOpts(DB.projects,selProjId)}
               </select></div>
             <div class="fw"><label class="lbl" for="s-c">Category</label>
               <select id="s-c" onchange="invState.selCatId=this.value;invState.selCodeId=DB.codes.find(c=>c.category_id===this.value)?.id||'';renderInvoice()">
@@ -979,7 +989,7 @@ function renderInvoice(){
                   <div><label class="lbl">Home</label>
                     <select onchange="onSplitProjChange(${i},this.value)" style="font-size:12px">
                       <option value="">Choose a home</option>
-                      ${adminOpt(r.projId)}${DB.projects.map(p=>`<option value="${p.id}"${p.id===r.projId?" selected":""}>${p.address}</option>`).join("")}
+                      ${adminOpt(r.projId)}${homeOpts(DB.projects,r.projId)}
                     </select>
                   </div>
                   <div><label class="lbl">Category</label>
@@ -1845,7 +1855,7 @@ function renderBudget(){
       <div class="fw"><label class="lbl">Which project is this estimate for? *</label>
         <select onchange="budState.selProjId=this.value;renderBudget()">
           <option value="">— Select project —</option>
-          ${DB.projects.map(p=>`<option value="${p.id}"${p.id===b.selProjId?" selected":""}>${p.address}</option>`).join("")}
+          ${homeOpts(DB.projects,b.selProjId)}
         </select>
       </div>
     </div>
@@ -2407,7 +2417,7 @@ function buildSpend(){
       <div class="fw"><label class="lbl">Which project does this spend belong to? *</label>
         <select onchange="spState.selProjId=this.value;buildSpend()">
           <option value="">— Select project —</option>
-          ${DB.projects.map(p=>`<option value="${p.id}"${p.id===b.selProjId?" selected":""}>${p.address}</option>`).join("")}
+          ${homeOpts(DB.projects,b.selProjId)}
         </select>
       </div>
     </div>
@@ -2903,7 +2913,7 @@ async function buildCO(){
         <div class="fw"><label class="lbl">Project *</label>
           <select onchange="coState.selProjId=this.value;coState.selCodeId='';coState.selCatId='';buildCO()">
             <option value="">— Select project —</option>
-            ${DB.projects.map(p=>`<option value="${p.id}"${p.id===s.selProjId?" selected":""}>${p.address}</option>`).join("")}
+            ${homeOpts(DB.projects,s.selProjId)}
           </select>
         </div>
         <div class="fw"><label class="lbl">Cost category *</label>
@@ -3004,7 +3014,7 @@ async function buildCO(){
     <p class="section-label">Filter by project</p>
     <select onchange="coState.historyProjId=this.value;loadCOHistory()" style="max-width:320px">
       <option value="">All projects</option>
-      ${DB.projects.map(p=>`<option value="${p.id}"${p.id===s.historyProjId?" selected":""}>${p.address}</option>`).join("")}
+      ${homeOpts(DB.projects,s.historyProjId)}
     </select>
   </div>
   <div id="co-history-full"><div style="text-align:center;padding:3rem"><div class="spinner"></div></div></div>
@@ -3497,8 +3507,7 @@ function qReviewHTML(q){
   const dupes=open?qDupes({...q,...e}):[];
   const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
   const dis=open?"":" disabled";
-  const projOpts=adminOpt(e.project_id)+[...STORE.projects.values()].filter(p=>p.status!=="completed"&&p.id!==ADMIN_JOB).sort((a,b)=>String(a.address).localeCompare(String(b.address)))
-    .map(p=>`<option value="${esc(p.id)}"${p.id===e.project_id?" selected":""}>${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
+  const projOpts=adminOpt(e.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"&&p.id!==ADMIN_JOB),e.project_id);
   return`
   <div class="q-review card" id="q-review">
     <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(qFileName(q))}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
@@ -3967,8 +3976,7 @@ let JOB_CODES=new Map();
 async function loadJobCodes(){try{const {data}=await sb.from("bt_job_codes").select("job_id,street_code,street_seq");JOB_CODES=new Map((data||[]).map(r=>[String(r.job_id),r.street_code+String(r.street_seq).padStart(2,"0")]));}catch(_){}}
 const jobCode=id=>JOB_CODES.get(String(id))||"";
 function poFormHTML(f,ns){
-  const projOpts=[...STORE.projects.values()].filter(p=>p.status!=="completed").sort((a,b)=>String(a.address).localeCompare(String(b.address)))
-    .map(p=>`<option value="${esc(p.id)}"${p.id===f.project_id?" selected":""}>${jobCode(p.id)?esc(jobCode(p.id))+" · ":""}${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("");
+  const projOpts=homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"),f.project_id,true);
   const jc=f.project_id?jobCode(f.project_id):"";
   const total=(f.lines||[]).reduce((s,l)=>s+num(l.amount),0);
   return`
@@ -4199,7 +4207,7 @@ function renderField(){
     </label>
     ${fState.reading?`<p style="margin-top:10px;color:var(--text2)"><i class="ti ti-loader"></i> Reading it…</p>`:""}
     <div class="fw" style="margin-top:14px"><label class="lbl" for="f-home">Home</label>
-      <select id="f-home" onchange="fState.project_id=this.value;renderField()"><option value="">Choose the home</option>${homes.map(p=>`<option value="${esc(p.id)}"${p.id===fState.project_id?" selected":""}>${esc(p.address)}</option>`).join("")}</select>
+      <select id="f-home" onchange="fState.project_id=this.value;renderField()"><option value="">Choose the home</option>${homeOpts(homes,fState.project_id)}</select>
       ${fState.project_id?`<small style="color:var(--text2)">Goes to ${esc(pmFor(fState.project_id)||"Operations")} to approve</small>`:""}</div>
     <div class="grid2">
       <div class="fw"><label class="lbl" for="f-vendor">Store or vendor</label><input id="f-vendor" data-vendor value="${esc(fState.vendor)}" oninput="fState.vendor=this.value"></div>
