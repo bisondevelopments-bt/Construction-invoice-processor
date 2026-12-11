@@ -78,6 +78,21 @@ Deno.serve(async (req) => {
 
     if (body.action === "me") return json({ name: person.name, homes: await homes(sb, person.id) });
 
+    // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
+    if (body.action === "po") {
+      const job = String(body.job_id || "");
+      if (!job) return json({ error: "Pick the home." }, 400);
+      const since = new Date(Date.now() - 864e5).toISOString();
+      const { count } = await sb.from("bt_purchase_orders").select("id", { count: "exact", head: true }).eq("requested_by", person.id).eq("source", "receipt_link").gte("created_at", since);
+      if ((count || 0) >= 25) return json({ error: "That's a lot of POs for one day. Call the office." }, 429);
+      const amt = money(body.amount);
+      const { data: num, error } = await sb.rpc("bt_receipt_po", { p_person: person.id, p_job: job, p_vendor: clip(body.vendor, 120),
+        p_amount: amt && amt > 0 ? amt : 0, p_reason: clip(body.reason, 300), p_kind: body.kind === "labor" ? "labor" : "material" });
+      if (error) throw error;
+      const { data: j } = await sb.from("jobs").select("name").eq("id", job).maybeSingle();
+      return json({ ok: true, po: num, home: j?.name || null });
+    }
+
     const { data: codes } = await sb.from("bt_cost_codes").select("id,code,name").eq("active", true).order("code");
     const codeLabels = (codes || []).map((c: Row) => `${c.code} ${c.name}`);
 

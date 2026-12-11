@@ -127,11 +127,11 @@ begin
 end $$;
 
 -- Next PO number for a job and kind. Gives the job its street number the first time.
-create or replace function public.bt_next_po_number(p_job text, p_kind text) returns text
+-- Hands out the next PO number for a job (no permission check: only called by the functions below).
+create or replace function public.bt_po_number_for(p_job text, p_kind text) returns text
 language plpgsql volatile security definer set search_path = public as $$
 declare jc public.bt_job_codes; pre text; n integer; k text := case p_kind when 'labor' then 'L' else 'M' end;
 begin
-  if not public.bt_can_manage_job(p_job) then raise exception 'Not allowed to create a PO on this job'; end if;
   perform pg_advisory_xact_lock(hashtext('bt_po_' || p_job));
   select * into jc from public.bt_job_codes where job_id = p_job;
   if not found then
@@ -145,6 +145,13 @@ begin
   select coalesce(max(substring(po_number from length(pre) + 1)::integer), 0) + 1 into n
     from public.bt_purchase_orders where job_id = p_job and po_number like pre || '%';
   return pre || lpad(n::text, 3, '0');
+end $$;
+revoke all on function public.bt_po_number_for(text, text) from public, anon, authenticated;
+create or replace function public.bt_next_po_number(p_job text, p_kind text) returns text
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.bt_can_manage_job(p_job) then raise exception 'Not allowed to create a PO on this job'; end if;
+  return public.bt_po_number_for(p_job, p_kind);
 end $$;
 
 -------------------------------------------------------------------------------
@@ -979,3 +986,24 @@ alter table public.bt_bank_feed enable row level security;
 drop policy if exists bt_bf_rw on public.bt_bank_feed;
 create policy bt_bf_rw on public.bt_bank_feed for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
 alter table public.bt_ap_settings add column if not exists feed_refreshed_at timestamptz;
+
+-- "Generate PO" on a receipt link: a PM or field person makes their own PO for a home (the link's
+-- edge function checks the link first; only the server can call this).
+drop function if exists public.bt_receipt_po(uuid, text, text, numeric, text);
+create or replace function public.bt_receipt_po(p_person uuid, p_job text, p_vendor text, p_amount numeric, p_reason text, p_kind text default 'material') returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare num text; k text := case when p_kind = 'labor' then 'labor' else 'material' end;
+begin
+  if not exists (select 1 from public.bt_receipt_links l join public.people p on p.id = l.person_id where l.person_id = p_person and l.active and p.active)
+    then raise exception 'This receipt link is turned off'; end if;
+  if not exists (select 1 from public.jobs where id = p_job) then raise exception 'Pick the home'; end if;
+  num := public.bt_po_number_for(p_job, k);
+  insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, reason, lines, amount, status, requested_by, notes, source)
+  values (num, p_job, k, coalesce(nullif(trim(p_vendor),''),'To be filled in'), coalesce(nullif(trim(p_reason),''),'Field purchase'),
+    case when coalesce(p_amount,0) > 0 then jsonb_build_array(jsonb_build_object('description', coalesce(nullif(trim(p_reason),''),'Field purchase'), 'amount', p_amount)) else '[]'::jsonb end,
+    greatest(coalesce(p_amount,0),0), 'open', p_person, 'Made from a receipt link.', 'receipt_link');
+  return num;
+end $$;
+revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text) from public, anon, authenticated;
+grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text) to service_role;
+grant execute on function public.bt_po_number_for(text, text) to service_role;
