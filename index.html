@@ -4075,7 +4075,13 @@ function qPOSectionHTML(q,e,open){
   const homeOf=o=>STORE.projects.get(o.project_id)?.address||"";
   const opts=poAll().filter(o=>o.status==="open")
     .sort((a,b)=>((b.project_id===e.project_id)-(a.project_id===e.project_id))||((normName(b.vendor)===normName(e.vendor))-(normName(a.vendor)===normName(e.vendor)))||String(a.po_number).localeCompare(String(b.po_number)));
-  const mineOpts=opts.filter(o=>o.project_id===e.project_id),otherOpts=opts.filter(o=>o.project_id!==e.project_id);
+  // only the POs that fit this invoice: same vendor, the PO number printed on it, or an unnamed field PO on this home
+  const vkey=x=>String(x||"").toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9 ]/g," ").replace(/\b(the|inc|llc|co|company|corp|corporation|ltd|of)\b/g," ").replace(/\s+/g," ").trim();
+  const vn=vkey(e.vendor),ref=String(q.po_ref||"").toUpperCase().replace(/^PO\s*#?\s*/,"").trim();
+  const sameVendor=o=>{const a=vkey(o.vendor);return !!vn&&!!a&&(a===vn||a.includes(vn)||vn.includes(a));};
+  const fits=o=>o.id===e.po_id||(ref&&String(o.po_number).toUpperCase()===ref)||sameVendor(o)||(o.project_id===e.project_id&&(!o.vendor||o.vendor==="To be filled in"));
+  const fitting=opts.filter(fits),showAll=e.po_all||!fitting.length,shown=showAll?opts:fitting;
+  const mineOpts=shown.filter(o=>o.project_id===e.project_id),otherOpts=shown.filter(o=>o.project_id!==e.project_id);
   const linked=mode==="link"?STORE.purchase_orders.get(e.po_id):null;
   const over=linked&&amt>poRemaining(linked)+0.005;
   if(!open){
@@ -4090,8 +4096,10 @@ function qPOSectionHTML(q,e,open){
     ${mode==="link"?(opts.length?`<select aria-label="Choose a PO" onchange="qLinkPO(this.value);renderQueue()">
         <option value="">Choose a PO</option>
         ${mineOpts.length?`<optgroup label="This home">${mineOpts.map(o=>`<option value="${esc(o.id)}"${o.id===e.po_id?" selected":""}>${esc(poLabel(o))}</option>`).join("")}</optgroup>`:""}
-        ${otherOpts.length?`<optgroup label="${e.project_id?"Other homes":"All open POs"}">${otherOpts.map(o=>`<option value="${esc(o.id)}"${o.id===e.po_id?" selected":""}>${esc(poLabel(o))} · ${esc(homeOf(o))}</option>`).join("")}</optgroup>`:""}
+        ${otherOpts.length?`<optgroup label="${e.project_id?"Other homes":showAll?"All open POs":"Matching POs"}">${otherOpts.map(o=>`<option value="${esc(o.id)}"${o.id===e.po_id?" selected":""}>${esc(poLabel(o))} · ${esc(homeOf(o))}</option>`).join("")}</optgroup>`:""}
       </select>
+      <p style="font-size:13px;color:var(--text2);margin:0">${showAll?(fitting.length?`Showing all ${opts.length} open POs. <a href="#" onclick="qState.edit.po_all=false;renderQueue();return false">Only ${fitting.length} that fit</a>`:`No open PO matches ${esc(e.vendor||"this vendor")}, so all ${opts.length} are listed.`)
+        :`${fitting.length} PO${fitting.length>1?"s":""} from ${esc(e.vendor||"this vendor")}${ref?` or numbered ${esc(ref)}`:""}. <a href="#" onclick="qState.edit.po_all=true;renderQueue();return false">Show all ${opts.length} open POs</a>`}</p>
       ${linked?`<p style="font-size:14px;color:var(--text2);margin:0">${esc(linked.reason||"")}${linked.split_job_ids?.length>1?` · split between ${linked.split_job_ids.length} homes`:""}</p>`:""}
       ${over?`<p class="q-warn">This invoice is ${fmt(amt-poRemaining(linked),2)} more than what's left on ${esc(linked.po_number)}.</p>`:""}`
       :`<p style="color:var(--text2);font-size:14px">There are no open POs. Pick "Create a PO from this invoice" instead.</p>`):""}
