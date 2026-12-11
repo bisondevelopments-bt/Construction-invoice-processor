@@ -3518,9 +3518,9 @@ function qReviewHTML(q){
         <div class="fw"><label class="lbl" for="qe-date">Invoice date</label><input id="qe-date" type="date" value="${esc(e.invoice_date)}"${dis} onchange="qState.edit.invoice_date=this.value"></div>
         <div class="fw"><label class="lbl" for="qe-due">Due date</label><input id="qe-due" type="date" value="${esc(e.due_date)}"${dis} onchange="qState.edit.due_date=this.value"></div>
         <div class="fw"><label class="lbl" for="qe-amt">Amount</label><input id="qe-amt" type="number" step="0.01" inputmode="decimal" value="${esc(e.amount)}"${dis} oninput="qState.edit.amount=this.value"></div>
-        <div class="fw"><label class="lbl" for="qe-proj">Home</label><select id="qe-proj"${dis} onchange="qState.edit.project_id=this.value;renderQueue()"><option value="">Choose a home</option>${projOpts}</select></div>
-        <div class="fw"><label class="lbl" for="qe-cat">Category</label><select id="qe-cat"${dis} onchange="qState.edit.cat_id=this.value;qState.edit.cost_code_id='';renderQueue()"><option value="">All categories</option>${DB.categories.map(c=>`<option value="${esc(c.id)}"${c.id===e.cat_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
-        <div class="fw"><label class="lbl" for="qe-code">Cost code</label><select id="qe-code"${dis} onchange="qState.edit.cost_code_id=this.value;const c=DB.codes.find(x=>x.id===this.value);if(c)qState.edit.cat_id=c.category_id;renderQueue()"><option value="">Choose a cost code</option>${codes.map(c=>`<option value="${esc(c.id)}"${c.id===e.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
+        ${e.split?"":`<div class="fw"><label class="lbl" for="qe-proj">Home</label><select id="qe-proj"${dis} onchange="qState.edit.project_id=this.value;renderQueue()"><option value="">Choose a home</option>${projOpts}</select></div>`}
+        ${e.split?"":`<div class="fw"><label class="lbl" for="qe-cat">Category</label><select id="qe-cat"${dis} onchange="qState.edit.cat_id=this.value;qState.edit.cost_code_id='';renderQueue()"><option value="">All categories</option>${DB.categories.map(c=>`<option value="${esc(c.id)}"${c.id===e.cat_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>`}
+        ${e.split?"":`<div class="fw"><label class="lbl" for="qe-code">Cost code</label><select id="qe-code"${dis} onchange="qState.edit.cost_code_id=this.value;const c=DB.codes.find(x=>x.id===this.value);if(c)qState.edit.cat_id=c.category_id;renderQueue()"><option value="">Choose a cost code</option>${codes.map(c=>`<option value="${esc(c.id)}"${c.id===e.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>`}
       </div>
       ${qSplitHTML(q,e,open,projOpts)}
       ${qPOSectionHTML(q,e,open)}
@@ -3569,7 +3569,7 @@ function qSplitHTML(q,e,open,projOpts){
           :by==="even"?`<span style="width:120px;text-align:right;font-weight:600">${fmt(parseFloat(r.amount)||0,2)}</span>`
           :`<input type="number" step="0.01" inputmode="decimal" value="${esc(r.amount??"")}" placeholder="Amount"${d} oninput="qState.edit.splits[${i}].amount=this.value;qSplitTotals()" style="width:120px;font-weight:600">`}
           ${open&&rows.length>2?`<button class="btn btn-sm" title="Remove this split" aria-label="Remove this split" onclick="qSplitRemove(${i})"><i class="ti ti-x"></i></button>`:""}</div>
-        <div style="display:flex;gap:6px"><select${d} onchange="qState.edit.splits[${i}].project_id=this.value;renderQueue()" style="flex:1"><option value="">Choose a home</option>${homeOpts(r.project_id)}</select>
+        <div style="display:flex;gap:6px"><select${d} onchange="qState.edit.splits[${i}].project_id=this.value;if(${i}===0)qState.edit.project_id=this.value;renderQueue()" style="flex:1"><option value="">Choose a home</option>${homeOpts(r.project_id)}</select>
           <select${d} onchange="qState.edit.splits[${i}].cost_code_id=this.value" style="flex:1"><option value="">Choose a cost code</option>${codeOpts(r.cost_code_id)}</select></div>
       </div>`).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -3677,7 +3677,9 @@ async function qApprove(id){
   const q=STORE.inbox_queue.get(id);const e=qState.edit;if(!q||!e)return;
   if(!qCanApprove({...q,...e})){qState.msg="!Only "+qWho({...q,...e})+" can approve this one.";renderQueue();return;}
   const amount=parseFloat(e.amount);
-  if(!e.project_id){qState.msg="!Choose a home before approving.";renderQueue();return;}
+  // split: the homes are picked in the split rows; the first one is the invoice's main home
+  if(e.split&&(e.splits||[]).some(r=>r.project_id))e.project_id=(e.splits.find(r=>r.project_id)).project_id;
+  if(!e.project_id){qState.msg=e.split?"!Pick a home on each split before approving.":"!Choose a home before approving.";renderQueue();return;}
   if(!(amount>0)){qState.msg="!Enter the invoice amount before approving.";renderQueue();return;}
   const splits=e.split?(e.splits||[]).map(r=>({...r,amount:parseFloat(r.amount)})).filter(r=>r.amount>0||r.project_id||r.cost_code_id):null;
   if(splits){
