@@ -145,7 +145,7 @@ function render(){
     ${r&&!S.reading?`<div class="row"><div><label for="v">Store</label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
     <div><label for="po">PO # <span style="color:#D5DCE2">if the office gave you one</span></label><div class="poRow"><input id="po" value="${esc(S.po)}" oninput="S.po=this.value" placeholder="NS01-L001" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" class="genbtn" onclick="gpStart()">Generate PO</button></div></div>
     <div><label>Which home? <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
-      <div class="homes">${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${rest.map(btn).join("")}
+      <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
       <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
       ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
     <div><label for="n">What was it for? (optional)</label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>
@@ -155,6 +155,13 @@ function render(){
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
 function installed(){try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;}catch(_){return false;}}
 function hideTip(){try{return localStorage.getItem("bt-receipt-tip")==="1";}catch(_){return false;}}
+// Homes grouped by subdivision (scattered lots last), then street and number, with a small header per group.
+function bySub(list,row){
+  const k=h=>{const m=String(h.name||"").match(/^\s*(\d+)\s+(.*)$/);return m?[m[2].toLowerCase(),+m[1]]:[String(h.name||"").toLowerCase(),0];};
+  const g=h=>h.sub||"Scattered lots";
+  const sorted=list.slice().sort((a,b)=>(g(a)==="Scattered lots")-(g(b)==="Scattered lots")||g(a).localeCompare(g(b))||k(a)[0].localeCompare(k(b)[0])||k(a)[1]-k(b)[1]);
+  let last=null;return sorted.map(h=>{const head=g(h)!==last?`<p class="dim" style="font-size:12px;margin:8px 2px 0;text-transform:uppercase;letter-spacing:.04em">${esc(g(h))}</p>`:"";last=g(h);return head+row(h);}).join("");
+}
 function whenText(t){const d=new Date(t),n=new Date(),day=x=>x.toDateString();if(day(d)===day(n))return "Today "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});const y=new Date(n);y.setDate(n.getDate()-1);if(day(d)===day(y))return "Yesterday";return d.toLocaleDateString([],{month:"short",day:"numeric"});}
 // Send the receipt for one of their waiting POs: the PO and its homes come along, nothing to type.
 function usePO(i){const p=(S.pos||[])[i];if(!p)return;S.po=p.po;S.homes_on=(p.homes||[]).filter(h=>S.homes.some(x=>x.id===h));if(p.vendor)S.vendor=p.vendor;S.posOpen=false;render();$('cam').click();}
@@ -190,7 +197,7 @@ function gpHTML(){
   if(GP.step===0){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
     const on=id=>GP.homes.includes(id);
     return top+`<div class="q">${step}<p class="qh">Which home is it for?</p><p class="dim" style="margin-top:-8px">Select all that apply</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
-      <div class="homes" style="max-height:none">${list.map(h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`).join("")}</div>
+      <div class="homes" style="max-height:none">${bySub(list,h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`)}</div>
       ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The receipt will be split evenly between them.</p>`:""}
       ${err}<div class="sendbar">${nav()}</div></div>`;}
   if(GP.step===1)return top+`<div class="q">${step}<p class="qh">Is it material or labor?</p>
