@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Put your Bison receipt link on your home screen</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#14181c">
+<link rel="icon" href="receipt-icon.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#14181c;color:#E8EDF1;font:18px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.top img{width:44px;height:44px;border-radius:10px}
+h1{font-size:24px;line-height:1.2;margin:0}
+.dim{color:#9FB0BE;font-size:16px}
+.tabs{display:flex;gap:8px;margin:20px 0 16px}
+.tabs button{flex:1;border:2px solid #3a434c;background:#1f252b;color:#E8EDF1;border-radius:12px;padding:12px;font:inherit;font-weight:700}
+.tabs button.on{border-color:#F5B700;color:#F5B700}
+.step{display:flex;gap:14px;align-items:flex-start;background:#1f252b;border-radius:14px;padding:16px;margin-bottom:12px}
+.n{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid #F5B700;color:#F5B700;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px}
+.step b{color:#fff}
+.icon{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:#2a323a;border-radius:8px;padding:4px 8px;margin:0 2px}
+.icon svg{width:24px;height:24px}
+.phone{margin-top:10px;background:#0e1114;border:1px solid #3a434c;border-radius:12px;padding:10px;font-size:15px;color:#D5DCE2}
+.row{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px}
+.row.hl{background:rgba(245,183,0,.15);outline:2px solid #F5B700;color:#fff;font-weight:700}
+.done{background:rgba(93,202,165,.12);border:1px solid #2f6e5b;border-radius:14px;padding:16px;margin-top:6px}
+.done img{width:54px;height:54px;border-radius:12px;display:block;margin-bottom:8px}
+.note{font-size:15px;color:#9FB0BE;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><img src="receipt-icon.png" alt=""><h1>Put your receipt link on your home screen</h1></div>
+<p class="dim">Takes 30 seconds. After this, sending a receipt is one tap, like any app.</p>
+<p style="margin:14px 0 0"><b>First:</b> open the link the office texted you. Then follow the steps for your phone.</p>
+
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" id="t-ios" onclick="show('ios')">iPhone</button>
+  <button type="button" role="tab" id="t-and" onclick="show('and')">Android</button>
+</div>
+
+<section id="ios">
+  <div class="step"><div class="n">1</div><div>Tap the <b>Share</b> button
+    <span class="icon" aria-label="Share icon"><svg viewBox="0 0 24 24" fill="none" stroke="#4da3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 11v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8"/></svg></span>
+    at the bottom of the screen (a square with an arrow pointing up).
+    <div class="phone">Don't see it? Tap the address bar at the bottom once and it shows up. On some iPhones it's behind the <b>•••</b> button.</div></div></div>
+  <div class="step"><div class="n">2</div><div>Scroll down the list and tap <b>Add to Home Screen</b>.
+    <div class="phone"><div class="row">Copy</div><div class="row">Add to Reading List</div><div class="row hl"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></span> Add to Home Screen</div><div class="row">Find on Page</div></div></div></div>
+  <div class="step"><div class="n">3</div><div>Tap <b>Add</b> in the top right corner.</div></div>
+</section>
+
+<section id="and" hidden>
+  <div class="step"><div class="n">1</div><div>Tap the <b>three dots</b>
+    <span class="icon" aria-label="Three dots"><svg viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></span>
+    in the top right corner of Chrome.</div></div>
+  <div class="step"><div class="n">2</div><div>Tap <b>Add to Home screen</b>. On some phones it says <b>Install app</b>.
+    <div class="phone"><div class="row">New tab</div><div class="row">Bookmarks</div><div class="row hl">Add to Home screen</div><div class="row">Settings</div></div></div></div>
+  <div class="step"><div class="n">3</div><div>Tap <b>Add</b>. If it asks again, tap <b>Add</b> one more time.</div></div>
+</section>
+
+<div class="done"><img src="receipt-icon.png" alt=""><b>That's it.</b> Look for the yellow Bison icon on your home screen. Tap it any time you have a receipt: snap the photo, pick the home, send.</div>
+
+<p class="note">Stuck? Text the office back and we'll walk you through it. Please don't share your link: it's tied to your name.</p>
+</main>
+<script>
+function show(k){for(const x of ["ios","and"]){document.getElementById(x).hidden=x!==k;const b=document.getElementById("t-"+x);b.classList.toggle("on",x===k);b.setAttribute("aria-selected",x===k);}}
+show(/android/i.test(navigator.userAgent)?"and":"ios");
+</script>
+</body>
+</html>

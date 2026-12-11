@@ -131,7 +131,8 @@ function render(){
       <div class="drop" onclick="$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
       <b style="font-size:18px">Take a photo</b><span class="dim">of the receipt</span></div>
       <button class="ghost" onclick="$('lib').click()">Choose from photos or files</button>
-      <button class="ghost" style="border-color:#F5B700;color:#F5B700" onclick="gpStart()">Get a PO before you buy</button>${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}`;return;
+      <button class="ghost" style="border-color:#F5B700;color:#F5B700" onclick="gpStart()">Get a PO before you buy</button>
+      ${!installed()&&!hideTip()?`<div style="display:flex;gap:10px;align-items:center;background:#1f252b;border-radius:12px;padding:10px 12px;font-size:14px;color:#D5DCE2"><span style="flex:1">Put this on your home screen so it opens like an app. <a href="receipt-help.html" style="color:#F5B700;font-weight:600">Show me how</a></span><button aria-label="Hide this tip" onclick="try{localStorage.setItem('bt-receipt-tip','1')}catch(_){};render()" style="background:none;border:0;color:#9FB0BE;font-size:20px;padding:4px">×</button></div>`:""}${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}`;return;
   }
   const r=S.read, f=S.find.trim().toLowerCase();
   const list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
@@ -152,6 +153,8 @@ function render(){
     <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
 }
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
+function installed(){try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;}catch(_){return false;}}
+function hideTip(){try{return localStorage.getItem("bt-receipt-tip")==="1";}catch(_){return false;}}
 function whenText(t){const d=new Date(t),n=new Date(),day=x=>x.toDateString();if(day(d)===day(n))return "Today "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});const y=new Date(n);y.setDate(n.getDate()-1);if(day(d)===day(y))return "Yesterday";return d.toLocaleDateString([],{month:"short",day:"numeric"});}
 // Send the receipt for one of their waiting POs: the PO and its homes come along, nothing to type.
 function usePO(i){const p=(S.pos||[])[i];if(!p)return;S.po=p.po;S.homes_on=(p.homes||[]).filter(h=>S.homes.some(x=>x.id===h));if(p.vendor)S.vendor=p.vendor;S.posOpen=false;render();$('cam').click();}

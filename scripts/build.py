@@ -10,7 +10,7 @@ if not url or not anon:
 
 shutil.rmtree(SITE, ignore_errors=True)
 os.makedirs(SITE)
-for f in ("bt-hub.js", "receipt.html", "receipt-icon.png"):
+for f in ("bt-hub.js", "receipt.html", "receipt-help.html", "receipt-icon.png"):
     shutil.copy(os.path.join(ROOT, f), SITE)
 # The app page, with what a phone or computer needs to install it as an app (own icon, opens full-screen).
 HEAD = """<meta name="theme-color" content="#1D2733">
