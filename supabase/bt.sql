@@ -1014,3 +1014,19 @@ grant execute on function public.bt_po_number_for(text, text) to service_role;
 
 -- A PO can be put on someone's Send a receipt page ("Who's buying it"): it waits there until a receipt is sent with it.
 alter table public.bt_purchase_orders add column if not exists assigned_to uuid references public.people (id) on delete set null;
+
+-- Operations adds someone who only sends receipts (no login, no Job Tracker): a people row with no work role,
+-- so they stay off the Job Tracker team lists; the trigger above gives them their receipt link.
+create or replace function public.bt_add_receipt_person(p_name text, p_phone text) returns uuid
+language plpgsql volatile security definer set search_path = public as $$
+declare pid uuid; n text := trim(coalesce(p_name,''));
+begin
+  if public.my_role() is distinct from 'admin' then raise exception 'Only Operations can add people'; end if;
+  if length(n) < 2 then raise exception 'Enter their name'; end if;
+  if exists (select 1 from public.people where lower(name) = lower(n) and active) then
+    raise exception 'Someone named % is already in the system. Add their last name or initial.', n; end if;
+  insert into public.people (name, phone, role, work_role) values (n, nullif(trim(coalesce(p_phone,'')),''), 'field_supervisor', null)
+  returning id into pid;
+  return pid;
+end $$;
+grant execute on function public.bt_add_receipt_person(text, text) to authenticated;

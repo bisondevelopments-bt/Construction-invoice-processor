@@ -108,7 +108,8 @@ async function shrink(file){
   });
 }
 
-function head(){return `<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
+// Greets them by name so it's clear this is their own link.
+function head(){const f=S.me?String(S.me).trim().split(/\s+/)[0]:"";return f?`<div class="top"><img src="receipt-icon.png" alt=""><div><b style="font-size:22px;display:block;line-height:1.15">Hey ${esc(f)}</b><span class="dim" style="font-size:13px">Your Bison receipt link</span></div></div>`:`<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
 function render(){
   const a=$("app");
   if(!T){a.innerHTML=head()+`<p class="err">This page needs your personal receipt link. Ask the office to text it to you.</p>`;return;}
@@ -126,7 +127,7 @@ function render(){
         <span style="color:#D5DCE2;font-size:14px">${esc([p.vendor,(p.home_names||[]).join(", ")].filter(Boolean).join(" · "))}${p.reason?` · <b style="color:#fff">${esc(p.reason)}</b>`:""}</span>
         <button class="big" style="padding:12px;font-size:16px" onclick="usePO(${i})">Take the receipt photo</button></div>`).join("")}
       <button class="ghost" onclick="S.po='';S.homes_on=[];S.posOpen=false;$('cam').click()">Take a photo without a PO</button>`;return;}
-    a.innerHTML=head()+(W.length?`<button type="button" class="waitrow" aria-expanded="false" onclick="S.posOpen=true;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▸</span></button>`:"")+`<p class="dim">Hi ${esc(S.me.split(" ")[0])}. Snap the receipt, pick the home, send.</p>
+    a.innerHTML=head()+(W.length?`<button type="button" class="waitrow" aria-expanded="false" onclick="S.posOpen=true;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▸</span></button>`:"")+`<p class="dim">Snap the receipt, pick the home, send.</p>
       <div class="drop" onclick="$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
       <b style="font-size:18px">Take a photo</b><span class="dim">of the receipt</span></div>
       <button class="ghost" onclick="$('lib').click()">Choose from photos or files</button>
