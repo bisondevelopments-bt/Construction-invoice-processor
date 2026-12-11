@@ -3698,7 +3698,6 @@ async function qApprove(id){
     const sum=splits.reduce((t,r)=>t+r.amount,0);
     if(Math.abs(sum-amount)>0.01){qState.msg=`!The splits add up to ${fmt(sum,2)}, but the invoice is ${fmt(amount,2)}. Make them match.`;renderQueue();return;}
     if(!VIEWER.isOps&&splits.some(r=>!qCanApprove({project_id:r.project_id}))){qState.msg="!You can only split onto your own homes. Send the others to their PM or Operations.";renderQueue();return;}
-    if(e.po_mode==="new"){qState.msg="!A new PO can't be made from a split invoice. Pick No PO or link an existing one.";renderQueue();return;}
   }else if(!e.cost_code_id){qState.msg="!Choose a cost code before approving.";renderQueue();return;}
   if(qDupes({...q,...e}).length&&!await uiConfirm("This looks like an invoice that's already saved. Approve it anyway?"))return;
   const linkPO=e.po_mode==="link"?STORE.purchase_orders.get(e.po_id):null;
@@ -3711,7 +3710,11 @@ async function qApprove(id){
     if(e.po_mode==="new"){
       const lines=Array.isArray(q.line_items)&&q.line_items.length&&Math.abs(q.line_items.reduce((s,l)=>s+num(l.amount),0)-amount)<0.02
         ?q.line_items.map(l=>({description:l.description,amount:num(l.amount)})):[{description:e.po_desc||e.vendor||"Invoice",amount}];
-      newPO=await poCreate({project_id:e.project_id,kind:e.po_kind||"material",reason:e.po_desc||("Invoice "+(e.invoice_number||"")+" from "+(e.vendor||"vendor")).trim(),vendor:e.vendor,cost_code_id:e.cost_code_id,lines,notes:"",source:"from_invoice"});
+      // a split invoice gets one PO on its first home that covers all of its homes (each split links to it)
+      const sHomes=splits?[...new Set(splits.map(r=>r.project_id))]:[];
+      newPO=await poCreate({project_id:e.project_id,kind:e.po_kind||"material",reason:e.po_desc||("Invoice "+(e.invoice_number||"")+" from "+(e.vendor||"vendor")).trim(),vendor:e.vendor,
+        cost_code_id:splits?splits[0].cost_code_id:e.cost_code_id,lines,source:"from_invoice",split_job_ids:sHomes.length>1?sHomes:null,
+        notes:sHomes.length>1?"Split between "+sHomes.map(h=>STORE.projects.get(h)?.address||"").filter(Boolean).join(", ")+".":""});
       poId=newPO.id;
     }
     const base={vendor:e.vendor.trim(),invoice_number:e.invoice_number.trim()||null,invoice_date:e.invoice_date||null,due_date:e.due_date||null,
@@ -3721,7 +3724,7 @@ async function qApprove(id){
     if(splits){
       const group=crypto.randomUUID();
       const rows=await sbPost("invoices",splits.map(r=>({...base,project_id:r.project_id,cost_code_id:r.cost_code_id,amount:Math.round(r.amount*100)/100,
-        notes:[r.description,e.notes.trim()].filter(Boolean).join(" · ")||null,invoice_group_id:group,po_id:linkPO&&(linkPO.project_id===r.project_id||(linkPO.split_job_ids||[]).includes(r.project_id))?poId:null})));
+        notes:[r.description,e.notes.trim()].filter(Boolean).join(" · ")||null,invoice_group_id:group,po_id:(newPO||linkPO)&&((newPO||linkPO).project_id===r.project_id||((newPO||linkPO).split_job_ids||[]).includes(r.project_id))?poId:null})));
       inv=rows?.[0];
     }else{
       [inv]=await sbPost("invoices",{...base,project_id:e.project_id,cost_code_id:e.cost_code_id,amount,notes:e.notes.trim()||null,po_id:poId});
@@ -3933,7 +3936,7 @@ async function poCreate(f){
   if(error)throw new Error(/Not allowed/.test(error.message)?"Only that home's PM, Operations or accounting can make a PO for it.":error.message);
   const po={id:crypto.randomUUID(),po_number:num_,project_id:f.project_id,kind,vendor:String(f.vendor).trim(),
     cost_code_id:f.cost_code_id||null,reason,lines,amount,status:"open",requested_by:VIEWER.id||null,assigned_to:f.assigned_to||null,
-    notes:String(f.notes||"").trim(),source:f.source||"manual"};
+    notes:String(f.notes||"").trim(),source:f.source||"manual",...(f.split_job_ids?.length>1?{split_job_ids:f.split_job_ids}:{})};
   return await btWrite("purchase_orders",po);
 }
 // Anything pointing at this PO: invoices, bills to pay, or invoices waiting on the queue.
@@ -4128,7 +4131,7 @@ function qPOSectionHTML(q,e,open){
       :`<p style="color:var(--text2);font-size:14px">There are no open POs. Pick "Create a PO from this invoice" instead.</p>`):""}
     ${mode==="new"?(e.project_id?`<div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button role="radio" aria-checked="${(e.po_kind||"material")===k}" class="${(e.po_kind||"material")===k?"on":""}" onclick="qState.edit.po_kind='${k}';renderQueue()">${PO_KIND[k]}</button>`).join("")}</div>
       <input aria-label="Why it's needed" placeholder="Why it's needed, e.g. Trusses for the house" value="${esc(e.po_desc||"")}" oninput="qState.edit.po_desc=this.value">
-      <p style="font-size:14px;color:var(--text2)">Approving creates the next ${esc((PO_KIND[e.po_kind]||"Material").toLowerCase())} PO for this home for ${fmt(amt,2)} to ${esc(e.vendor||"this vendor")}, with this invoice's cost code and line items, and links the invoice to it.</p>`
+      <p style="font-size:14px;color:var(--text2)">Approving creates the next ${esc((PO_KIND[e.po_kind]||"Material").toLowerCase())} PO ${e.split&&new Set((e.splits||[]).map(r=>r.project_id).filter(Boolean)).size>1?`covering all ${new Set((e.splits||[]).map(r=>r.project_id).filter(Boolean)).size} homes in the split`:"for this home"} for ${fmt(amt,2)} to ${esc(e.vendor||"this vendor")}, with this invoice's cost code and line items, and links the invoice to it.</p>`
       :`<p style="color:var(--text2);font-size:14px">Choose the home first.</p>`):""}
   </div>`;
 }
