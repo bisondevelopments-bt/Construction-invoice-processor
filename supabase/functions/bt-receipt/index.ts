@@ -38,7 +38,7 @@ async function homes(sb: Row, personId: string) {
 async function waitingPOs(sb: Row, personId: string) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
   // theirs: assigned to them by the office, or made by them and not handed to someone else
-  const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,job_id,split_job_ids,created_at,assigned_to,requested_by")
+  const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,reason,job_id,split_job_ids,created_at,assigned_to,requested_by")
     .or(`assigned_to.eq.${personId},and(assigned_to.is.null,requested_by.eq.${personId})`).eq("status", "open").gte("created_at", since)
     .order("created_at", { ascending: false }).limit(20);
   if (!pos?.length) return [];
@@ -55,7 +55,7 @@ async function waitingPOs(sb: Row, personId: string) {
   const { data: js } = jobIds.length ? await sb.from("jobs").select("id,name").in("id", jobIds) : { data: [] };
   const nm = (id: string) => (js || []).find((j: Row) => j.id === id)?.name || "";
   return left.map((p: Row) => { const h = p.split_job_ids?.length ? p.split_job_ids : [p.job_id];
-    return { po: p.po_number, vendor: p.vendor === "To be filled in" ? "" : p.vendor, homes: h, home_names: h.map(nm).filter(Boolean), created_at: p.created_at }; });
+    return { po: p.po_number, vendor: p.vendor === "To be filled in" ? "" : p.vendor, reason: p.reason === "Field purchase" ? "" : (p.reason || ""), homes: h, home_names: h.map(nm).filter(Boolean), created_at: p.created_at }; });
 }
 
 function decode(file: unknown, type: unknown) {
