@@ -105,6 +105,7 @@ Deno.serve(async (req) => {
       const ids: string[] = [...new Set((Array.isArray(body.job_ids) && body.job_ids.length ? body.job_ids : [body.job_id]).filter(Boolean).map(String))].slice(0, 20);
       const job = ids[0] || "";
       if (!job) return json({ error: "Pick the home." }, 400);
+      if (clip(body.reason, 300).length < 3) return json({ error: "Say what the PO is for." }, 400);
       const since = new Date(Date.now() - 864e5).toISOString();
       const { count } = await sb.from("bt_purchase_orders").select("id", { count: "exact", head: true }).eq("requested_by", person.id).eq("source", "receipt_link").gte("created_at", since);
       if ((count || 0) >= 25) return json({ error: "That's a lot of POs for one day. Call the office." }, 429);

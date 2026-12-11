@@ -161,6 +161,7 @@ function gpNext(){GP.msg="";
   if(GP.step===0&&!GP.homes.length){GP.msg="Pick the home.";return render();}
   if(GP.step===1&&!GP.kind){GP.msg="Pick one.";return render();}
   if(GP.step===2&&!GP.vendor.trim()){GP.msg="Enter where you're buying it.";return render();}
+  if(GP.step===3&&GP.reason.trim().length<3){GP.msg="Say what it's for, like \"porch concrete\".";return render();}
   if(GP.step===4)return gpMake();
   GP.step++;render();}
 async function gpMake(){
@@ -192,7 +193,7 @@ function gpHTML(){
       <button class="choice" style="${GP.kind==="material"?"border:2px solid #F5B700":""}" onclick="GP.kind='material';gpNext()">Material<small>Lumber, hardware, supplies, rentals</small></button>
       <button class="choice" style="${GP.kind==="labor"?"border:2px solid #F5B700":""}" onclick="GP.kind='labor';gpNext()">Labor<small>A sub or helper doing work</small></button>${err}${nav()}</div>`;
   if(GP.step===2)return top+`<div class="q">${step}<p class="qh">Where are you buying it?</p><input value="${esc(GP.vendor)}" oninput="GP.vendor=this.value" placeholder="Home Depot" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()">${err}${nav()}</div>`;
-  if(GP.step===3)return top+`<div class="q">${step}<p class="qh">What's it for?</p><input value="${esc(GP.reason)}" oninput="GP.reason=this.value" placeholder="Porch railing lumber" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">Optional, but it helps the office.</p>${err}${nav()}</div>`;
+  if(GP.step===3)return top+`<div class="q">${step}<p class="qh">What's it for?</p><input value="${esc(GP.reason)}" oninput="GP.reason=this.value" placeholder="Porch railing lumber" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">So the office knows what the PO covers.</p>${err}${nav()}</div>`;
   return top+`<div class="q">${step}<p class="qh">About how much?</p><input inputmode="decimal" value="${esc(GP.amount)}" oninput="GP.amount=this.value" placeholder="$ 0.00" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">Your best guess. Leave it blank if you don't know.</p>${err}${nav("Get my PO number")}</div>`;
 }
 function gpPick(id){GP.homes=GP.homes.includes(id)?GP.homes.filter(x=>x!==id):GP.homes.concat(id);GP.msg="";render();}
