@@ -1011,3 +1011,6 @@ end $$;
 revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[]) from public, anon, authenticated;
 grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[]) to service_role;
 grant execute on function public.bt_po_number_for(text, text) to service_role;
+
+-- A PO can be put on someone's Send a receipt page ("Who's buying it"): it waits there until a receipt is sent with it.
+alter table public.bt_purchase_orders add column if not exists assigned_to uuid references public.people (id) on delete set null;

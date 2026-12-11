@@ -34,11 +34,13 @@ async function homes(sb: Row, personId: string) {
     .sort((a: Row, b: Row) => (Number(b.mine) - Number(a.mine)) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
 }
 
-// The POs this person made (last 30 days, still open) that no receipt or invoice has been sent with yet.
+// The POs waiting on this person (last 30 days, still open) that no receipt or invoice has been sent with yet.
 async function waitingPOs(sb: Row, personId: string) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,job_id,split_job_ids,created_at")
-    .eq("requested_by", personId).eq("status", "open").gte("created_at", since).order("created_at", { ascending: false }).limit(20);
+  // theirs: assigned to them by the office, or made by them and not handed to someone else
+  const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,job_id,split_job_ids,created_at,assigned_to,requested_by")
+    .or(`assigned_to.eq.${personId},and(assigned_to.is.null,requested_by.eq.${personId})`).eq("status", "open").gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(20);
   if (!pos?.length) return [];
   const ids = pos.map((p: Row) => p.id), nums = pos.map((p: Row) => p.po_number);
   const [{ data: q1 }, { data: q2 }, { data: inv }] = await Promise.all([
