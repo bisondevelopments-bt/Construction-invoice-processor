@@ -161,7 +161,11 @@ function gpHTML(){
   if(GP.made)return top+`<div class="q" style="justify-content:center;text-align:center"><p class="dim">Your PO number</p><div class="ponum">${esc(GP.made.po)}</div>
     <p class="dim">${esc(GP.made.home||"")}<br>Give this number at the register, or write it on the receipt.</p>
     <button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(GP.made.po)}');this.textContent='Copied'">Copy the number</button>
-    <div class="qnav"><button class="big" onclick="GP.on=false;render()">${S.file?"Back to the receipt":"Done"}</button></div></div>`;
+    ${S.file?`<div class="qnav"><button class="big" onclick="GP.on=false;render()">Back to the receipt</button></div>`
+      :`<div class="qnav" style="flex-direction:column"><button class="big" onclick="GP.on=false;render();$('cam').click()">Take a photo of the receipt</button>
+        <button class="ghost" onclick="GP.on=false;render();$('lib').click()">Choose from photos or files</button>
+        <button class="ghost" style="border:0;color:#9FB0BE" onclick="GP.on=false;S.po='';S.homes_on=[];render()">Done, I'll send the receipt later</button>
+        <p class="dim" style="text-align:center">Sending it later? Type the PO number in the PO # box and it links up.</p></div>`}</div>`;
   const step=`<p class="qstep">Question ${GP.step+1} of 5</p>`;
   const nav=(next="Next")=>`<div class="qnav"><button class="ghost" onclick="gpBack()">${GP.step===0?"Cancel":"Back"}</button><button class="big" ${GP.busy?"disabled":""} onclick="gpNext()">${GP.busy?"Making it…":next}</button></div>`;
   if(GP.step===0){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
