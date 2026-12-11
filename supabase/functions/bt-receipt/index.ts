@@ -52,7 +52,7 @@ async function readWithClaude(f: { type: string; b64: string }, homeName: string
     : { type: "image", source: { type: "base64", media_type: f.type, data: f.b64 } };
   const prompt = `This is a receipt a Bison Developments crew member paid with the company debit card. Bison builds homes.${homeName ? `\nIt's for the home: ${homeName}` : ""}
 Return ONLY a JSON object, no markdown:
-{"isReceipt":true or false,"vendor":"the store or company","receiptNumber":"string or null","date":"YYYY-MM-DD or null","totalAmount":number,
+{"isReceipt":true or false,"vendor":"only the store or company name as printed, like \"BP\" or \"Home Depot\". No notes, guesses or parentheses","receiptNumber":"string or null","date":"YYYY-MM-DD or null","totalAmount":number,
 "costCode":"exactly one of: ${codes.join(" | ")} — or null","lineItems":[{"description":"string","amount":number}],
 "confidence":"high | medium | low","reason":"one plain sentence on the cost code you picked and why"}`;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
       const d = await readWithClaude(f, null, codeLabels);
       const cc = (codes || []).find((c: Row) => `${c.code} ${c.name}` === d.costCode);
       return json({ ok: true, read: {
-        isReceipt: d.isReceipt !== false, vendor: clip(d.vendor, 120), number: clip(d.receiptNumber, 60) || null,
+        isReceipt: d.isReceipt !== false, vendor: clip(cleanVendor(d.vendor), 120), number: clip(d.receiptNumber, 60) || null,
         date: isoDate(d.date), amount: money(d.totalAmount), cost_code_id: cc?.id || null,
         line_items: Array.isArray(d.lineItems) ? d.lineItems.slice(0, 60).map((l: Row) => ({ description: clip(l.description, 300), amount: money(l.amount) })) : [],
         confidence: ["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium", reason: clip(d.reason, 400) || null,
@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
       const path = `bt/${crypto.randomUUID()}.${ext}`;
       const up = await sb.storage.from("documents").upload(path, f.bytes, { contentType: f.type, upsert: false });
       if (up.error) throw up.error;
-      const vendor = clip(body.vendor ?? d.vendor, 120) || null;
+      const vendor = clip(body.vendor ?? cleanVendor(d.vendor), 120) || null;
       const amount = money(body.amount ?? d.amount);
       const note = clip(body.note, 500);
       const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
@@ -148,3 +148,9 @@ Deno.serve(async (req) => {
     return json({ error: (e as Error).message || String(e) }, 500);
   }
 });
+
+// The store name only: drop any note the reader added in parentheses, e.g. "bp (partly hidden; fuel station)" -> "bp".
+function cleanVendor(v: unknown): string {
+  const t = String(v ?? "").trim(), s = t.replace(/\s*[\(\[].*$/, "").replace(/[;,:.\s]+$/, "").trim();
+  return s || t;
+}
