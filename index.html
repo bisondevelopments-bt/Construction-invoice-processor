@@ -3925,6 +3925,23 @@ async function poCreate(f){
     notes:String(f.notes||"").trim(),source:f.source||"manual"};
   return await btWrite("purchase_orders",po);
 }
+// Anything pointing at this PO: invoices, bills to pay, or invoices waiting on the queue.
+function poLinked(id){
+  return [...(STORE.invoices?.values?.()||[])].some(i=>i.po_id===id)||[...STORE.inbox_queue.values()].some(q=>q.po_id===id)
+    ||(typeof apState!=="undefined"&&(apState.bills||[]).some(b=>b.po_id===id));
+}
+// Deleting is only for a voided PO that nothing ever used (a test or a mistake). Anything else stays as void, for the record.
+async function poDelete(id){
+  const po=STORE.purchase_orders.get(id);if(!po)return;
+  if(po.status!=="void"||poLinked(id)){await uiAlert("Only a voided PO with nothing linked to it can be deleted. This one stays as void, for the record.");return;}
+  if(!await uiConfirm(`Delete ${po.po_number} for good? Use this only for a test or a mistake. The number won't be reused.`))return;
+  try{const {count}=await sb.from("bt_ap_bills").select("id",{count:"exact",head:true}).eq("po_id",id);
+    if(count){await uiAlert("A bill in Accounts Payable is attached to this PO, so it stays as void.");return;}
+    const {error}=await sb.from("bt_purchase_orders").delete().eq("id",id);if(error)throw error;
+    STORE.purchase_orders.delete(id);poState.selId=null;poState.msg=`Deleted ${po.po_number}.`;}
+  catch(e){poState.msg="!Couldn't delete it: "+e.message;}
+  renderPO();
+}
 async function poSetStatus(id,status){
   const po=STORE.purchase_orders.get(id);if(!po)return;
   if(status==="void"&&poInvoiced(id)>0){await uiAlert("This PO already has invoices on it. Close it instead of voiding it.");return;}
@@ -3973,7 +3990,7 @@ function renderPO(){
   const m=document.getElementById("main-content");
   const all=poAll().sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
   const byHome=poState.home?all.filter(o=>o.project_id===poState.home):all;
-  const lists={open:byHome.filter(o=>o.status==="open"),closed:byHome.filter(o=>o.status==="closed"),void:byHome.filter(o=>o.status==="void"),all:byHome};
+  const lists={open:byHome.filter(o=>o.status==="open"),closed:byHome.filter(o=>o.status==="closed"),void:byHome.filter(o=>o.status==="void"),all:byHome.filter(o=>o.status!=="void")};
   const rows=lists[poState.filter]||lists.open;
   const openAll=all.filter(o=>o.status==="open"&&!STORE.projects.get(o.project_id)?.is_test);
   const committed=openAll.filter(o=>!poNoAmt(o)).reduce((s,o)=>s+Math.max(0,poRemaining(o)),0);
@@ -4026,6 +4043,7 @@ function poDetailHTML(o){
       <p style="margin-top:4px">${esc(o.reason||"")}</p>
       <p style="color:var(--text2);font-size:14px;margin-top:2px">Requested by ${esc(PEOPLE.get(o.requested_by)?.name||"someone")} · ${qFmtDate(o.created_at)}</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${o.status==="void"&&VIEWER.isOps&&!poLinked(o.id)?`<button class="btn btn-sm" style="color:var(--red-text)" onclick="poDelete('${esc(o.id)}')">Delete</button>`:""}
         ${o.status==="open"?`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','closed')">Close PO</button><button class="btn btn-sm" style="color:var(--red-text)" onclick="poSetStatus('${esc(o.id)}','void')">Void</button>`:`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','open')">Reopen</button>`}
         <button class="btn btn-sm" aria-label="Close details" onclick="poState.selId=null;renderPO()"><i class="ti ti-x"></i></button>
       </div></div>
