@@ -61,7 +61,7 @@ const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-receipt";
 const qs=new URLSearchParams(location.search);
 let T=qs.get("t")||"";
 try{if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
-const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
+const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -101,7 +101,7 @@ function render(){
   if(!S.me){a.innerHTML=head()+(S.msg?`<p class="err">${esc(S.msg)}</p>`:`<p class="dim">Loading…</p>`);return;}
   if(S.sent){
     a.innerHTML=head()+`<div class="done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#5DCAA5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
-      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${esc(S.sent.home||"Shop / office")}<br>Paid by debit card</p></div>
+      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${esc(S.sent.home||"Shop / office")}${S.sent.po?`<br>${S.sent.po_found?"PO "+esc(S.sent.po):"PO "+esc(S.sent.po)+" (the office will check it)"}`:""}<br>Paid by debit card</p></div>
       <button class="big" onclick="again()">Send another</button>`;return;
   }
   if(!S.file){
@@ -123,6 +123,7 @@ function render(){
       <div class="homes">${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${rest.map(btn).join("")}
       <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
       ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
+    <div><label for="po">PO # (optional)</label><input id="po" value="${esc(S.po)}" oninput="S.po=this.value" placeholder="NS01-L001" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
     <div><label for="n">What was it for? (optional)</label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>
     ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
     <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
@@ -137,7 +138,7 @@ function pick(id){
 }
 function num(v){const n=parseFloat(String(v??"").replace(/[$,]/g,""));return isFinite(n)?n:0;}
 function retake(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,vendor:"",amount:"",msg:""});render();}
-function again(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
+function again(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
 
 async function got(file){
   if(!file)return;
@@ -156,7 +157,7 @@ async function send(){
   const ids=S.homes_on.filter(x=>x!=="shop");
   S.busy=true;S.msg="";render();
   try{
-    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,
+    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,po:S.po,
       vendor:S.read?S.vendor:undefined,amount:S.read?S.amount:undefined,read:S.read&&!S.reading?S.read:null});
     S.sent=j;S.busy=false;render();
   }catch(e){S.busy=false;S.msg="Didn't send: "+e.message+" Try again.";render();}

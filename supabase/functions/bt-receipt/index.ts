@@ -129,19 +129,27 @@ Deno.serve(async (req) => {
       const vendor = clip(body.vendor ?? cleanVendor(d.vendor), 120) || null;
       const amount = money(body.amount ?? d.amount);
       const note = clip(body.note, 500);
-      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
+      // The PO number the office gave them (optional): link the receipt to it, and take the PO's cost code if Claude found none.
+      const poRef = clip(body.po, 40).toUpperCase().replace(/\s+/g, "") || null;
+      let po: Row = null;
+      if (poRef) {
+        const { data } = await sb.from("bt_purchase_orders").select("id,po_number,job_id,cost_code_id,status").ilike("po_number", poRef).maybeSingle();
+        po = data && data.status !== "void" ? data : null;
+      }
+      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", poRef ? (po ? `PO ${po.po_number}.` : `They gave PO ${poRef}, which doesn't match a PO in BuildTrack.`) : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "debit", submitted_by: person.id, received_at: new Date().toISOString(),
         source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link", ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
         file_asset_id: path, file_name: clip(body.name, 120) || `receipt.${ext}`, file_type: f.type,
         vendor, invoice_number: clip(d.number, 60) || null, invoice_date: isoDate(d.date) || new Date().toISOString().slice(0, 10),
-        amount, job_id: job?.id || null, cost_code_id: (codes || []).some((c: Row) => c.id === d.cost_code_id) ? d.cost_code_id : null,
+        amount, job_id: job?.id || po?.job_id || null, po_ref: poRef, po_id: po?.id || null,
+        cost_code_id: (codes || []).some((c: Row) => c.id === d.cost_code_id) ? d.cost_code_id : (po?.cost_code_id || null),
         line_items: Array.isArray(d.line_items) ? d.line_items.slice(0, 60).map((l: Row) => ({ description: clip(l.description, 300), amount: money(l.amount) })) : [],
         confidence: ["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium", reason: clip(d.reason, 400) || null, notes,
       }).select("id").single();
       if (ins.error) throw ins.error;
       await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString(), sent_count: (link.sent_count || 0) + 1 }).eq("person_id", person.id);
-      return json({ ok: true, id: ins.data.id, home: split.length > 1 ? split.map((j: Row) => j.name).join(", ") : job?.name || null, vendor, amount });
+      return json({ ok: true, id: ins.data.id, po: po?.po_number || poRef, po_found: !!po, home: split.length > 1 ? split.map((j: Row) => j.name).join(", ") : job?.name || null, vendor, amount });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
