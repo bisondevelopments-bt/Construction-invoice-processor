@@ -109,7 +109,7 @@ async function shrink(file){
 }
 
 // Greets them by name so it's clear this is their own link.
-function head(){const f=S.me?String(S.me).trim().split(/\s+/)[0]:"";return f?`<div class="top"><img src="receipt-icon.png" alt=""><div><b style="font-size:22px;display:block;line-height:1.15">Hey ${esc(f)}</b><span class="dim" style="font-size:13px">Your Bison receipt link</span></div></div>`:`<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
+function head(){const f=S.goesBy||(S.me?String(S.me).trim().split(/\s+/)[0]:"");return f?`<div class="top"><img src="receipt-icon.png" alt=""><div><b style="font-size:22px;display:block;line-height:1.15">Hey ${esc(f)}</b><span class="dim" style="font-size:13px">Your Bison receipt link</span></div></div>`:`<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
 function render(){
   const a=$("app");
   if(!T){a.innerHTML=head()+`<p class="err">This page needs your personal receipt link. Ask the office to text it to you.</p>`;return;}
@@ -235,7 +235,7 @@ async function send(){
 }
 $("cam").onchange=e=>{got(e.target.files[0]);e.target.value="";};
 $("lib").onchange=e=>{got(e.target.files[0]);e.target.value="";};
-(async()=>{render();if(!T)return;try{const j=await call({action:"me"});S.me=j.name;S.homes=j.homes||[];S.pos=j.pos||[];}catch(e){S.msg=e.message;}render();})();
+(async()=>{render();if(!T)return;try{const j=await call({action:"me"});S.me=j.name;S.goesBy=(j.goes_by||"").trim();S.homes=j.homes||[];S.pos=j.pos||[];}catch(e){S.msg=e.message;}render();})();
 </script>
 </body>
 </html>

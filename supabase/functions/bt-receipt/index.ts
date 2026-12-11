@@ -22,7 +22,7 @@ const clip = (v: unknown, n: number) => String(v ?? "").slice(0, n).trim();
 async function who(sb: Row, t: unknown) {
   const token = String(t || "");
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  const { data } = await sb.from("bt_receipt_links").select("person_id,active,sent_count,last_used_at,people(id,name,active)").eq("token", token).maybeSingle();
+  const { data } = await sb.from("bt_receipt_links").select("person_id,active,sent_count,last_used_at,people(id,name,goes_by,active)").eq("token", token).maybeSingle();
   if (!data?.active || !data.people?.active) return null;
   return data;
 }
@@ -100,7 +100,7 @@ Deno.serve(async (req) => {
     if (!link) return json({ error: "This receipt link doesn't work anymore. Ask the office for a new one." }, 403);
     const person = link.people;
 
-    if (body.action === "me") return json({ name: person.name, homes: await homes(sb, person.id), pos: await waitingPOs(sb, person.id) });
+    if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id), pos: await waitingPOs(sb, person.id) });
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {

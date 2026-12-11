@@ -4780,7 +4780,7 @@ async function renderReceipts(){
   const m=document.getElementById("main-content");
   if(!VIEWER.isOps){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-lock"></i>Only Operations and accounting can see receipt links.</div>`;return;}
   if(!rlState.rows)m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
-  try{const {data,error}=await sb.from("bt_receipt_links").select("person_id,token,active,last_used_at,sent_count,people(name,role,work_role,phone,active,auth_user_id)");if(error)throw error;
+  try{const {data,error}=await sb.from("bt_receipt_links").select("person_id,token,active,last_used_at,sent_count,people(name,goes_by,role,work_role,phone,active,auth_user_id)");if(error)throw error;
     rlState.rows=(data||[]).filter(r=>r.people).sort((a,b)=>(Number(b.active&&b.people.active)-Number(a.active&&a.people.active))||a.people.name.localeCompare(b.people.name));}
   catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;return;}
   const admin=VIEWER.role==="admin";
@@ -4790,28 +4790,37 @@ async function renderReceipts(){
     ${rlState.msg?`<div class="alert ${rlState.msg[0]==="!"?"alert-err":"alert-ok"}" style="margin-bottom:12px">${esc(rlState.msg.replace(/^!/,""))}</div>`:""}
     ${admin?(rlState.adding?`<div class="card" style="margin-bottom:14px"><p class="section-label" style="margin:0 0 8px">Add someone who sends receipts</p>
       <div class="grid2"><div class="fw"><label class="lbl" for="rl-name">Name</label><input id="rl-name" placeholder="Ben Carter" autocomplete="off"></div>
-      <div class="fw"><label class="lbl" for="rl-phone">Cell phone</label><input id="rl-phone" type="tel" placeholder="615-555-0101" autocomplete="off"></div></div>
+      <div class="fw"><label class="lbl" for="rl-phone">Cell phone</label><input id="rl-phone" type="tel" placeholder="615-555-0101" autocomplete="off"></div>
+      <div class="fw"><label class="lbl" for="rl-goes">Goes by <span style="font-weight:400;color:var(--text2)">(optional)</span></label><input id="rl-goes" placeholder="Their first name, unless they go by something else" autocomplete="off"></div></div>
       <p style="color:var(--text2);font-size:13px;margin:6px 0 10px">They get their own receipt link that greets them by name. No login, and no access to anything else.</p>
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="rlAdd()">Add and make their link</button><button class="btn" onclick="rlState.adding=false;renderReceipts()">Cancel</button></div></div>`
       :`<div style="margin-bottom:12px"><button class="btn-primary" onclick="rlState.adding=true;renderReceipts();setTimeout(()=>document.getElementById('rl-name')?.focus(),0)"><i class="ti ti-plus"></i> Add a person</button></div>`):""}
-    <div class="tbl-wrap"><table><thead><tr><th>Person</th><th>Role</th><th>Last used</th><th style="text-align:right">Sent</th><th></th></tr></thead><tbody>
+    <div class="tbl-wrap"><table><thead><tr><th>Person</th><th>Goes by</th><th>Role</th><th>Last used</th><th style="text-align:right">Sent</th><th></th></tr></thead><tbody>
     ${rlState.rows.map(r=>{const p=r.people,on=r.active&&p.active,url=rlUrl(r.token);
       const sms=`sms:${p.phone?encodeURIComponent(p.phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(`Here's your Bison receipt link. Open it, then tap Share > Add to Home Screen. Snap a receipt, pick the home, send: ${url}`)}`;
-      return`<tr><td><b>${esc(p.name)}</b>${on?"":`<small style="display:block;color:var(--text2)">${p.active?"Link turned off":"Person turned off"}</small>`}</td><td>${esc(role(p)||"")}</td>
+      return`<tr><td><b>${esc(p.name)}</b>${on?"":`<small style="display:block;color:var(--text2)">${p.active?"Link turned off":"Person turned off"}</small>`}</td>
+      <td>${admin?`<input value="${esc(p.goes_by||"")}" placeholder="${esc(String(p.name).split(/\s+/)[0])}" aria-label="${esc(p.name)} goes by" style="width:120px;padding:4px 8px" onchange="rlGoesBy('${esc(r.person_id)}',this.value)">`:esc(p.goes_by||String(p.name).split(/\s+/)[0])}</td><td>${esc(role(p)||"")}</td>
       <td style="white-space:nowrap">${r.last_used_at?qFmtDate(r.last_used_at):'<span style="color:var(--text2)">Never</span>'}</td><td style="text-align:right">${r.sent_count||0}</td>
       <td style="text-align:right;white-space:nowrap">${on?`<a class="btn btn-sm" href="${esc(sms)}">Text it</a> <button class="btn btn-sm" onclick="rlCopy('${esc(r.token)}')">Copy link</button>`:""}
       ${admin?(on?` <button class="btn btn-sm" onclick="rlSet('${esc(r.person_id)}',false)">Turn off</button>`:p.active?` <button class="btn btn-sm" onclick="rlSet('${esc(r.person_id)}',true)">Turn on</button>`:"")+(p.active?` <button class="btn btn-sm" title="The old link stops working" onclick="rlNew('${esc(r.person_id)}','${esc(p.name)}')">New link</button>`:""):""}</td></tr>`;}).join("")
-      ||`<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text2)">No PMs or field people yet.</td></tr>`}
+      ||`<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text2)">No PMs or field people yet.</td></tr>`}
     </tbody></table></div>
     <p style="color:var(--text2);font-size:14px;margin-top:12px">"Text it" opens a text to them with the link and how to put it on their home screen. If a phone is lost, use "New link" so the old one stops working.</p>`;
 }
 async function rlAdd(){
   const name=document.getElementById("rl-name")?.value.trim(),phone=document.getElementById("rl-phone")?.value.trim();
   if(!name){rlState.msg="!Enter their name.";return renderReceipts();}
-  const {data:id,error}=await sb.rpc("bt_add_receipt_person",{p_name:name,p_phone:phone||""});
+  const goes=document.getElementById("rl-goes")?.value.trim();
+  const {data:id,error}=await sb.rpc("bt_add_receipt_person",{p_name:name,p_phone:phone||"",p_goes_by:goes||null});
   if(error){rlState.msg="!"+error.message;return renderReceipts();}
   try{const {data}=await sb.from("people").select("*").eq("id",id).maybeSingle();if(data)PEOPLE.set(data.id,data);}catch(_){}
   rlState.adding=false;rlState.msg=`Added ${name}. Tap "Text it" on their row to send them their link.`;renderReceipts();
+}
+// Nickname for the "Hey ___" greeting on their receipt page (blank = first name).
+async function rlGoesBy(id,v){
+  const {error}=await sb.from("people").update({goes_by:v.trim()||null}).eq("id",id);
+  const p=PEOPLE.get(id);if(p&&!error)p.goes_by=v.trim()||null;
+  rlState.msg=error?"!"+error.message:`Their receipt page will say "Hey ${v.trim()||String(p?.name||"").split(/\s+/)[0]}".`;renderReceipts();
 }
 async function rlCopy(t){try{await navigator.clipboard.writeText(rlUrl(t));rlState.msg="Link copied.";}catch(_){rlState.msg="!Couldn't copy. Here it is: "+rlUrl(t);}renderReceipts();}
 async function rlSet(id,on){const {error}=await sb.from("bt_receipt_links").update({active:on,updated_at:new Date().toISOString()}).eq("person_id",id);rlState.msg=error?"!"+error.message:on?"Link turned on.":"Link turned off. It won't work until you turn it back on.";renderReceipts();}
