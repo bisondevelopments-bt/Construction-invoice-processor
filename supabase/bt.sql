@@ -989,8 +989,10 @@ alter table public.bt_ap_settings add column if not exists feed_refreshed_at tim
 
 -- "Generate PO" on a receipt link: a PM or field person makes their own PO for a home (the link's
 -- edge function checks the link first; only the server can call this).
+alter table public.bt_purchase_orders add column if not exists split_job_ids text[];  -- a field PO for several homes: the receipt is split evenly between them
 drop function if exists public.bt_receipt_po(uuid, text, text, numeric, text);
-create or replace function public.bt_receipt_po(p_person uuid, p_job text, p_vendor text, p_amount numeric, p_reason text, p_kind text default 'material') returns text
+drop function if exists public.bt_receipt_po(uuid, text, text, numeric, text, text);
+create or replace function public.bt_receipt_po(p_person uuid, p_job text, p_vendor text, p_amount numeric, p_reason text, p_kind text default 'material', p_split text[] default null) returns text
 language plpgsql volatile security definer set search_path = public as $$
 declare num text; k text := case when p_kind = 'labor' then 'labor' else 'material' end;
 begin
@@ -998,12 +1000,14 @@ begin
     then raise exception 'This receipt link is turned off'; end if;
   if not exists (select 1 from public.jobs where id = p_job) then raise exception 'Pick the home'; end if;
   num := public.bt_po_number_for(p_job, k);
-  insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, reason, lines, amount, status, requested_by, notes, source)
+  insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, reason, lines, amount, status, requested_by, notes, source, split_job_ids)
   values (num, p_job, k, coalesce(nullif(trim(p_vendor),''),'To be filled in'), coalesce(nullif(trim(p_reason),''),'Field purchase'),
     case when coalesce(p_amount,0) > 0 then jsonb_build_array(jsonb_build_object('description', coalesce(nullif(trim(p_reason),''),'Field purchase'), 'amount', p_amount)) else '[]'::jsonb end,
-    greatest(coalesce(p_amount,0),0), 'open', p_person, 'Made from a receipt link.', 'receipt_link');
+    greatest(coalesce(p_amount,0),0), 'open', p_person,
+    case when coalesce(array_length(p_split,1),0) > 1 then 'Made from a receipt link. Split evenly between ' || (select string_agg(j.name, ', ' order by array_position(p_split, j.id)) from public.jobs j where j.id = any(p_split)) || '.' else 'Made from a receipt link.' end,
+    'receipt_link', case when coalesce(array_length(p_split,1),0) > 1 then p_split end);
   return num;
 end $$;
-revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text) from public, anon, authenticated;
-grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text) to service_role;
+revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[]) from public, anon, authenticated;
+grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[]) to service_role;
 grant execute on function public.bt_po_number_for(text, text) to service_role;

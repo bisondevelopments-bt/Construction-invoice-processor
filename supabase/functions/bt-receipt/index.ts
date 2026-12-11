@@ -80,17 +80,19 @@ Deno.serve(async (req) => {
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {
-      const job = String(body.job_id || "");
+      const ids: string[] = [...new Set((Array.isArray(body.job_ids) && body.job_ids.length ? body.job_ids : [body.job_id]).filter(Boolean).map(String))].slice(0, 20);
+      const job = ids[0] || "";
       if (!job) return json({ error: "Pick the home." }, 400);
       const since = new Date(Date.now() - 864e5).toISOString();
       const { count } = await sb.from("bt_purchase_orders").select("id", { count: "exact", head: true }).eq("requested_by", person.id).eq("source", "receipt_link").gte("created_at", since);
       if ((count || 0) >= 25) return json({ error: "That's a lot of POs for one day. Call the office." }, 429);
       const amt = money(body.amount);
       const { data: num, error } = await sb.rpc("bt_receipt_po", { p_person: person.id, p_job: job, p_vendor: clip(body.vendor, 120),
-        p_amount: amt && amt > 0 ? amt : 0, p_reason: clip(body.reason, 300), p_kind: body.kind === "labor" ? "labor" : "material" });
+        p_amount: amt && amt > 0 ? amt : 0, p_reason: clip(body.reason, 300), p_kind: body.kind === "labor" ? "labor" : "material", p_split: ids.length > 1 ? ids : null });
       if (error) throw error;
-      const { data: j } = await sb.from("jobs").select("name").eq("id", job).maybeSingle();
-      return json({ ok: true, po: num, home: j?.name || null });
+      const { data: js } = await sb.from("jobs").select("id,name").in("id", ids);
+      const names = ids.map((id) => (js || []).find((x: Row) => x.id === id)?.name).filter(Boolean);
+      return json({ ok: true, po: num, home: names.join(", ") || null, homes: ids });
     }
 
     const { data: codes } = await sb.from("bt_cost_codes").select("id,code,name").eq("active", true).order("code");
@@ -113,6 +115,10 @@ Deno.serve(async (req) => {
       const { count } = await sb.from("bt_inbox_queue").select("id", { count: "exact", head: true }).eq("channel", "receipt").eq("submitted_by", person.id).gte("received_at", since);
       if ((count || 0) >= PER_DAY) return json({ error: "That's a lot of receipts for one day. Call the office." }, 429);
       const f = decode(body.file, body.type);
+      if (body.po && (!Array.isArray(body.job_ids) || body.job_ids.length <= 1)) {
+        const { data: p0 } = await sb.from("bt_purchase_orders").select("split_job_ids,status").ilike("po_number", clip(body.po, 40).toUpperCase().replace(/\s+/g, "")).maybeSingle();
+        if (p0 && p0.status !== "void" && Array.isArray(p0.split_job_ids) && p0.split_job_ids.length > 1) { body.job_ids = p0.split_job_ids; body.job_id = p0.split_job_ids[0]; }
+      }
       let job: Row = null;
       if (!body.job_id) { // Shop / office: the Administrative bucket
         const { data } = await sb.from("jobs").select("id,name").eq("id", "admin").maybeSingle();

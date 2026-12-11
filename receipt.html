@@ -70,7 +70,7 @@ const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-receipt";
 const qs=new URLSearchParams(location.search);
 let T=qs.get("t")||"";
 try{if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
-const GP={on:false,step:0,home:"",kind:"",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
+const GP={on:false,step:0,homes:[],kind:"",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
 const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -141,17 +141,17 @@ function render(){
     <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
 }
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
-function gpStart(){Object.assign(GP,{on:true,step:0,home:S.homes_on.find(x=>x!=="shop")||"",kind:"",vendor:S.read?S.vendor:"",reason:S.note||"",amount:S.read&&num(S.amount)>0?String(S.amount):"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
+function gpStart(){Object.assign(GP,{on:true,step:0,homes:S.homes_on.filter(x=>x!=="shop"),kind:"",vendor:S.read?S.vendor:"",reason:S.note||"",amount:S.read&&num(S.amount)>0?String(S.amount):"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
 function gpBack(){GP.msg="";if(GP.step===0||GP.made){GP.on=false;}else GP.step--;render();}
 function gpNext(){GP.msg="";
-  if(GP.step===0&&!GP.home){GP.msg="Pick the home.";return render();}
+  if(GP.step===0&&!GP.homes.length){GP.msg="Pick the home.";return render();}
   if(GP.step===1&&!GP.kind){GP.msg="Pick one.";return render();}
   if(GP.step===2&&!GP.vendor.trim()){GP.msg="Enter where you're buying it.";return render();}
   if(GP.step===4)return gpMake();
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  try{const j=await call({action:"po",job_id:GP.home,kind:GP.kind,vendor:GP.vendor,reason:GP.reason,amount:GP.amount});GP.made=j;S.po=j.po;}
+  try{const j=await call({action:"po",job_id:GP.homes[0],job_ids:GP.homes,kind:GP.kind,vendor:GP.vendor,reason:GP.reason,amount:GP.amount});GP.made=j;S.po=j.po;if(Array.isArray(j.homes)&&j.homes.length)S.homes_on=j.homes.slice();}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
 }
@@ -165,8 +165,10 @@ function gpHTML(){
   const step=`<p class="qstep">Question ${GP.step+1} of 5</p>`;
   const nav=(next="Next")=>`<div class="qnav"><button class="ghost" onclick="gpBack()">${GP.step===0?"Cancel":"Back"}</button><button class="big" ${GP.busy?"disabled":""} onclick="gpNext()">${GP.busy?"Making it…":next}</button></div>`;
   if(GP.step===0){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
-    return top+`<div class="q">${step}<p class="qh">Which home is it for?</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
-      <div class="homes" style="max-height:none">${list.map(h=>`<button type="button" class="home ${GP.home===h.id?"on":""}" onclick="GP.home='${esc(h.id)}';GP.msg='';render()">${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`).join("")}</div>
+    const on=id=>GP.homes.includes(id);
+    return top+`<div class="q">${step}<p class="qh">Which home is it for?</p><p class="dim" style="margin-top:-8px">Select all that apply</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
+      <div class="homes" style="max-height:none">${list.map(h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`).join("")}</div>
+      ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The receipt will be split evenly between them.</p>`:""}
       ${err}<div class="sendbar">${nav()}</div></div>`;}
   if(GP.step===1)return top+`<div class="q">${step}<p class="qh">Is it material or labor?</p>
       <button class="choice" style="${GP.kind==="material"?"border:2px solid #F5B700":""}" onclick="GP.kind='material';gpNext()">Material<small>Lumber, hardware, supplies, rentals</small></button>
@@ -175,6 +177,7 @@ function gpHTML(){
   if(GP.step===3)return top+`<div class="q">${step}<p class="qh">What's it for?</p><input value="${esc(GP.reason)}" oninput="GP.reason=this.value" placeholder="Porch railing lumber" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">Optional, but it helps the office.</p>${err}${nav()}</div>`;
   return top+`<div class="q">${step}<p class="qh">About how much?</p><input inputmode="decimal" value="${esc(GP.amount)}" oninput="GP.amount=this.value" placeholder="$ 0.00" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">Your best guess. Leave it blank if you don't know.</p>${err}${nav("Get my PO number")}</div>`;
 }
+function gpPick(id){GP.homes=GP.homes.includes(id)?GP.homes.filter(x=>x!==id):GP.homes.concat(id);GP.msg="";render();}
 function gpKeep(el){const p=el.selectionStart;render();const n=$("gpfind");if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}}
 function keep(el){const p=el.selectionStart;render();const n=$("find");if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}}
 // Several homes can be picked (the receipt is split evenly between them); Shop / office goes alone.
