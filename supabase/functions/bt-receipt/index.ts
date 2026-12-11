@@ -34,6 +34,28 @@ async function homes(sb: Row, personId: string) {
     .sort((a: Row, b: Row) => (Number(b.mine) - Number(a.mine)) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
 }
 
+// The POs this person made (last 30 days, still open) that no receipt or invoice has been sent with yet.
+async function waitingPOs(sb: Row, personId: string) {
+  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,job_id,split_job_ids,created_at")
+    .eq("requested_by", personId).eq("status", "open").gte("created_at", since).order("created_at", { ascending: false }).limit(20);
+  if (!pos?.length) return [];
+  const ids = pos.map((p: Row) => p.id), nums = pos.map((p: Row) => p.po_number);
+  const [{ data: q1 }, { data: q2 }, { data: inv }] = await Promise.all([
+    sb.from("bt_inbox_queue").select("po_id").in("po_id", ids).neq("status", "rejected"),
+    sb.from("bt_inbox_queue").select("po_ref").in("po_ref", nums).neq("status", "rejected"),
+    sb.from("bt_invoices").select("po_id").in("po_id", ids),
+  ]);
+  const used = new Set([...(q1 || []).map((r: Row) => r.po_id), ...(inv || []).map((r: Row) => r.po_id)]);
+  const usedNum = new Set((q2 || []).map((r: Row) => r.po_ref));
+  const left = pos.filter((p: Row) => !used.has(p.id) && !usedNum.has(p.po_number));
+  const jobIds = [...new Set(left.flatMap((p: Row) => (p.split_job_ids?.length ? p.split_job_ids : [p.job_id])))];
+  const { data: js } = jobIds.length ? await sb.from("jobs").select("id,name").in("id", jobIds) : { data: [] };
+  const nm = (id: string) => (js || []).find((j: Row) => j.id === id)?.name || "";
+  return left.map((p: Row) => { const h = p.split_job_ids?.length ? p.split_job_ids : [p.job_id];
+    return { po: p.po_number, vendor: p.vendor === "To be filled in" ? "" : p.vendor, homes: h, home_names: h.map(nm).filter(Boolean), created_at: p.created_at }; });
+}
+
 function decode(file: unknown, type: unknown) {
   const t = String(type || "").toLowerCase();
   if (!TYPES.includes(t)) throw new Error("Send a photo (JPG or PNG) or a PDF.");
@@ -76,7 +98,7 @@ Deno.serve(async (req) => {
     if (!link) return json({ error: "This receipt link doesn't work anymore. Ask the office for a new one." }, 403);
     const person = link.people;
 
-    if (body.action === "me") return json({ name: person.name, homes: await homes(sb, person.id) });
+    if (body.action === "me") return json({ name: person.name, homes: await homes(sb, person.id), pos: await waitingPOs(sb, person.id) });
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {

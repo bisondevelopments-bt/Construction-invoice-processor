@@ -56,6 +56,10 @@ input,textarea{width:100%;background:#1f252b;border:1px solid #3a434c;border-rad
 .choice{display:block;width:100%;border:1px solid #3a434c;border-radius:12px;padding:16px;font-size:17px;color:#fff;background:#1f252b;text-align:left}
 .choice small{display:block;color:#9FB0BE;font-size:13px;margin-top:2px}
 .qnav{display:flex;gap:8px;margin-top:auto}.qnav .ghost{flex:1}.qnav .big{flex:2}
+.waitrow{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;border-bottom:1px solid #2a323a;padding:6px 2px 12px;color:#fff;text-align:left}
+.circ{flex:none;width:38px;height:38px;border-radius:50%;border:2px solid #F5B700;display:flex;align-items:center;justify-content:center;color:#F5B700;font-weight:700;font-size:17px}
+.wpo{background:#1f252b;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.wpo .n{color:#F5B700;font-size:19px;font-weight:700;letter-spacing:.5px}
 .ponum{font-size:40px;font-weight:800;letter-spacing:1px;color:#F5B700;text-align:center;margin:6px 0;font-variant-numeric:tabular-nums}
 </style>
 </head>
@@ -71,7 +75,7 @@ const qs=new URLSearchParams(location.search);
 let T=qs.get("t")||"";
 try{if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
 const GP={on:false,step:0,homes:[],kind:"",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
-const S={me:null,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
+const S={me:null,pos:[],posOpen:false,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -116,7 +120,13 @@ function render(){
       <button class="big" onclick="again()">Send another</button>`;return;
   }
   if(!S.file){
-    a.innerHTML=head()+`<p class="dim">Hi ${esc(S.me.split(" ")[0])}. Snap the receipt, pick the home, send.</p>
+    const W=S.pos||[];
+    if(W.length&&S.posOpen){a.innerHTML=head()+`<button type="button" class="waitrow" aria-expanded="true" onclick="S.posOpen=false;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▾</span></button>
+      ${W.map((p,i)=>`<div class="wpo"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="n">${esc(p.po)}</span><span class="dim" style="font-size:12px">${esc(whenText(p.created_at))}</span></div>
+        <span style="color:#D5DCE2;font-size:14px">${esc([p.vendor,(p.home_names||[]).join(", ")].filter(Boolean).join(" · "))}</span>
+        <button class="big" style="padding:12px;font-size:16px" onclick="usePO(${i})">Take the receipt photo</button></div>`).join("")}
+      <button class="ghost" onclick="S.po='';S.homes_on=[];S.posOpen=false;$('cam').click()">Take a photo without a PO</button>`;return;}
+    a.innerHTML=head()+(W.length?`<button type="button" class="waitrow" aria-expanded="false" onclick="S.posOpen=true;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▸</span></button>`:"")+`<p class="dim">Hi ${esc(S.me.split(" ")[0])}. Snap the receipt, pick the home, send.</p>
       <div class="drop" onclick="$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
       <b style="font-size:18px">Take a photo</b><span class="dim">of the receipt</span></div>
       <button class="ghost" onclick="$('lib').click()">Choose from photos or files</button>
@@ -141,6 +151,10 @@ function render(){
     <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
 }
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
+function whenText(t){const d=new Date(t),n=new Date(),day=x=>x.toDateString();if(day(d)===day(n))return "Today "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});const y=new Date(n);y.setDate(n.getDate()-1);if(day(d)===day(y))return "Yesterday";return d.toLocaleDateString([],{month:"short",day:"numeric"});}
+// Send the receipt for one of their waiting POs: the PO and its homes come along, nothing to type.
+function usePO(i){const p=(S.pos||[])[i];if(!p)return;S.po=p.po;S.homes_on=(p.homes||[]).filter(h=>S.homes.some(x=>x.id===h));if(p.vendor)S.vendor=p.vendor;S.posOpen=false;render();$('cam').click();}
+async function refreshMe(){try{const j=await call({action:"me"});S.homes=j.homes||S.homes;S.pos=j.pos||[];if(!S.file&&!GP.on)render();}catch(_){}}
 function gpStart(){Object.assign(GP,{on:true,step:0,homes:S.homes_on.filter(x=>x!=="shop"),kind:"",vendor:S.read?S.vendor:"",reason:S.note||"",amount:S.read&&num(S.amount)>0?String(S.amount):"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
 function gpBack(){GP.msg="";if(GP.step===0||GP.made){GP.on=false;}else GP.step--;render();}
 function gpNext(){GP.msg="";
@@ -151,7 +165,7 @@ function gpNext(){GP.msg="";
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  try{const j=await call({action:"po",job_id:GP.homes[0],job_ids:GP.homes,kind:GP.kind,vendor:GP.vendor,reason:GP.reason,amount:GP.amount});GP.made=j;S.po=j.po;if(Array.isArray(j.homes)&&j.homes.length)S.homes_on=j.homes.slice();}
+  try{const j=await call({action:"po",job_id:GP.homes[0],job_ids:GP.homes,kind:GP.kind,vendor:GP.vendor,reason:GP.reason,amount:GP.amount});GP.made=j;S.po=j.po;if(Array.isArray(j.homes)&&j.homes.length)S.homes_on=j.homes.slice();refreshMe();}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
 }
@@ -214,12 +228,12 @@ async function send(){
   try{
     const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,po:S.po,
       vendor:S.read?S.vendor:undefined,amount:S.read?S.amount:undefined,read:S.read&&!S.reading?S.read:null});
-    S.sent=j;S.busy=false;render();
+    S.sent=j;S.busy=false;render();refreshMe();
   }catch(e){S.busy=false;S.msg="Didn't send: "+e.message+" Try again.";render();}
 }
 $("cam").onchange=e=>{got(e.target.files[0]);e.target.value="";};
 $("lib").onchange=e=>{got(e.target.files[0]);e.target.value="";};
-(async()=>{render();if(!T)return;try{const j=await call({action:"me"});S.me=j.name;S.homes=j.homes||[];}catch(e){S.msg=e.message;}render();})();
+(async()=>{render();if(!T)return;try{const j=await call({action:"me"});S.me=j.name;S.homes=j.homes||[];S.pos=j.pos||[];}catch(e){S.msg=e.message;}render();})();
 </script>
 </body>
 </html>
