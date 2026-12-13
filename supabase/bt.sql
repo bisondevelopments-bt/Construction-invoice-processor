@@ -1032,3 +1032,12 @@ begin
   return pid;
 end $$;
 grant execute on function public.bt_add_receipt_person(text, text, text) to authenticated;
+
+-- 2026-12-13 vendor fixes James asked for (each runs once: only while the vendor still looks the old way)
+update public.vendors set types = array['Professional'], updated_at = now()
+ where company ilike 'Jenner Design%' and types = array['Supplier'];          -- designs the layouts
+update public.vendors set types = array['Sub'], updated_at = now()
+ where company ilike 'Walton%Janitorial%' and types = array['Supplier'];     -- a subcontractor
+insert into public.vendors (company, types, notes)
+select 'Circle S Electric', array['Sub'], 'Added to BuildTrack 12/13/2026.'
+ where not exists (select 1 from public.vendors where company ilike 'Circle S Electric%');

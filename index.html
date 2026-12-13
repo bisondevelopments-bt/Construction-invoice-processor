@@ -3984,10 +3984,10 @@ function poFormHTML(f,ns){
   const total=(f.lines||[]).reduce((s,l)=>s+num(l.amount),0);
   return`
     <div class="grid2">
-      <div class="fw"><label class="lbl" for="${ns}-proj">Home</label><select id="${ns}-proj" onchange="${ns}F().project_id=this.value;${ns}R()"><option value="">Choose a home</option>${projOpts}</select>${jc?`<small style="color:var(--text2)">Job code <b>${esc(jc)}</b> · this PO will be ${esc(jc)}-${(f.kind||"material")==="labor"?"L":"M"}…</small>`:""}</div>
+      <div class="fw"><label class="lbl" for="${ns}-proj">Home</label><select id="${ns}-proj"${f.editId?' disabled title="The home is part of the PO number, so it can\'t change. Void this PO and make a new one instead."':""} onchange="${ns}F().project_id=this.value;${ns}R()"><option value="">Choose a home</option>${projOpts}</select>${jc?`<small style="color:var(--text2)">Job code <b>${esc(jc)}</b> · this PO will be ${esc(jc)}-${(f.kind||"material")==="labor"?"L":"M"}…</small>`:""}</div>
       <div class="fw"><label class="lbl" for="${ns}-vendor">Vendor</label><input id="${ns}-vendor" data-vendor value="${esc(f.vendor||"")}" oninput="${ns}F().vendor=this.value"></div>
       <div class="fw"><label class="lbl" for="${ns}-code">Cost code</label><select id="${ns}-code" onchange="${ns}F().cost_code_id=this.value"><option value="">Choose a cost code</option>${DB.codes.map(c=>`<option value="${esc(c.id)}"${c.id===f.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>
-      <div class="fw"><label class="lbl">Labor or material</label><div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button type="button" role="radio" aria-checked="${(f.kind||"material")===k}" class="${(f.kind||"material")===k?"on":""}" onclick="${ns}F().kind='${k}';${ns}R()">${PO_KIND[k]}</button>`).join("")}</div></div>
+      <div class="fw"><label class="lbl">Labor or material</label><div class="q-seg" role="radiogroup" aria-label="Labor or material">${["material","labor"].map(k=>`<button type="button" role="radio"${f.editId?" disabled":""} aria-checked="${(f.kind||"material")===k}" class="${(f.kind||"material")===k?"on":""}" onclick="${ns}F().kind='${k}';${ns}R()">${PO_KIND[k]}</button>`).join("")}</div></div>
     </div>
     <div class="fw"><label class="lbl" for="${ns}-for">Who's buying it</label><select id="${ns}-for" onchange="${ns}F().assigned_to=this.value"><option value="">Nobody yet (the office)</option>${poBuyers().map(p=>`<option value="${esc(p.id)}"${p.id===f.assigned_to?" selected":""}>${esc(p.name)}</option>`).join("")}</select>
       <small style="color:var(--text2)">It shows up waiting for them on their Send a receipt page.</small></div>
@@ -4035,10 +4035,10 @@ function renderPO(){
   </div>
   ${poState.form?`<div class="card" style="margin-top:16px;border-color:var(--yellow)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
-      <h2 style="font-size:22px">New purchase order <span style="color:var(--text2);font-size:15px;font-weight:500">gets the next ${esc((PO_KIND[poState.form.kind]||"Material").toLowerCase())} number for the home</span></h2>
+      <h2 style="font-size:22px">${poState.form.editId?`Edit ${esc(poState.form.po_number)} <span style="color:var(--text2);font-size:15px;font-weight:500">the PO number and home stay the same</span>`:`New purchase order <span style="color:var(--text2);font-size:15px;font-weight:500">gets the next ${esc((PO_KIND[poState.form.kind]||"Material").toLowerCase())} number for the home</span>`}</h2>
       <button class="btn btn-sm" aria-label="Close" onclick="poState.form=null;renderPO()"><i class="ti ti-x"></i></button></div>
     ${poFormHTML(poState.form,"po")}
-    <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;if(poState.attachBill){poState.attachBill=null;showTab('ap');}else renderPO()">Cancel</button></div>
+    <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":poState.form.editId?"Save changes":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;if(poState.attachBill){poState.attachBill=null;showTab('ap');}else renderPO()">Cancel</button></div>
   </div>`:""}
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div class="q-chips" style="flex:1">${chip("open","Open",lists.open.length)}${chip("closed","Closed",lists.closed.length)}${chip("void","Void",lists.void.length)}${chip("all","All",lists.all.length)}</div>
@@ -4070,6 +4070,7 @@ function poDetailHTML(o){
         :o.assigned_to?`<p style="color:var(--text2);font-size:14px">For ${esc(PEOPLE.get(o.assigned_to)?.name||"")}</p>`:""}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${o.status==="void"&&VIEWER.isOps&&!poLinked(o.id)?`<button class="btn btn-sm" style="color:var(--red-text)" onclick="poDelete('${esc(o.id)}')">Delete</button>`:""}
+        ${o.status==="open"?`<button class="btn btn-sm" onclick="poEdit('${esc(o.id)}')"><i class="ti ti-edit"></i> Edit</button>`:""}
         ${o.status==="open"?`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','closed')">Close PO</button><button class="btn btn-sm" style="color:var(--red-text)" onclick="poSetStatus('${esc(o.id)}','void')">Void</button>`:`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','open')">Reopen</button>`}
         <button class="btn btn-sm" aria-label="Close details" onclick="poState.selId=null;renderPO()"><i class="ti ti-x"></i></button>
       </div></div>
@@ -4081,8 +4082,30 @@ function poDetailHTML(o){
         ${invs.length?`<table><tbody>${invs.map(i=>`<tr><td>${esc(i.vendor)} ${i.invoice_number?"#"+esc(i.invoice_number):""}<small style="display:block;color:var(--text2)">${qFmtDate(i.invoice_date)} · ${i.payment_status==="paid"?"Paid":"Unpaid"}</small></td><td style="text-align:right;white-space:nowrap">${fmt(num(i.amount),2)}</td></tr>`).join("")}</tbody></table>`:`<p style="color:var(--text2)">No invoices yet.</p>`}</div>
     </div></div>`;
 }
+// Edit a PO: vendor, what it's for, cost code, lines and amount, who's buying it. The number, home and labor/material stay.
+function poEdit(id){
+  const o=STORE.purchase_orders.get(id);if(!o)return;
+  poState.form={editId:o.id,po_number:o.po_number,project_id:o.project_id,kind:o.kind||"material",reason:o.reason||"",vendor:o.vendor==="To be filled in"?"":(o.vendor||""),
+    cost_code_id:o.cost_code_id||"",notes:o.notes||"",assigned_to:o.assigned_to||"",lines:(o.lines&&o.lines.length?o.lines:[{description:"",amount:""}]).map(l=>({description:l.description||"",amount:num(l.amount)||""}))};
+  poState.selId=null;renderPO();window.scrollTo({top:0,behavior:"smooth"});
+}
+async function poUpdate(f){
+  const o=STORE.purchase_orders.get(f.editId);if(!o)throw new Error("That PO is gone.");
+  const reason=String(f.reason||"").trim();if(!reason)throw new Error("Say what the PO is for.");
+  if(!String(f.vendor||"").trim())throw new Error("Enter the vendor.");
+  const lines=(f.lines||[]).map(l=>({description:String(l.description||"").trim(),amount:Math.round(num(l.amount)*100)/100})).filter(l=>l.description||l.amount);
+  const amount=Math.round(lines.reduce((s,l)=>s+l.amount,0)*100)/100;
+  if(amount<0)throw new Error("The PO amount can't be negative.");
+  return await btWrite("purchase_orders",{...o,vendor:String(f.vendor).trim(),reason,cost_code_id:f.cost_code_id||null,lines,amount,
+    notes:String(f.notes||"").trim(),assigned_to:f.assigned_to||null,updated_at:new Date().toISOString()});
+}
 async function poSave(){
   poState.busy=true;renderPO();
+  if(poState.form?.editId){
+    try{const po=await poUpdate(poState.form);poState.msg=`Saved ${po.po_number}${poNoAmt(po)?" (no amount yet)":" for "+fmt(po.amount,2)}.`;poState.form=null;poState.selId=po.id;}
+    catch(e){poState.msg="!"+e.message;}
+    poState.busy=false;renderPO();return;
+  }
   try{
     const po=await poCreate(poState.form);poState.msg=poNoAmt(po)?`Created ${po.po_number} with no amount yet. Link the receipt or invoice to it when it comes in.`:`Created ${po.po_number} for ${fmt(po.amount,2)}.`;poState.form=null;poState.selId=po.id;poState.filter="open";
     if(poState.attachBill){const bid=poState.attachBill;poState.attachBill=null;poState.busy=false;
