@@ -125,8 +125,7 @@ function render(){
     if(W.length&&S.posOpen){a.innerHTML=head()+`<button type="button" class="waitrow" aria-expanded="true" onclick="S.posOpen=false;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▾</span></button>
       ${W.map((p,i)=>`<div class="wpo"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="n">${esc(p.po)}</span><span class="dim" style="font-size:12px">${esc(whenText(p.created_at))}</span></div>
         <span style="color:#D5DCE2;font-size:14px">${esc([p.vendor,(p.home_names||[]).join(", ")].filter(Boolean).join(" · "))}${p.reason?` · <b style="color:#fff">${esc(p.reason)}</b>`:""}</span>
-        <button class="big" style="padding:12px;font-size:16px" onclick="usePO(${i})">Take the receipt photo</button></div>`).join("")}
-      <button class="ghost" onclick="S.po='';S.homes_on=[];S.posOpen=false;$('cam').click()">Take a photo without a PO</button>`;return;}
+        <button class="big" style="padding:12px;font-size:16px" onclick="usePO(${i})">Take the receipt photo</button></div>`).join("")}`;return;}
     a.innerHTML=head()+(W.length?`<button type="button" class="waitrow" aria-expanded="false" onclick="S.posOpen=true;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▸</span></button>`:"")+`<p class="dim">Snap the receipt, pick the home, send.</p>
       <div class="drop" onclick="$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
       <b style="font-size:18px">Take a photo</b><span class="dim">of the receipt</span></div>
