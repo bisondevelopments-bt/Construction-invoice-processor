@@ -3097,7 +3097,9 @@ function coDetailHTML(r){
       <p style="font-size:12px;color:var(--text3);margin-top:8px">Once ${esc(pm?.name||"the PM")} signs, Text customer, Email customer and Copy link show up here for the customer (and they're emailed automatically).</p>`;
   else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(coCusts(r).filter((c,i)=>!coCustSig(r,i)).map(c=>c.name).join(" & ")||"Customer")} sign${coCusts(r).filter((c,i)=>!coCustSig(r,i)).length>1?"":"s"}</p>
       <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${coCustTok(r,coNextCust(r))}','customer')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
-      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text customer</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email customer</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${coCustTok(r,coNextCust(r))}')">Copy link</button></div>
+      ${coCusts(r).map((c,i)=>coCustSig(r,i)?"":`<div style="margin-top:8px"><div style="font-size:13px;font-weight:600;margin-bottom:4px">${esc(c.name||"Customer "+(i+1))}${c.phone?` <span style="font-weight:400;color:var(--text2)">· ${esc(c.phone)}</span>`:""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer',${i})">Text ${esc(String(c.name||"customer").split(/\s+/)[0])}</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${coCustTok(r,i)}')">Copy link</button></div></div>`).join("")}
+      <button class="btn btn-sm" style="width:100%;margin-top:8px" onclick="coEmailNext('${r.pm_token}')">Email ${coCusts(r).filter((c,i)=>!coCustSig(r,i)).length>1?"everyone who hasn't signed":"customer"}</button>
       ${r.email_note?coMailLine(r):""}
       <p style="font-size:12px;color:var(--text3);margin-top:8px">"On this device" opens the signing page so you can hand them the phone or iPad.</p>`;
   else if(r.status==="approved")actions=`<p class="section-label">Signed by everyone</p>
@@ -3135,7 +3137,7 @@ async function coCopy(t){try{await navigator.clipboard.writeText(coLink(t));coMs
 function coSmsUrl(phone,body){return`sms:${phone?encodeURIComponent(phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
 function coText(role){const r=CO.sel;if(!r)return;
   if(role==="pm"){const p=PEOPLE.get(r.pm_id);location.href=coSmsUrl(p?.phone,`Change order CO #${r.co_seq} for ${coHome(r.job_id)} (${r.title}) is ready for your signature: ${coLink(r.pm_token)}`);return;}
-  const i=coNextCust(r),c=coCusts(r)[i]||{},first=String(c.name||"").split(/\s+/)[0];
+  const i=typeof arguments[1]==="number"?arguments[1]:coNextCust(r),c=coCusts(r)[i]||{},first=String(c.name||"").split(/\s+/)[0];
   location.href=coSmsUrl(c.phone,`Hi ${first}, this is Bison Developments. Here's change order #${r.co_seq} for your home at ${coHome(r.job_id)} (${r.title}). Please review and sign with your finger here: ${coLink(coCustTok(r,i))}`);}
 function coMailLine(r,col,who){
   if(r.email_note)return`<p style="font-size:12px;color:var(--red-text);margin-top:8px"><i class="ti ti-alert-triangle"></i> Email didn't go out: ${esc(r.email_note)}</p>`;
