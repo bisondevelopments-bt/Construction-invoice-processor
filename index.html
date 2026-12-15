@@ -3093,10 +3093,11 @@ function coDetailHTML(r){
       <button class="btn" style="width:100%;margin-bottom:8px;font-weight:600" onclick="coOpenSign('${r.pm_token}','customer')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
       <p style="font-size:12px;color:var(--text3);margin:-2px 0 10px">Both on this device: the PM signs first, then it switches over for the customer.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('pm')">Text PM</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email PM</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.pm_token}')">Copy link</button></div>
-      ${coMailLine(r,"emailed_pm_at",pm?.name)}`;
+      ${coMailLine(r,"emailed_pm_at",pm?.name)}
+      <p style="font-size:12px;color:var(--text3);margin-top:8px">Once ${esc(pm?.name||"the PM")} signs, Text customer, Email customer and Copy link show up here for the customer (and they're emailed automatically).</p>`;
   else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(coCusts(r).filter((c,i)=>!coCustSig(r,i)).map(c=>c.name).join(" & ")||"Customer")} sign${coCusts(r).filter((c,i)=>!coCustSig(r,i)).length>1?"":"s"}</p>
       <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${coCustTok(r,coNextCust(r))}','customer')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
-      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text it</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email it</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${coCustTok(r,coNextCust(r))}')">Copy link</button></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text customer</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email customer</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${coCustTok(r,coNextCust(r))}')">Copy link</button></div>
       ${r.email_note?coMailLine(r):""}
       <p style="font-size:12px;color:var(--text3);margin-top:8px">"On this device" opens the signing page so you can hand them the phone or iPad.</p>`;
   else if(r.status==="approved")actions=`<p class="section-label">Signed by everyone</p>
