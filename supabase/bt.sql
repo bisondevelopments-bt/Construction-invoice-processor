@@ -1271,3 +1271,4 @@ end $$;
 create or replace function public.bt_co_signers(p_id uuid) returns text language sql stable security definer set search_path = public as $$
   select string_agg(name, ' & ' order by role desc, signer) from public.bt_co_signatures where co_id = p_id
 $$;
+alter table public.bt_co_docs add column if not exists jt_doc_id text;   -- the signed copy filed in the home's Docs in Job Tracker (public.documents)

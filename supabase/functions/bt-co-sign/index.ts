@@ -113,6 +113,25 @@ async function notify(sb: Row, d: Row, x: Row, opt: { pdf?: Uint8Array; only?: n
   } catch (e) { return fail((e as Error).message || String(e)); }
 }
 
+// File the signed copy in the home's Docs in Job Tracker (Contracts, money document so field supervisors don't see it).
+async function fileInJobTracker(sb: Row, d: Row, bytes: Uint8Array) {
+  if (d.jt_doc_id) return d.jt_doc_id;
+  const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const key = "d-" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  const up = await sb.storage.from("documents").upload(hex, bytes, { contentType: "application/pdf", upsert: false });
+  if (up.error) throw up.error;
+  const id = `${d.job_id}/${key}`;
+  const names = custs(d).map((c: Row) => c.name).filter(Boolean).join(" & ");
+  const { error } = await sb.from("documents").insert({ id, doc_key: key, job_id: d.job_id, asset_id: hex, name: `Change order #${d.co_seq} (signed) - ${d.title}`.slice(0, 120),
+    category: "Contracts", mime_type: "application/pdf", size_bytes: bytes.length, sensitivity: "financial",
+    added: new Date().toLocaleDateString("en-CA", { timeZone: CT }), sort_order: Date.now(), app: "job-tracker",
+    source: { via: "buildtrack", addedBy: "BuildTrack change orders", fileName: `Change order ${d.co_seq}.pdf`,
+      summary: `${d.title}. ${money(d.total_price)}${d.days_added ? `, ${d.days_added > 0 ? "+" : ""}${d.days_added} days` : ""}. Signed by ${names}.` } });
+  if (error) { await sb.storage.from("documents").remove([hex]); throw error; }
+  await sb.from("bt_co_docs").update({ jt_doc_id: id }).eq("id", d.id);
+  return id;
+}
+
 function wrap(text: string, font: Row, size: number, width: number) {
   const out: string[] = [];
   for (const para of String(text || "").split(/\n/)) {
@@ -234,6 +253,7 @@ Deno.serve(async (req) => {
           const up = await sb.storage.from("documents").upload(path, bytes, { contentType: "application/pdf", upsert: true });
           if (!up.error) await sb.from("bt_co_docs").update({ pdf_asset_id: path }).eq("id", d.id);
           d.pdf_asset_id = up.error ? null : path;
+          try { d.jt_doc_id = await fileInJobTracker(sb, d, bytes); } catch (e) { console.error("job tracker", e); }
         } catch (e) { console.error("pdf", e); }
       }
       return json(view(d, role, await details(sb, d), f.idx));
@@ -249,6 +269,15 @@ Deno.serve(async (req) => {
     if (a.action === "notify") {
       if (!["pm", "customer"].includes(d.status)) return json({ sent: false, reason: "It isn't waiting on anyone" });
       return json(await notify(sb, d, await details(sb, d), { only: role === "customer" ? f.idx : undefined }));
+    }
+
+    if (a.action === "file") {
+      if (d.status !== "approved") return json({ message: "It isn't signed by everyone yet." }, 409);
+      if (d.jt_doc_id) return json({ ok: true, document_id: d.jt_doc_id, already: true });
+      let bytes: Uint8Array;
+      if (d.pdf_asset_id) { const { data, error } = await sb.storage.from("documents").download(d.pdf_asset_id); if (error) throw error; bytes = new Uint8Array(await data.arrayBuffer()); }
+      else bytes = await makePdf(d, await details(sb, d));
+      return json({ ok: true, document_id: await fileInJobTracker(sb, d, bytes) });
     }
 
     if (a.action === "pdf") {

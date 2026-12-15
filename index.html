@@ -3101,6 +3101,8 @@ function coDetailHTML(r){
   else if(r.status==="approved")actions=`<p class="section-label">Signed by everyone</p>
       ${r.pdf_asset_id?`<button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coPdf()"><i class="ti ti-download" style="margin-right:6px"></i>Download signed PDF</button>`:`<p style="font-size:13px;color:var(--text2)">The signed PDF is being made. Refresh in a moment.</p>`}
       <p style="font-size:12px;color:var(--text2)">${r.applied_at?`Budget updated ${new Date(r.applied_at).toLocaleDateString()}.`:"Budget update pending."}</p>
+      <p style="font-size:12px;color:${r.jt_doc_id?"var(--green-text)":"var(--text2)"}">${r.jt_doc_id?`<i class="ti ti-circle-check"></i> Filed in Job Tracker (Docs → Contracts).`
+        :`Not in Job Tracker yet. <button class="btn btn-sm" style="margin-left:4px" onclick="coFileJT('${coCustTok(r,0)}')">Add to Job Tracker</button>`}</p>
       <button class="btn btn-sm" style="width:100%;margin-top:4px" onclick="coCopy('${coCustTok(r,0)}')">Copy the customer's link (to download their copy)</button>`;
   else if(r.status==="declined")actions=`<p class="section-label">Not approved</p><p style="font-size:13px">${esc(r.declined_note||"The customer didn't leave a note.")}</p>`;
   return`<div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start">
@@ -3138,6 +3140,9 @@ function coMailLine(r,col,who){
   return r[col]?`<p style="font-size:12px;color:var(--green-text);margin-top:8px"><i class="ti ti-circle-check"></i> Emailed to ${esc(who||"")} ${new Date(r[col]).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</p>`:"";}
 async function coEmailNext(t){CO.msg="Sending…";coRender();const n=await coNotify(t);await coLoad();
   CO.msg=n.sent?`Emailed the signing link to ${n.to.join(", ")}.`:`!Couldn't email: ${n.reason}`;coRender();}
+async function coFileJT(t){const {data,error}=await sb.functions.invoke("bt-co-sign",{body:{action:"file",t}});
+  let m=error?.message;if(error){try{const j=await error.context.json();m=j.message||m;}catch(_){}}
+  await coLoad();coMsg(error?"!Couldn't file it: "+m:"Signed copy added to the home's Docs in Job Tracker.");}
 async function coPdf(){const r=CO.sel;try{const {data,error}=await sb.storage.from("documents").createSignedUrl(r.pdf_asset_id,300,{download:`CO-${r.co_seq} ${coHome(r.job_id)}.pdf`});if(error)throw error;location.href=data.signedUrl;}catch(e){coMsg("!"+e.message);}}
 async function coToDraft(){const r=CO.sel;if(!await uiConfirm("Change this change order? Any signatures are wiped and the old links stop working. It has to be signed again."))return;
   try{const d=await coRpc("bt_co_to_draft",{p_id:r.id});await coLoad();coEditStart(CO.rows.find(x=>x.id===r.id)||d);}catch(e){coMsg("!"+e.message);}}
