@@ -29,7 +29,7 @@ const IS_JOBS = t => t === "projects" || t === "project_summary";
 const COLS = {
   bt_invoices: "id job_id cost_code_id po_id vendor_id vendor invoice_number invoice_date due_date amount notes variance_code status payment_status paid_date invoice_group_id document_id file_asset_id queue_id source qb_id",
   bt_budget_lines: "id job_id cost_code_id budgeted_amount original_amount notes",
-  bt_change_orders: "id job_id cost_code_id co_number description original_amount change_amount new_amount approved_by approved_date",
+  bt_change_orders: "id job_id cost_code_id co_number description original_amount change_amount new_amount approved_by approved_date signer_name signed_at signature_file signed_by_staff",
   bt_purchase_orders: "id po_number job_id kind vendor_id vendor cost_code_id reason lines amount status requested_by notes source split_job_ids assigned_to",
   bt_inbox_queue: "id status channel received_at source file_asset_id file_name file_type submitted_by vendor invoice_number po_ref invoice_date due_date amount job_id cost_code_id line_items notes confidence reason po_id invoice_id decided_by decided_at reject_reason filed_at filed_by paid_by cleared_at",
   bt_cost_categories: "id code name sort_order active",
@@ -208,9 +208,9 @@ async function btDelete(table, id) {
 
 /* ---------- files: shared "documents" bucket ---------- */
 ASSETS = {
-  async upload(file) {
+  async upload(file, folder) {
     const ext = (file.name || "").split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
-    const id = "bt/" + crypto.randomUUID() + "." + ext;
+    const id = "bt/" + (folder ? folder.replace(/[^a-z0-9-]/gi, "") + "/" : "") + crypto.randomUUID() + "." + ext;
     const { error } = await sb.storage.from("documents").upload(id, file, { contentType: file.type || undefined, upsert: false });
     if (error) throw new Error(error.message);
     return { id, url: null, sizeBytes: file.size, contentType: file.type };

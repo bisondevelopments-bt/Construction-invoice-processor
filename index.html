@@ -241,6 +241,39 @@
   .ap-vgrid label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:15px;cursor:pointer}
   .ap-vgrid input{width:18px;height:18px;min-height:0}
   /* Dialogs and PDF pages */
+  /* Change order signing */
+  .co-signbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;font:700 15px var(--font);border-radius:var(--radius);border:0;background:var(--yellow);color:#1D2733;cursor:pointer;min-height:48px}
+  .co-signbtn:disabled{background:var(--bg2);color:var(--text3);cursor:not-allowed}
+  .co-signbtn:focus-visible,.co-sig:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .co-sig{display:inline-flex;align-items:center;gap:5px;font:600 12px var(--font);padding:5px 9px;border-radius:999px;border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+  .co-sig.on{background:var(--green-bg);color:var(--green-text);border-color:transparent}
+  .cos{position:fixed;inset:0;z-index:3000;background:rgba(14,19,23,.6);display:flex;align-items:center;justify-content:center;padding:16px;color-scheme:light}
+  .cos-card{background:#fff;color:#1D2733;border-radius:12px;width:min(760px,100%);max-height:100%;overflow:auto;padding:22px 22px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:var(--font)}
+  .cos-top{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:3px solid #F5B700}
+  .cos-b{width:36px;height:36px;flex:none;border-radius:6px;background:#F5B700;display:grid;place-items:center;font:700 21px var(--head)}
+  .cos-k{margin:0;font-size:13px;color:#5C6975}
+  .cos-top h2{margin:0;font:700 24px/1.15 var(--head)}
+  .cos-sum{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;margin:14px 0 6px}
+  .cos-desc{margin:0;font-size:17px;line-height:1.45}
+  .cos-amt{text-align:right;flex:none}.cos-amt span{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#5C6975}
+  .cos-amt strong{font:700 26px var(--head);font-variant-numeric:tabular-nums}
+  .cos-legal{margin:6px 0 12px;font-size:14px;color:#5C6975}
+  .cos-lbl{display:block;font-size:14px;font-weight:600;color:#5C6975;margin-bottom:4px}
+  .cos-in{width:100%;font:17px var(--font);padding:10px 12px;border:1px solid #BCC5C1;border-radius:6px;min-height:46px;color:#1D2733;background:#fff}
+  .cos-in:focus{outline:3px solid #F5B700;outline-offset:1px;border-color:#1D2733}
+  .cos-padwrap{position:relative;margin-top:12px;height:clamp(180px,36vh,300px);border:1px dashed #BCC5C1;border-radius:8px;background:#FBFBF8}
+  .cos-padwrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;z-index:2}
+  .cos-line{position:absolute;left:24px;right:24px;bottom:26%;border-bottom:1.5px solid #7F8B95;z-index:1}
+  .cos-line span{position:absolute;left:0;bottom:4px;font-size:20px;color:#7F8B95}
+  .cos-hint{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#7F8B95;font-size:18px;pointer-events:none;transition:opacity .15s;z-index:1}
+  .cos-err{color:#B83227;font-size:14px;min-height:1.2em;margin:8px 0 0}
+  .cos-btns{display:flex;gap:10px;margin-top:8px}
+  .cos-btns button{min-height:50px;border-radius:8px;font:700 16px var(--font);cursor:pointer;padding:0 18px}
+  .cos-ghost{background:#fff;border:1px solid #BCC5C1;color:#1D2733}
+  .cos-go{flex:1;border:0;background:#2E7D4F;color:#fff}.cos-go:disabled{background:#E7EAE8;color:#7F8B95;cursor:not-allowed}
+  .cos-btns button:focus-visible{outline:3px solid #2F5F8A;outline-offset:2px}
+  @media(max-width:600px){.cos{padding:0}.cos-card{border-radius:0;height:100%;max-height:none;padding:16px 14px calc(14px + env(safe-area-inset-bottom))}
+    .cos-sum{flex-direction:column;gap:6px}.cos-amt{text-align:left}.cos-padwrap{height:clamp(170px,32vh,260px)}.cos-btns button{padding:0 14px}}
   .bt-modal{position:fixed;inset:0;background:rgba(20,26,32,.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
   .bt-modal-card{background:var(--bg);color:var(--text);border-radius:10px;padding:20px 22px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
   .bt-modal-msg{white-space:pre-wrap;font-size:16px;line-height:1.5;margin:0 0 16px}
@@ -2991,9 +3024,11 @@ async function buildCO(){
         </div>
       </div>
 
-      <button class="btn-success" id="co-save-btn" ${!canSave||s.saving?"disabled":""} onclick="saveCO()" style="width:100%;padding:12px;font-size:14px;font-weight:600;background:${canSave?"var(--green)":"var(--bg2)"};color:${canSave?"#fff":"var(--text3)"}">
-        ${s.saving?"Saving…":"✓ Apply change order"}
+      <button class="co-signbtn" id="co-sign-btn" ${!canSave||s.saving?"disabled":""} onclick="saveCO(true)"><i class="ti ti-edit"></i>${s.saving?"Saving…":"Apply & get signature"}</button>
+      <button class="btn-success" id="co-save-btn" ${!canSave||s.saving?"disabled":""} onclick="saveCO()" style="width:100%;padding:11px;font-size:14px;font-weight:600;margin-top:8px;background:${canSave?"var(--bg)":"var(--bg2)"};color:${canSave?"var(--text)":"var(--text3)"};border:1px solid var(--border2)">
+        ${s.saving?"Saving…":"Apply without a signature"}
       </button>
+      <p style="font-size:12px;color:var(--text3);margin-top:6px">Signing opens a screen the buyer signs with a finger. You can also get a signature later from the history.</p>
     </div>
 
     <!-- RIGHT: Project CO history summary -->
@@ -3029,7 +3064,7 @@ async function loadCOHistoryPanel(projId){
   const panel=document.getElementById("co-history-panel");
   if(!panel)return;
   try{
-    const rows=await sbGet(`change_orders?project_id=eq.${projId}&order=created_at.desc&select=id,cost_code_id,description,original_amount,change_amount,new_amount,co_number,approved_by,approved_date,created_at&limit=20`);
+    const rows=await sbGet(`change_orders?project_id=eq.${projId}&order=created_at.desc&select=id,cost_code_id,description,original_amount,change_amount,new_amount,co_number,approved_by,approved_date,created_at,signer_name,signed_at&limit=20`);
     if(rows.length===0){panel.innerHTML=`<div style="padding:2rem;text-align:center;color:var(--text3);font-size:13px">No change orders yet for this project.</div>`;return;}
     panel.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
       <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">
@@ -3038,6 +3073,7 @@ async function loadCOHistoryPanel(projId){
         <th style="padding:8px 12px;text-align:right;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Change</th>
         <th style="padding:8px 12px;text-align:right;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">New total</th>
         <th style="padding:8px 12px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Date</th>
+        <th style="padding:8px 12px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Signature</th>
       </tr></thead>
       <tbody>${rows.map((r,i)=>{
         const code=DB.codes.find(c=>c.id===r.cost_code_id);
@@ -3048,6 +3084,7 @@ async function loadCOHistoryPanel(projId){
           <td style="padding:8px 12px;text-align:right;font-weight:600;color:${delta>0?"var(--amber-text)":delta<0?"var(--green-text)":"var(--text)"}">${delta>=0?"+":""}${fmt(delta,2)}</td>
           <td style="padding:8px 12px;text-align:right;font-weight:600">${fmt(r.new_amount,2)}</td>
           <td style="padding:8px 12px;color:var(--text2);white-space:nowrap">${r.approved_date||r.created_at?.split("T")[0]||"—"}</td>
+          <td style="padding:6px 12px">${coSigCell(r)}</td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>`;
@@ -3059,7 +3096,7 @@ async function loadCOHistory(){
   if(!el)return;
   try{
     const filter=coState.historyProjId?`project_id=eq.${coState.historyProjId}&`:"";
-    const rows=await sbGet(`change_orders?${filter}order=created_at.desc&select=id,project_id,cost_code_id,description,original_amount,change_amount,new_amount,co_number,approved_by,approved_date,created_at`);
+    const rows=await sbGet(`change_orders?${filter}order=created_at.desc&select=id,project_id,cost_code_id,description,original_amount,change_amount,new_amount,co_number,approved_by,approved_date,created_at,signer_name,signed_at`);
     if(rows.length===0){el.innerHTML=`<div class="surface" style="text-align:center;padding:3rem;color:var(--text2);font-size:13px">No change orders found.</div>`;return;}
 
     // Group by project
@@ -3086,6 +3123,7 @@ async function loadCOHistory(){
           <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">New total</th>
           <th style="padding:8px 14px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Approved by</th>
           <th style="padding:8px 14px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Date</th>
+          <th style="padding:8px 14px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">Signature</th>
         </tr></thead>
         <tbody>${cos.map((r,i)=>{
           const code=DB.codes.find(c=>c.id===r.cost_code_id);
@@ -3099,6 +3137,7 @@ async function loadCOHistory(){
             <td style="padding:10px 14px;text-align:right;font-weight:700">${fmt(r.new_amount,2)}</td>
             <td style="padding:10px 14px;color:var(--text2)">${r.approved_by||"—"}</td>
             <td style="padding:10px 14px;color:var(--text2);white-space:nowrap">${r.approved_date||r.created_at?.split("T")[0]||"—"}</td>
+            <td style="padding:6px 14px">${coSigCell(r)}</td>
           </tr>`;
         }).join("")}</tbody>
       </table>
@@ -3106,62 +3145,235 @@ async function loadCOHistory(){
   }catch(e){el.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${e.message}</div>`;}
 }
 
-async function saveCO(){
+// Works out the change against the budget line as it stands right now.
+async function coCalc(){
   const s=coState;
-  coState.saving=true;coState.error="";coState.success="";
+  const blRows=await sbGet(`budget_lines?project_id=eq.${s.selProjId}&cost_code_id=eq.${s.selCodeId}&select=id,budgeted_amount&limit=1`);
+  if(!blRows.length)throw new Error("No budget line found for this cost code. Import a budget estimate first.");
+  const blId=blRows[0].id;
+  const originalAmt=Number(blRows[0].budgeted_amount);
+  const changeAmt=s.changeType==="adjust"
+    ?(parseFloat(s.changeAmt)||0)
+    :((parseFloat(s.newTotal)||0)-originalAmt);
+  const newAmt=originalAmt+changeAmt;
+  if(changeAmt===0)throw new Error("Change amount is zero — no update needed.");
+  if(newAmt<0)throw new Error("New budget total would be negative. Check the adjustment amount.");
+  return {blId,originalAmt,changeAmt,newAmt};
+}
+// Logs the change order and moves the budget line. Returns the saved change order.
+async function coCommit(c){
+  const s=coState;
+  const saved=await sbPost("change_orders",{
+    project_id:s.selProjId,
+    cost_code_id:s.selCodeId,
+    description:s.description.trim(),
+    original_amount:c.originalAmt,
+    change_amount:c.changeAmt,
+    new_amount:c.newAmt,
+    co_number:s.coNumber.trim()||null,
+    approved_by:s.approvedBy.trim()||null,
+    approved_date:s.approvedDate||null,
+  });
+  const patchRes=await sbFetch(`${SURL}/rest/v1/budget_lines?id=eq.${c.blId}`,{
+    method:"PATCH",
+    headers:{...SH,"Prefer":"return=minimal"},
+    body:JSON.stringify({budgeted_amount:c.newAmt}),
+  });
+  if(!patchRes.ok){const d=await patchRes.json().catch(()=>({}));throw new Error(d.message||patchRes.statusText);}
+  return Array.isArray(saved)?saved[0]:saved;
+}
+function coAppliedMsg(c){
+  const code=DB.codes.find(x=>x.id===coState.selCodeId);
+  const proj=DB.projects.find(p=>p.id===coState.selProjId);
+  return `Change order applied. <strong>${esc(code?.name||"Cost code")}</strong> on <strong>${esc(proj?.address||"project")}</strong> updated from ${fmt(c.originalAmt,2)} → ${fmt(c.newAmt,2)} (${c.changeAmt>=0?"+":""}${fmt(c.changeAmt,2)}).`;
+}
+function coResetForm(){
+  coState.selCodeId="";coState.selCatId="";coState.changeAmt="";coState.newTotal="";
+  coState.description="";coState.coNumber="";coState.approvedBy="";coState.approvedDate="";
+}
+
+async function saveCO(withSign){
+  const s=coState;
+  coState.error="";coState.success="";
+  if(withSign){
+    // The buyer signs first; nothing is saved until they tap Accept & sign.
+    let c;
+    try{c=await coCalc();}catch(e){coState.error=e.message;buildCO();return;}
+    const proj=DB.projects.find(p=>p.id===s.selProjId);
+    let saved=null;   // kept so a retry after a failed signature never logs the change order twice
+    coSignOpen({address:proj?.address||"",coNumber:s.coNumber.trim(),description:s.description.trim(),amount:c.changeAmt,signer:s.approvedBy.trim()},async({name,blob})=>{
+      const file=await coUploadSig(blob);
+      if(!saved)saved=await coCommit(c);
+      try{await coSignRpc(saved.id,name,file);}
+      catch(e){throw new Error("The change order was saved, but the signature didn't: "+e.message+" Try again, or close and use Get signature in the history.");}
+      coSignClose();
+      coState.success=coAppliedMsg(c)+` Signed by <strong>${esc(name)}</strong>.`;
+      coResetForm();buildCO();
+    },()=>{if(saved){coState.success=coAppliedMsg(c)+" Not signed yet — use Get signature in the history.";coResetForm();buildCO();}});
+    return;
+  }
+  coState.saving=true;
   const btn=document.getElementById("co-save-btn");
   if(btn){btn.disabled=true;btn.textContent="Saving…";}
-
   try{
-    // Get current budget amount
-    const blRows=await sbGet(`budget_lines?project_id=eq.${s.selProjId}&cost_code_id=eq.${s.selCodeId}&select=id,budgeted_amount&limit=1`);
-    if(!blRows.length)throw new Error("No budget line found for this cost code. Import a budget estimate first.");
-
-    const blId=blRows[0].id;
-    const originalAmt=Number(blRows[0].budgeted_amount);
-    const changeAmt=s.changeType==="adjust"
-      ?(parseFloat(s.changeAmt)||0)
-      :((parseFloat(s.newTotal)||0)-originalAmt);
-    const newAmt=originalAmt+changeAmt;
-
-    if(changeAmt===0)throw new Error("Change amount is zero — no update needed.");
-    if(newAmt<0)throw new Error("New budget total would be negative. Check the adjustment amount.");
-
-    // 1. Log the change order
-    await sbPost("change_orders",{
-      project_id:s.selProjId,
-      cost_code_id:s.selCodeId,
-      description:s.description.trim(),
-      original_amount:originalAmt,
-      change_amount:changeAmt,
-      new_amount:newAmt,
-      co_number:s.coNumber.trim()||null,
-      approved_by:s.approvedBy.trim()||null,
-      approved_date:s.approvedDate||null,
-    });
-
-    // 2. Update the budget line
-    const patchRes=await sbFetch(`${SURL}/rest/v1/budget_lines?id=eq.${blId}`,{
-      method:"PATCH",
-      headers:{...SH,"Prefer":"return=minimal"},
-      body:JSON.stringify({budgeted_amount:newAmt}),
-    });
-    if(!patchRes.ok){const d=await patchRes.json().catch(()=>({}));throw new Error(d.message||patchRes.statusText);}
-
-    const code=DB.codes.find(c=>c.id===s.selCodeId);
-    const proj=DB.projects.find(p=>p.id===s.selProjId);
-    coState.success=`Change order applied. <strong>${code?.name||"Cost code"}</strong> on <strong>${proj?.address||"project"}</strong> updated from ${fmt(originalAmt,2)} → ${fmt(newAmt,2)} (${changeAmt>=0?"+":""}${fmt(changeAmt,2)}).`;
-
-    // Reset form fields but keep project selection
-    coState.selCodeId="";coState.selCatId="";coState.changeAmt="";coState.newTotal="";
-    coState.description="";coState.coNumber="";coState.approvedBy="";coState.approvedDate="";
-
+    const c=await coCalc();
+    await coCommit(c);
+    coState.success=coAppliedMsg(c);
+    coResetForm();
   }catch(e){
     coState.error=e.message;
   }finally{
     coState.saving=false;
     buildCO();
   }
+}
+
+// ── Change order signatures ─────────────────────────────────────────────────
+function coSigCell(r){
+  if(r.signed_at)return`<button class="co-sig on" onclick="coViewSigned('${r.id}')" title="Signed ${esc(new Date(r.signed_at).toLocaleString())}. Open the signed copy."><i class="ti ti-circle-check"></i>${esc(r.signer_name||"Signed")}</button>`;
+  return`<button class="co-sig" onclick="coSignExisting('${r.id}')"><i class="ti ti-edit"></i>Get signature</button>`;
+}
+async function coUploadSig(blob){
+  const f=new File([blob],"signature.png",{type:"image/png"});
+  const a=await ASSETS.upload(f,"change-orders");
+  return a.id;
+}
+async function coSignRpc(id,name,file){
+  const {error}=await sb.rpc("bt_sign_change_order",{p_id:id,p_signer:name,p_file:file});
+  if(error)throw new Error(error.message);
+  btReload("change_orders");
+}
+async function coSignExisting(id){
+  try{
+    const [r]=await sbGet(`change_orders?id=eq.${id}&select=*`);
+    if(!r)throw new Error("Change order not found.");
+    if(r.signed_at){coViewSigned(id);return;}
+    const proj=DB.projects.find(p=>p.id===r.project_id);
+    coSignOpen({address:proj?.address||"",coNumber:r.co_number||"",description:r.description,amount:Number(r.change_amount),signer:r.approved_by||""},async({name,blob})=>{
+      const file=await coUploadSig(blob);
+      await coSignRpc(id,name,file);
+      coSignClose();
+      coState.error="";coState.success=`Change order ${esc(r.co_number||"")} signed by <strong>${esc(name)}</strong>.`;
+      buildCO();
+    });
+  }catch(e){coState.error=e.message;coState.success="";buildCO();}
+}
+async function coViewSigned(id){
+  const w=window.open("","_blank");
+  try{
+    const [r]=await sbGet(`change_orders?id=eq.${id}&select=*`);
+    if(!r||!r.signed_at)throw new Error("This change order isn't signed yet.");
+    const url=await btFileUrl(r.signature_file);
+    const proj=DB.projects.find(p=>p.id===r.project_id);
+    const amt=Number(r.change_amount);
+    const html=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Change order ${esc(r.co_number||"")} — ${esc(proj?.address||"")}</title>
+<style>body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1D2733;background:#fff;margin:0;padding:32px 20px}
+main{max-width:680px;margin:0 auto}.top{display:flex;align-items:center;gap:12px;border-bottom:3px solid #F5B700;padding-bottom:14px}
+.b{width:38px;height:38px;border-radius:6px;background:#F5B700;display:grid;place-items:center;font:700 22px system-ui}
+h1{font-size:24px;margin:0}.k{color:#5C6975;margin:0;font-size:14px}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:22px 0}
+dt{color:#5C6975}dd{margin:0;font-weight:600}.sig{margin-top:28px;border-bottom:1px solid #1D2733;padding-bottom:4px}.sig img{max-width:100%;height:auto;max-height:180px;display:block}
+.cap{display:flex;justify-content:space-between;font-size:14px;color:#5C6975;margin-top:6px;gap:12px;flex-wrap:wrap}.legal{font-size:14px;color:#5C6975;margin-top:22px}
+button{font:inherit;font-weight:700;margin-top:28px;padding:12px 18px;border:0;border-radius:6px;background:#F5B700;color:#1D2733;cursor:pointer}@media print{button{display:none}body{padding:0}}</style></head>
+<body><main><div class="top"><div class="b">B</div><div><p class="k">Bison Developments</p><h1>Change order${r.co_number?" "+esc(r.co_number):""}</h1></div></div>
+<dl><dt>Home</dt><dd>${esc(proj?.address||"—")}</dd><dt>Change</dt><dd>${esc(r.description)}</dd><dt>Amount</dt><dd>${amt>=0?"+":""}${fmt(amt,2)}</dd>${r.approved_date?`<dt>Approved date</dt><dd>${esc(r.approved_date)}</dd>`:""}</dl>
+<p class="legal">By signing below, the signer approved this change order and the amount shown.</p>
+<div class="sig"><img src="${url}" alt="Signature of ${esc(r.signer_name)}"></div>
+<div class="cap"><span>${esc(r.signer_name)}</span><span>Signed ${esc(new Date(r.signed_at).toLocaleString("en-US",{dateStyle:"long",timeStyle:"short"}))}</span></div>
+<button onclick="print()">Print or save as PDF</button></main></body></html>`;
+    if(w){w.document.open();w.document.write(html);w.document.close();}
+  }catch(e){if(w)w.close();coState.error=e.message;coState.success="";buildCO();}
+}
+
+// The signing screen: full screen, always light, big pad for a finger.
+// onSign({name,blob}) does the saving; if it throws, the message shows and the buyer can try again.
+let coPad=null;
+function coSignClose(){
+  if(!coPad)return;
+  window.removeEventListener("resize",coPad.resize);document.removeEventListener("keydown",coPad.key);
+  coPad.el.remove();document.body.style.overflow=coPad.overflow;
+  coPad.lastFocus?.focus?.();coPad=null;
+}
+function coSignOpen(info,onSign,onCancel){
+  coSignClose();
+  const el=document.createElement("div");
+  el.className="cos";el.id="co-sign";
+  const today=new Date().toLocaleDateString("en-US",{dateStyle:"long"});
+  el.innerHTML=`<div class="cos-card" role="dialog" aria-modal="true" aria-labelledby="cos-h">
+    <div class="cos-top"><span class="cos-b">B</span><div><p class="cos-k">Bison Developments · Change order${info.coNumber?" "+esc(info.coNumber):""}</p><h2 id="cos-h">${esc(info.address)}</h2></div></div>
+    <div class="cos-sum">
+      <p class="cos-desc">${esc(info.description)}</p>
+      <div class="cos-amt"><span>Amount</span><strong>${info.amount>=0?"+":""}${fmt(info.amount,2)}</strong></div>
+    </div>
+    <p class="cos-legal">By signing below, I approve this change order and the amount shown. ${esc(today)}.</p>
+    <label class="cos-lbl" for="cos-name">Printed name</label>
+    <input id="cos-name" class="cos-in" autocomplete="off" value="${esc(info.signer||"")}">
+    <div class="cos-padwrap">
+      <canvas id="cos-pad" aria-label="Signature area. Sign with your finger."></canvas>
+      <div class="cos-line" aria-hidden="true"><span>✕</span></div>
+      <p class="cos-hint" id="cos-hint" aria-hidden="true">Sign here with your finger</p>
+    </div>
+    <p class="cos-err" id="cos-err" role="alert"></p>
+    <div class="cos-btns">
+      <button type="button" class="cos-ghost" id="cos-cancel">Cancel</button>
+      <button type="button" class="cos-ghost" id="cos-clear">Clear</button>
+      <button type="button" class="cos-go" id="cos-ok" disabled>Accept &amp; sign</button>
+    </div>
+  </div>`;
+  const overflow=document.body.style.overflow;
+  document.body.appendChild(el);document.body.style.overflow="hidden";
+  const cv=el.querySelector("#cos-pad"),ctx=cv.getContext("2d");
+  const nameIn=el.querySelector("#cos-name"),ok=el.querySelector("#cos-ok"),err=el.querySelector("#cos-err"),hint=el.querySelector("#cos-hint");
+  let strokes=[],cur=null,busy=false;   // points stored 0..1 so a turn of the tablet redraws, not wipes
+  const pts=()=>strokes.reduce((n,s)=>n+s.length,0);
+  const refresh=()=>{ok.disabled=busy||nameIn.value.trim().length<2||pts()<8;hint.style.opacity=strokes.length?0:1;};
+  function draw(){
+    const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;
+    ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,r.width,r.height);
+    ctx.strokeStyle="#111a24";ctx.lineWidth=2.6;ctx.lineCap="round";ctx.lineJoin="round";
+    for(const s of strokes){
+      ctx.beginPath();
+      s.forEach((p,i)=>{const x=p[0]*r.width,y=p[1]*r.height;
+        if(i===0){ctx.moveTo(x,y);ctx.lineTo(x+.01,y);}
+        else{const q=s[i-1],qx=q[0]*r.width,qy=q[1]*r.height;ctx.quadraticCurveTo(qx,qy,(qx+x)/2,(qy+y)/2);}
+      });
+      ctx.stroke();
+    }
+  }
+  function resize(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);draw();}
+  const at=e=>{const r=cv.getBoundingClientRect();return[Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))];};
+  cv.addEventListener("pointerdown",e=>{if(busy)return;e.preventDefault();cv.setPointerCapture(e.pointerId);cur=[at(e)];strokes.push(cur);draw();refresh();});
+  cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();
+    const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];evs.forEach(x=>cur.push(at(x)));draw();});
+  const up=()=>{cur=null;refresh();};
+  cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+  nameIn.addEventListener("input",refresh);
+  el.querySelector("#cos-clear").onclick=()=>{if(busy)return;strokes=[];draw();refresh();err.textContent="";};
+  const cancel=()=>{if(busy)return;coSignClose();onCancel&&onCancel();};
+  el.querySelector("#cos-cancel").onclick=cancel;
+  const key=e=>{if(e.key==="Escape")cancel();};
+  ok.onclick=async()=>{
+    if(ok.disabled)return;
+    // A clean copy for the record: dark ink on white, cropped to the signature with a margin.
+    const r=cv.getBoundingClientRect(),W=1200,H=Math.round(W*r.height/r.width);
+    const out=document.createElement("canvas");out.width=W;out.height=H;const o=out.getContext("2d");
+    o.fillStyle="#fff";o.fillRect(0,0,W,H);o.strokeStyle="#111a24";o.lineWidth=5;o.lineCap="round";o.lineJoin="round";
+    for(const s of strokes){o.beginPath();s.forEach((p,i)=>{const x=p[0]*W,y=p[1]*H;
+      if(i===0){o.moveTo(x,y);o.lineTo(x+.01,y);}else{const q=s[i-1];o.quadraticCurveTo(q[0]*W,q[1]*H,(q[0]*W+x)/2,(q[1]*H+y)/2);}});o.stroke();}
+    const all=strokes.flat(),pad=24;
+    const x0=Math.max(0,Math.min(...all.map(p=>p[0]))*W-pad),x1=Math.min(W,Math.max(...all.map(p=>p[0]))*W+pad);
+    const y0=Math.max(0,Math.min(...all.map(p=>p[1]))*H-pad),y1=Math.min(H,Math.max(...all.map(p=>p[1]))*H+pad);
+    const crop=document.createElement("canvas");crop.width=Math.round(x1-x0);crop.height=Math.round(y1-y0);
+    crop.getContext("2d").drawImage(out,x0,y0,x1-x0,y1-y0,0,0,crop.width,crop.height);
+    const blob=await new Promise(res=>crop.toBlob(res,"image/png"));
+    busy=true;err.textContent="";ok.textContent="Saving…";refresh();
+    try{await onSign({name:nameIn.value.trim(),blob});}
+    catch(e){busy=false;ok.innerHTML="Accept &amp; sign";err.textContent=e.message;refresh();}
+  };
+  coPad={el,resize,key,overflow,lastFocus:document.activeElement};
+  window.addEventListener("resize",resize);document.addEventListener("keydown",key);
+  resize();refresh();
+  setTimeout(()=>{if(!nameIn.value)nameIn.focus();},60);
 }
 
 async function markInvoicePaid(invoiceId, projectId, costCode, costCodeName){
