@@ -50,6 +50,8 @@ function view(d: Row, role: string, x: Row) {
     declined_note: d.status === "declined" ? d.declined_note || "" : "",
     signatures: x.sigs.map((s: Row) => ({ role: s.role, name: s.name, signed_at: s.signed_at, image: s.image })),
     fingerprint: (d.doc_hash || "").slice(0, 16), has_pdf: !!d.pdf_asset_id,
+    // the PM's page can hand the device straight to the customer once the PM has signed
+    next_token: role === "pm" && d.status === "customer" ? d.cust_token : undefined,
   };
 }
 

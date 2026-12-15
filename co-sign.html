@@ -65,7 +65,7 @@ input:focus,textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 
 <script>
 const CFG=window.BT_CONFIG||{};
 const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-co-sign";
-const T=new URLSearchParams(location.search).get("t")||"";
+const Q=new URLSearchParams(location.search),T=Q.get("t")||"",THEN=Q.get("then")||"";
 const S={co:null,msg:"",busy:false,declining:false,ink:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>(Number(n)<0?"-$":"$")+Math.abs(Number(n||0)).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -122,9 +122,10 @@ function draw(){
     ${c.has_pdf?`<button class="big" onclick="pdf()">Download the signed copy</button>`:`<p class="dim">The signed copy will be ready in a moment.</p>`}</div>`;
   else if(c.status==="declined")top=`<div class="msg info">This change order was not approved${c.declined_note?`: “${esc(c.declined_note)}”`:""}. Bison Developments will follow up.</div>`;
   else if(c.role==="customer"&&c.status==="pm")top=`<div class="msg info">This change order isn't ready for your signature yet.</div>`;
-  else if(c.role==="pm"&&c.status==="customer")top=`<div class="msg ok">You signed. It's waiting on ${esc(c.customer||"the customer")} now.</div>`;
+  else if(c.role==="pm"&&c.status==="customer")top=`<div class="msg ok">You signed. It's waiting on ${esc(c.customer||"the customer")} now.</div>
+    ${c.next_token?`<div class="paper"><p class="dim" style="margin-bottom:10px">Is ${esc(c.customer||"the customer")} with you? Hand them this device.</p><button class="big" onclick="toCustomer()">Customer signs now</button></div>`:""}`;
   else if(c.status==="draft")top=`<div class="msg info">This change order is being updated. You'll get a new link.</div>`;
-  else if(c.can_sign)top=`<p class="dim" style="padding:0 4px">${c.role==="pm"?"Review the change order, then sign below. The customer signs next.":"Please review this change to your home, then sign at the bottom."}</p>`;
+  else if(c.can_sign)top=`<p class="dim" style="padding:0 4px">${c.role==="pm"?(THEN==="customer"?"PM signs first. Right after, this page switches over for the customer to sign.":"Review the change order, then sign below. The customer signs next."):"Please review this change to your home, then sign at the bottom."}</p>`;
   app.innerHTML=(S.msg?`<div class="msg err">${esc(S.msg)}</div>`:"")+top+docHTML(c)+(c.can_sign?signHTML(c):"")+(c.fingerprint?`<p class="fp">Document ID ${esc(c.fingerprint)}</p>`:"");
   if(c.can_sign&&!S.declining)setupPad();
 }
@@ -160,7 +161,9 @@ async function sign(){
   const image=sigPNG();if(!image){S.msg="Sign in the box with your finger.";return flash();}
   S.busy=true;document.getElementById("go").disabled=true;document.getElementById("go").textContent="Signing…";
   try{S.co=await call({action:"sign",name,image,agree:true});S.msg="";}catch(e){S.msg=e.message;}
-  S.busy=false;draw();scrollTo(0,0);
+  S.busy=false;
+  if(THEN==="customer"&&S.co?.next_token)return toCustomer();
+  draw();scrollTo(0,0);
 }
 function flash(){const m=document.querySelector(".msg.err");if(m)m.remove();const el=document.createElement("div");el.className="msg err";el.textContent=S.msg;document.getElementById("go").before(el);}
 async function decline(){
@@ -168,6 +171,7 @@ async function decline(){
   try{S.co=await call({action:"decline",note});S.declining=false;S.msg="";}catch(e){S.msg=e.message;}
   S.busy=false;draw();scrollTo(0,0);
 }
+function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token;}
 async function pdf(){try{const {url}=await call({action:"pdf"});location.href=url;}catch(e){S.msg=e.message;draw();}}
 (async()=>{
   if(!T){S.msg="This link is missing its code. Ask Bison Developments to send it again.";return draw();}

@@ -3015,6 +3015,8 @@ function coDetailHTML(r){
   let actions="";
   if(r.status==="pm")actions=`<p class="section-label">Step 1 · ${esc(pm?.name||"PM")} signs</p>
       <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.pm_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>PM signs on this device</button>
+      <button class="btn" style="width:100%;margin-bottom:8px;font-weight:600" onclick="coOpenSign('${r.pm_token}','customer')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
+      <p style="font-size:12px;color:var(--text3);margin:-2px 0 10px">Both on this device: the PM signs first, then it switches over for the customer.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('pm')">Text PM</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email PM</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.pm_token}')">Copy link</button></div>
       ${coMailLine(r,"emailed_pm_at",pm?.name)}`;
   else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(r.customer_name||"Customer")} signs</p>
@@ -3050,7 +3052,7 @@ function coDetailHTML(r){
       ${can&&["pm","customer","declined"].includes(r.status)?`<button class="btn btn-sm" style="width:100%;color:var(--red-text)" onclick="coVoid()"><i class="ti ti-x" style="margin-right:4px"></i>Void</button>`:""}
     </div></div>`;
 }
-function coOpenSign(t){if(!t)return;window.open(coLink(t),"_blank","noopener");CO.msg="Signing page opened. This screen updates when you come back.";coRender();}
+function coOpenSign(t,then){if(!t)return;window.open(coLink(t)+(then?"&then="+then:""),"_blank","noopener");CO.msg="Signing page opened. This screen updates when you come back.";coRender();}
 async function coCopy(t){try{await navigator.clipboard.writeText(coLink(t));coMsg("Link copied.");}catch(_){window.prompt("Copy this link:",coLink(t));}}
 function coSmsUrl(phone,body){return`sms:${phone?encodeURIComponent(phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
 function coText(role){const r=CO.sel;if(!r)return;
