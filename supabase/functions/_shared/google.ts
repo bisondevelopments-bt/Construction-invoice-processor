@@ -67,3 +67,30 @@ export async function driveUpload(tok: string, folder: string, name: string, mim
   })).json();
   return { id: j.id as string, link: (j.webViewLink as string) || `https://drive.google.com/file/d/${j.id}/view` };
 }
+
+// Send an email from the connected Bison Gmail. Optional attachments: [{ name, type, bytes }].
+export async function gmailSend(tok: string, to: string[], subject: string, body: string, attach: { name: string; type: string; bytes: Uint8Array }[] = []) {
+  const b64 = (x: string) => btoa(unescape(encodeURIComponent(x)));
+  const bin64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s).replace(/.{76}/g, "$&\r\n"); };
+  const head = [`To: ${to.join(", ")}`, `Subject: =?UTF-8?B?${b64(subject)}?=`, "MIME-Version: 1.0"];
+  let mime: string;
+  if (!attach.length) mime = [...head, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(body)].join("\r\n");
+  else {
+    const bd = "bt" + crypto.randomUUID().replace(/-/g, "");
+    mime = [...head, `Content-Type: multipart/mixed; boundary="${bd}"`, "", `--${bd}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(body),
+      ...attach.flatMap((a) => [`--${bd}`, `Content-Type: ${a.type}; name="${a.name}"`, `Content-Disposition: attachment; filename="${a.name}"`, "Content-Transfer-Encoding: base64", "", bin64(a.bytes)]),
+      `--${bd}--`].join("\r\n");
+  }
+  const raw = b64url(mime);
+  const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ raw }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Gmail said: " + (j?.error?.message || r.status));
+  return j;
+}
+function b64url(s: string) {
+  const u = new TextEncoder().encode(s); let bin = "";
+  for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}

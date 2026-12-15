@@ -1189,3 +1189,6 @@ begin
 end $$;
 revoke all on function public.bt_co_apply(uuid) from public, anon, authenticated;
 grant execute on function public.bt_co_apply(uuid) to service_role;
+alter table public.bt_co_docs add column if not exists emailed_pm_at timestamptz;
+alter table public.bt_co_docs add column if not exists emailed_customer_at timestamptz;
+alter table public.bt_co_docs add column if not exists email_note text;   -- the last emailing problem, shown in BuildTrack

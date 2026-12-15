@@ -4,10 +4,12 @@
 //   { action: "read", t }                        → what to show: the change order, who has signed, can I sign
 //   { action: "sign", t, name, image, agree }    → records the drawn signature (PNG data URL) with name, time, IP, device
 //   { action: "decline", t, note }               → the customer says no
+//   { action: "notify", t }                      → emails the link to whoever signs next (PM, then customer) from the Bison Gmail
 //   { action: "pdf", t }                         → a short-lived link to the signed PDF (once both have signed)
 // When the customer signs: status approved, the budget moves (bt_co_apply) and the signed PDF is made and kept.
 import { admin, cors, json } from "../_shared/qbo.ts";
 import { PDFDocument, rgb, StandardFonts } from "npm:pdf-lib@1.17.1";
+import { gConnection, gmailSend } from "../_shared/google.ts";
 
 // deno-lint-ignore no-explicit-any
 type Row = any;
@@ -16,6 +18,7 @@ const money = (n: unknown) => (Number(n) < 0 ? "-$" : "$") + Math.abs(Number(n |
 const CT = "America/Chicago";
 const when = (s: string) => new Date(s).toLocaleString("en-US", { timeZone: CT, dateStyle: "medium", timeStyle: "short" }) + " CT";
 const COMPANY = "Bison Developments, LLC";
+const SITE = Deno.env.get("BT_CO_SIGN_URL") || "https://bisondevelopments-bt.github.io/Construction-invoice-processor/co-sign.html";
 const COMPANY_LINE = "102 S Hartmann Dr, Suite G329, Lebanon, TN 37087";
 
 async function find(sb: Row, t: unknown) {
@@ -29,7 +32,7 @@ async function find(sb: Row, t: unknown) {
 async function details(sb: Row, d: Row) {
   const [{ data: job }, { data: pm }, { data: sigs }] = await Promise.all([
     sb.from("jobs").select("id,name,street,city,state,zip,subdivision").eq("id", d.job_id).maybeSingle(),
-    d.pm_id ? sb.from("people").select("name").eq("id", d.pm_id).maybeSingle() : Promise.resolve({ data: null }),
+    d.pm_id ? sb.from("people").select("name,email").eq("id", d.pm_id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from("bt_co_signatures").select("role,name,image,signed_at,ip,user_agent,doc_hash").eq("co_id", d.id),
   ]);
   return { job, pm, sigs: sigs || [] };
@@ -48,6 +51,42 @@ function view(d: Row, role: string, x: Row) {
     signatures: x.sigs.map((s: Row) => ({ role: s.role, name: s.name, signed_at: s.signed_at, image: s.image })),
     fingerprint: (d.doc_hash || "").slice(0, 16), has_pdf: !!d.pdf_asset_id,
   };
+}
+
+const okEmail = (e: unknown) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || "").trim());
+// Email whoever signs next (or, once signed, the signed PDF to the customer and PM). Never throws: returns what happened.
+async function notify(sb: Row, d: Row, x: Row, pdf?: Uint8Array) {
+  const home = [x.job?.name, x.job?.city].filter(Boolean).join(", ");
+  const first = (n: string) => String(n || "").trim().split(/\s+/)[0] || "there";
+  let to: string[] = [], subject = "", body = "", col = "", attach: { name: string; type: string; bytes: Uint8Array }[] = [];
+  if (d.status === "pm") {
+    if (!okEmail(x.pm?.email)) return { sent: false, reason: `${x.pm?.name || "The PM"} has no email on file` };
+    to = [x.pm.email.trim()]; col = "emailed_pm_at";
+    subject = `Sign change order #${d.co_seq} - ${home}`;
+    body = `Hi ${first(x.pm.name)},\n\nChange order #${d.co_seq} for ${home} is ready for your signature:\n\n${d.title}\nTotal to customer: ${money(d.total_price)}\n\nReview and sign with your finger here:\n${SITE}?t=${d.pm_token}\n\nOnce you sign, it goes to ${d.customer_name || "the customer"}.\n\nBison Developments`;
+  } else if (d.status === "customer") {
+    if (!okEmail(d.customer_email)) return { sent: false, reason: "No customer email on this change order" };
+    to = [d.customer_email.trim()]; col = "emailed_customer_at";
+    subject = `Change order #${d.co_seq} for your home - please sign`;
+    body = `Hi ${first(d.customer_name)},\n\nHere's change order #${d.co_seq} for your home at ${home}:\n\n${d.title}\nChange to contract price: ${money(d.total_price)}${d.days_added ? `\nChange to schedule: ${d.days_added > 0 ? "+" : ""}${d.days_added} days` : ""}\n\nPlease review it and sign with your finger (works on a phone or computer, no login):\n${SITE}?t=${d.cust_token}\n\nThank you,\nBison Developments`;
+  } else if (d.status === "approved") {
+    to = [d.customer_email, x.pm?.email].filter(okEmail).map((e: string) => e.trim());
+    if (!to.length) return { sent: false, reason: "No email to send the signed copy to" };
+    subject = `Signed change order #${d.co_seq} - ${home}`;
+    body = `Hi ${first(d.customer_name)},\n\nChange order #${d.co_seq} for ${home} has been signed by everyone. A signed copy is attached for your records.\n\nThank you,\nBison Developments`;
+    if (pdf) attach = [{ name: `Change order ${d.co_seq}.pdf`, type: "application/pdf", bytes: pdf }];
+  } else return { sent: false, reason: "Nothing to send" };
+  try {
+    const conn = await gConnection();
+    if (!conn) { await sb.from("bt_co_docs").update({ email_note: "The Bison Gmail isn't connected in BuildTrack" }).eq("id", d.id); return { sent: false, reason: "The Bison Gmail isn't connected in BuildTrack" }; }
+    await gmailSend(conn.access_token, to, subject, body, attach);
+    await sb.from("bt_co_docs").update({ ...(col ? { [col]: new Date().toISOString() } : {}), email_note: null }).eq("id", d.id);
+    return { sent: true, to };
+  } catch (e) {
+    const reason = (e as Error).message || String(e);
+    await sb.from("bt_co_docs").update({ email_note: reason.slice(0, 300) }).eq("id", d.id);
+    return { sent: false, reason };
+  }
 }
 
 function wrap(text: string, font: Row, size: number, width: number) {
@@ -154,11 +193,13 @@ Deno.serve(async (req) => {
       const { data: upd, error: e2 } = await sb.from("bt_co_docs").update({ ...next, updated_at: new Date().toISOString() }).eq("id", d.id).eq("status", d.status).select("*").single();
       if (e2) throw e2;
       d = upd;
+      if (d.status === "customer") await notify(sb, d, await details(sb, d));
       if (d.status === "approved") {
         await sb.rpc("bt_co_apply", { p_id: d.id });
         try {
           const x = await details(sb, d);
           const bytes = await makePdf(d, x);
+          await notify(sb, d, x, bytes);
           const path = `change-orders/${d.job_id}/CO-${d.co_seq}-${d.id.slice(0, 8)}.pdf`;
           const up = await sb.storage.from("documents").upload(path, bytes, { contentType: "application/pdf", upsert: true });
           if (!up.error) await sb.from("bt_co_docs").update({ pdf_asset_id: path }).eq("id", d.id);
@@ -173,6 +214,11 @@ Deno.serve(async (req) => {
       await sb.from("bt_co_docs").update({ status: "declined", declined_at: new Date().toISOString(), declined_note: clip(a.note, 1000) || null, updated_at: new Date().toISOString() }).eq("id", d.id);
       const { data } = await sb.from("bt_co_docs").select("*").eq("id", d.id).single();
       return json(view(data, role, await details(sb, data)));
+    }
+
+    if (a.action === "notify") {
+      if (!["pm", "customer"].includes(d.status)) return json({ sent: false, reason: "It isn't waiting on anyone" });
+      return json(await notify(sb, d, await details(sb, d)));
     }
 
     if (a.action === "pdf") {
