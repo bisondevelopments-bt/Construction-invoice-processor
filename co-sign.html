@@ -57,15 +57,21 @@ input:focus,textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 
 .done{text-align:center;padding:26px 18px}
 .tick{width:64px;height:64px;border-radius:50%;background:var(--green-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 10px}
 .fp{font-size:11px;color:var(--text3);text-align:center;margin:0}
+.backbtn{margin-left:auto;border:1px solid rgba(0,0,0,.15);background:#fff;border-radius:8px;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer}
 </style>
 </head>
 <body>
-<header><span class="mark">B</span><b>Bison Developments</b></header>
+<header><span class="mark">B</span><b>Bison Developments</b><button type="button" id="backBtn" class="backbtn" hidden onclick="goBack()">← Back</button></header>
 <main id="app"><div class="paper"><p class="dim">Loading the change order…</p></div></main>
 <script>
 const CFG=window.BT_CONFIG||{};
 const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-co-sign";
-const Q=new URLSearchParams(location.search),T=Q.get("t")||"",THEN=Q.get("then")||"";
+const Q=new URLSearchParams(location.search),T=Q.get("t")||"",THEN=Q.get("then")||"",FROM=Q.get("from")||"";
+// Back: shown when Bison opened this page from the Job Tracker or BuildTrack (?from=jt|bt), never on a customer's own link.
+const BACK_TO={jt:"https://bisondevelopments-bt.github.io/bison-job-tracker/",bt:"https://bisondevelopments-bt.github.io/Construction-invoice-processor/?view=co"};
+if(BACK_TO[FROM]){const b=document.getElementById("backBtn");if(b)b.hidden=false;}
+function goBack(){if(history.length>1){history.back();setTimeout(()=>{location.href=BACK_TO[FROM];},400);return;}
+  try{window.close();}catch(_){}setTimeout(()=>{location.href=BACK_TO[FROM];},300);}
 const S={co:null,msg:"",busy:false,declining:false,ink:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>(Number(n)<0?"-$":"$")+Math.abs(Number(n||0)).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -173,7 +179,7 @@ async function decline(){
   try{S.co=await call({action:"decline",note});S.declining=false;S.msg="";}catch(e){S.msg=e.message;}
   S.busy=false;draw();scrollTo(0,0);
 }
-function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token+"&then=customer";}
+function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token+"&then=customer"+(FROM?"&from="+FROM:"");}
 async function pdf(){try{const {url}=await call({action:"pdf"});location.href=url;}catch(e){S.msg=e.message;draw();}}
 (async()=>{
   if(!T){S.msg="This link is missing its code. Ask Bison Developments to send it again.";return draw();}
