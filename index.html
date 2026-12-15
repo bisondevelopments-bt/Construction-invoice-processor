@@ -3153,6 +3153,7 @@ async function coToDraft(){const r=CO.sel;if(!await uiConfirm("Change this chang
 async function coVoid(){const r=CO.sel;if(!await uiConfirm(`Void CO #${r.co_seq}? The signing links stop working.`))return;
   try{await coRpc("bt_co_void",{p_id:r.id});await coLoad();coMsg(`CO #${r.co_seq} voided.`);}catch(e){coMsg("!"+e.message);}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&currentTab==="co"&&!CO.edit&&coState.viewMode!=="budget"&&coState.viewMode!=="history")coLoad().then(coRender);});
+window.addEventListener("pageshow",e=>{if(e.persisted&&currentTab==="co"&&!CO.edit&&coState.viewMode!=="budget"&&coState.viewMode!=="history")coLoad().then(coRender);});
 
 
 async function buildCO(){

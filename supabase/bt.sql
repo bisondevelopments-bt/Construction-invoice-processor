@@ -1312,3 +1312,15 @@ begin
 end $$;
 revoke all on function public.bt_co_request(text, text, text, jsonb, integer, jsonb) from public;
 grant execute on function public.bt_co_request(text, text, text, jsonb, integer, jsonb) to authenticated;
+
+-- Live updates for change orders (the Job Tracker's Change Orders page refreshes when one is signed, sent or edited).
+do $$
+declare t text;
+begin
+  foreach t in array array['bt_co_docs','bt_co_signatures'] loop
+    execute format('alter table public.%I replica identity full', t);
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
