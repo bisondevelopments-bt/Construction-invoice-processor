@@ -3011,7 +3011,7 @@ function coEditHTML(){
           <tr><td style="padding:10px 0 0;font-weight:700;border-top:2px solid var(--text)">Change to contract price</td><td style="padding:10px 0 0;text-align:right;font-weight:700;border-top:2px solid var(--text)">${fmt(coTotal(),2)}</td></tr></table>
         <p style="font-size:13px;margin:8px 0 0">Change to schedule: <b>${d?`${d>0?"+":""}${d} day${Math.abs(d)===1?"":"s"}`:"none"}</b></p>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><div class="co-k">Signatures</div>${ed(3)}</div>
-        ${[{n:PEOPLE.get(e.pm_id)?.name,r:"Bison Developments, project manager"},...cs.map(c=>({n:c.name,r:"Customer",x:[c.phone,c.email].filter(Boolean).join(" · ")}))].map(x=>`<div style="border-top:1px solid var(--bg3);padding:8px 0;font-size:13px"><b>${esc(x.n||"")}</b> <span style="color:var(--text2)">· ${x.r}${x.x?` · ${esc(x.x)}`:` · <span style="color:var(--amber-text)">no email or cell</span>`}</span></div>`).join("")}
+        ${[{n:PEOPLE.get(e.pm_id)?.name,r:"Bison Developments, project manager",x:PEOPLE.get(e.pm_id)?.email||PEOPLE.get(e.pm_id)?.phone||""},...cs.map(c=>({n:c.name,r:"Customer",x:[c.phone,c.email].filter(Boolean).join(" · ")}))].map(x=>`<div style="border-top:1px solid var(--bg3);padding:8px 0;font-size:13px"><b>${esc(x.n||"")}</b> <span style="color:var(--text2)">· ${x.r}${x.x?` · ${esc(x.x)}`:` · <span style="color:var(--amber-text)">no email or cell</span>`}</span></div>`).join("")}
       </div>
       <p style="font-size:12px;color:var(--text3);margin:10px 0 0">Sending locks it and emails ${esc(PEOPLE.get(e.pm_id)?.name||"the PM")} first. The customer${cs.length>1?"s get":" gets"} theirs once the PM signs.</p>`;
   }
