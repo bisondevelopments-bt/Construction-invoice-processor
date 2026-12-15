@@ -3009,9 +3009,12 @@ async function coDelete(){if(!await uiConfirm("Delete this draft change order?")
 function coDetailHTML(r){
   const sig=role=>(r.bt_co_signatures||[]).find(s=>s.role===role);
   const pm=PEOPLE.get(r.pm_id),can=coCanManage(r.job_id),codeName=id=>DB.codes.find(c=>c.id===id)?.name||"";
-  const step=(role,label,who)=>{const s=sig(role);return`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)">
+  const step=(role,label,who)=>{const s=sig(role);const turn=!s&&r.status===role&&can;const sent=r[role==="pm"?"emailed_pm_at":"emailed_customer_at"];
+    return`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)">
     <i class="ti ti-${s?"circle-check":"clock"}" style="font-size:20px;color:${s?"var(--green-text)":"var(--amber-text)"}"></i>
-    <div><b>${label}</b> · ${esc(who||"")}<div style="font-size:12px;color:var(--text2)">${s?`Signed by ${esc(s.name)} · ${new Date(s.signed_at).toLocaleString()}`:"Not signed yet"}</div></div></div>`;};
+    <div style="flex:1"><b>${label}</b> · ${esc(who||"")}<div style="font-size:12px;color:var(--text2)">${s?`Signed by ${esc(s.name)} · ${new Date(s.signed_at).toLocaleString()}`
+      :`Not signed yet${sent?` · emailed ${new Date(sent).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}`:""}`}</div></div>
+    ${turn?`<button class="btn btn-sm" title="Email ${esc(who||"them")} the signing link again" onclick="coEmailNext('${role==="pm"?r.pm_token:r.cust_token}')"><i class="ti ti-refresh" style="margin-right:4px"></i>Send again</button>`:""}</div>`;};
   let actions="";
   if(r.status==="pm")actions=`<p class="section-label">Step 1 · ${esc(pm?.name||"PM")} signs</p>
       <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.pm_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>PM signs on this device</button>
