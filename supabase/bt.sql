@@ -1305,7 +1305,7 @@ begin
   end loop;
   insert into public.notifications (title, detail, job_id, to_people, to_roles, source, posted_by_name)
   values (left('Change order to price: ' || v_name, 200),
-          coalesce(v_who, 'Someone') || ' started change order #' || v_seq || ' (' || left(btrim(p_title), 120) || '). Open BuildTrack, Change orders, add the prices and send it for signatures.',
+          coalesce(v_who, 'Someone') || ' started change order #' || v_seq || ' (' || left(btrim(p_title), 120) || '). Open the home in the Job Tracker, tap + then Change order, continue the draft, add the prices and send it for signatures.',
           p_job, case when v_pm is null then '{}'::uuid[] else array[v_pm] end, case when v_pm is null then array['admin'] else '{}'::text[] end,
           'Change order', v_who);
   return v_seq;
