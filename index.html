@@ -2851,15 +2851,220 @@ let coState={
   changeType:"adjust",   // "adjust" = enter delta, "set" = enter new total
   changeAmt:"", newTotal:"", description:"", approvedBy:"", approvedDate:"", coNumber:"",
   saving:false, error:"", success:"",
-  viewMode:"new",        // "new" | "history"
+  viewMode:"signed",     // "signed" (customer change orders) | "budget" | "history" (budget-only)
   historyProjId:"",
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// CUSTOMER CHANGE ORDERS (signed by the PM, then the customer, on co-sign.html)
+// ─────────────────────────────────────────────────────────────────────────────
+const CO={rows:null,jobs:new Map(),filter:"open",sel:null,edit:null,msg:"",busy:false,gd:null};
+const CO_BASE=new URL("co-sign.html",location.href).href.split("?")[0];
+const coLink=t=>t?CO_BASE+"?t="+t:"";
+const CO_ST={draft:["Draft",""],pm:["Waiting on PM","pill-amber"],customer:["Waiting on customer","pill-amber"],approved:["Signed","pill-green"],declined:["Not approved","pill-red"],void:["Void",""]};
+const coPill=s=>{const [t,c]=CO_ST[s]||[s,""];return`<span class="pill ${c}" style="${c?"":"background:var(--bg2);color:var(--text2)"}">${t}</span>`;};
+const coHome=id=>{const j=CO.jobs.get(id);return j?.name||DB.projects.find(p=>p.id===id)?.address||"—";};
+const coCanManage=jobId=>VIEWER.isOps||(VIEWER.role==="project_manager"&&CO.jobs.get(jobId)?.pm_id===VIEWER.id);
+const coPMs=()=>[...PEOPLE.values()].filter(p=>p.active!==false&&(p.role==="project_manager"||p.work_role==="Project manager"||p.role==="admin")).sort((a,b)=>a.name.localeCompare(b.name));
+const coMsg=m=>{CO.msg=m;coRender();};
+async function coRpc(fn,args){const {data,error}=await sb.rpc(fn,args);if(error)throw new Error(error.message);return data;}
+
 async function renderCO(){
+  if(coState.viewMode==="budget"||coState.viewMode==="history")return buildCO();
   const m=document.getElementById("main-content");
-  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading…</p></div>`;
-  buildCO();
+  if(!CO.rows)m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+  await coLoad();coRender();
 }
+async function coLoad(){
+  const [a,b]=await Promise.all([
+    sb.from("bt_co_docs").select("*,bt_co_signatures(role,name,signed_at)").order("updated_at",{ascending:false}),
+    sb.from("jobs").select("id,name,city,state,subdivision,pm_id")]);
+  if(a.error){CO.msg="!Couldn't load change orders: "+a.error.message;CO.rows=CO.rows||[];}else CO.rows=a.data||[];
+  if(!b.error)CO.jobs=new Map((b.data||[]).map(j=>[j.id,j]));
+  if(CO.sel)CO.sel=CO.rows.find(r=>r.id===CO.sel.id)||null;
+}
+function coRender(){
+  if(currentTab!=="co")return;
+  const m=document.getElementById("main-content");
+  const msg=CO.msg?`<div class="alert ${CO.msg[0]==="!"?"alert-err":"alert-ok"}" style="margin-bottom:14px"><i class="ti ti-${CO.msg[0]==="!"?"circle-x":"circle-check"}"></i>${esc(CO.msg.replace(/^!/,""))}</div>`:"";
+  m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:10px;flex-wrap:wrap">
+      <div><h1 style="font-size:20px;font-weight:700">Change Orders</h1>
+      <p style="font-size:13px;color:var(--text2);margin-top:2px">Build it, the PM signs, the customer signs with a finger on their phone, and the budget updates.</p></div>
+      <div style="display:flex;gap:8px">
+        ${CO.edit||CO.sel?`<button class="btn btn-sm" onclick="CO.edit=null;CO.sel=null;CO.msg='';coRender()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All change orders</button>`:""}
+        <button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="coNew()"><i class="ti ti-plus" style="margin-right:4px"></i>New change order</button>
+        ${VIEWER.isOps?`<button class="btn btn-sm" title="Move a budget line without a customer signature" onclick="coState.viewMode='budget';coState.success='';coState.error='';buildCO()"><i class="ti ti-file-diff" style="margin-right:4px"></i>Budget-only adjustment</button>`:""}
+      </div></div>${msg}${CO.edit?coEditHTML():CO.sel?coDetailHTML(CO.sel):coListHTML()}`;
+}
+function coListHTML(){
+  const rows=CO.rows||[];
+  const F=[["open","Open",r=>["draft","pm","customer"].includes(r.status)],["pm","Waiting on PM",r=>r.status==="pm"],["customer","Waiting on customer",r=>r.status==="customer"],
+    ["approved","Signed",r=>r.status==="approved"],["declined","Not approved / void",r=>r.status==="declined"||r.status==="void"],["all","All",()=>true]];
+  const f=F.find(x=>x[0]===CO.filter)||F[0],list=rows.filter(f[2]);
+  return`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${F.map(x=>{const n=rows.filter(x[2]).length;const on=x[0]===f[0];
+      return`<button class="btn btn-sm" style="${on?"background:var(--yellow-soft);border-color:var(--yellow);color:var(--text)":""}" onclick="CO.filter='${x[0]}';coRender()">${x[1]} <b style="margin-left:4px">${n}</b></button>`;}).join("")}</div>
+    ${list.length?`<div class="card" style="padding:0;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${["CO","Home","What's changing","Customer","Amount","Status","Updated"].map((h,i)=>`<th style="padding:8px 12px;text-align:${i===4?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em">${h}</th>`).join("")}</tr></thead>
+      <tbody>${list.map(r=>`<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="coOpen('${r.id}')">
+        <td style="padding:9px 12px;white-space:nowrap"><b>CO #${r.co_seq}</b></td>
+        <td style="padding:9px 12px;white-space:nowrap">${esc(coHome(r.job_id))}</td>
+        <td style="padding:9px 12px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.title)}</td>
+        <td style="padding:9px 12px;color:var(--text2)">${esc(r.customer_name||"—")}</td>
+        <td style="padding:9px 12px;text-align:right;font-weight:600">${fmt(r.total_price,2)}</td>
+        <td style="padding:9px 12px">${coPill(r.status)}</td>
+        <td style="padding:9px 12px;color:var(--text2);white-space:nowrap">${new Date(r.updated_at).toLocaleDateString()}</td></tr>`).join("")}</tbody></table></div>`
+    :`<div class="card" style="text-align:center;padding:2.5rem;color:var(--text2);font-size:13px">${rows.length?"Nothing here.":"No change orders yet. Click <b>New change order</b> to make the first one."}</div>`}`;
+}
+function coOpen(id){const r=(CO.rows||[]).find(x=>x.id===id);if(!r)return;CO.msg="";if(r.status==="draft"&&coCanManage(r.job_id))coEditStart(r);else{CO.sel=r;CO.edit=null;coRender();}}
+function coNew(){CO.msg="";CO.sel=null;CO.edit={id:null,job_id:"",title:"",reason:"",lines:[{desc:"",cost_code_id:"",price:"",cost:""}],days_added:"",customer_name:"",customer_email:"",customer_phone:"",pm_id:VIEWER.role==="project_manager"?VIEWER.id:""};coRender();}
+function coEditStart(r){CO.sel=null;CO.edit={...r,lines:(r.lines||[]).map(l=>({desc:l.desc||"",cost_code_id:l.cost_code_id||"",price:l.price??"",cost:l.cost??""})),days_added:r.days_added||""};if(!CO.edit.lines.length)CO.edit.lines.push({desc:"",cost_code_id:"",price:"",cost:""});coRender();}
+function coCodeOpts(sel){return DB.categories.map(c=>{const codes=DB.codes.filter(x=>x.category_id===c.id);return codes.length?`<optgroup label="${esc(c.name)}">${codes.map(x=>`<option value="${x.id}"${x.id===sel?" selected":""}>${esc(x.name)}</option>`).join("")}</optgroup>`:"";}).join("");}
+const coNum=v=>{const n=parseFloat(String(v??"").replace(/[$,\s]/g,""));return Number.isFinite(n)?Math.round(n*100)/100:null;};
+function coTotal(){return (CO.edit?.lines||[]).reduce((t,l)=>t+(coNum(l.price)||0),0);}
+function coTotUpd(){const el=document.getElementById("co-tot");if(el)el.textContent=fmt(coTotal(),2);}
+function coSetHome(id){const e=CO.edit;e.job_id=id;const j=CO.jobs.get(id);if(j?.pm_id&&!e.pm_id)e.pm_id=j.pm_id;
+  if(!e.customer_name&&!e.customer_email&&!e.customer_phone){const prev=(CO.rows||[]).find(r=>r.job_id===id&&r.customer_name);if(prev){e.customer_name=prev.customer_name||"";e.customer_email=prev.customer_email||"";e.customer_phone=prev.customer_phone||"";}}
+  coRender();}
+function coEditHTML(){
+  const e=CO.edit,homes=DB.projects.filter(p=>p.id!==ADMIN_JOB&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
+  const inp=(k,ph,type="text")=>`<input type="${type}" value="${esc(e[k]??"")}" placeholder="${ph}" oninput="CO.edit.${k}=this.value">`;
+  const th=t=>`<th style="padding:6px 6px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em">${t}</th>`;
+  return`<div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start">
+  <div>
+    <div class="card" style="margin-bottom:14px"><p class="section-label">${e.id?`CO #${e.co_seq} · draft`:"New change order"}</p>
+      <div class="grid2">
+        <div class="fw"><label class="lbl">Home *</label><select onchange="coSetHome(this.value)"${e.id?" disabled":""}><option value="">— Pick the home —</option>${homeOpts(homes,e.job_id)}</select></div>
+        <div class="fw"><label class="lbl">Project manager who signs *</label><select onchange="CO.edit.pm_id=this.value"><option value="">— Pick —</option>${coPMs().map(p=>`<option value="${p.id}"${p.id===e.pm_id?" selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
+      </div>
+      <div class="fw"><label class="lbl">What's changing *</label>${inp("title","e.g. Upgrade to LVP in all bedrooms")}</div>
+      <div class="fw"><label class="lbl">Details / why (the customer sees this)</label><textarea rows="3" placeholder="e.g. Requested by the buyer on 12/14. Replaces carpet in bedrooms 2 and 3." oninput="CO.edit.reason=this.value" style="width:100%">${esc(e.reason||"")}</textarea></div>
+    </div>
+    <div class="card" style="margin-bottom:14px"><p class="section-label">Line items</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
+      ${e.lines.map((l,i)=>`<tr>
+        <td style="padding:4px 6px"><input value="${esc(l.desc)}" placeholder="e.g. LVP flooring, 420 sq ft" oninput="CO.edit.lines[${i}].desc=this.value"></td>
+        <td style="padding:4px 6px;width:190px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
+        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
+        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
+        <td style="padding:4px 2px;width:30px">${e.lines.length>1?`<button class="btn btn-sm" title="Remove line" onclick="CO.edit.lines.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
+      </tbody></table>
+      <button class="btn btn-sm" style="margin-top:8px" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
+      <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once both have signed (customers never see it). Use a minus for a credit.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px">
+        <div class="fw" style="margin:0;display:flex;align-items:center;gap:8px"><label class="lbl" style="margin:0">Days added to schedule</label><input style="width:80px" inputmode="numeric" value="${esc(e.days_added)}" placeholder="0" oninput="CO.edit.days_added=this.value"></div>
+        <div style="font-size:15px">Total to customer: <b id="co-tot">${fmt(coTotal(),2)}</b></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="card" style="margin-bottom:14px"><p class="section-label">Customer</p>
+      <div class="fw"><label class="lbl">Name *</label>${inp("customer_name","e.g. Pat and Sam Buyer")}</div>
+      <div class="fw"><label class="lbl">Cell phone</label>${inp("customer_phone","For texting the link","tel")}</div>
+      <div class="fw"><label class="lbl">Email</label>${inp("customer_email","For emailing the link","email")}</div>
+    </div>
+    <button class="btn-primary" style="width:100%;margin-bottom:8px" ${CO.busy?"disabled":""} onclick="coSave(true)"><i class="ti ti-check" style="margin-right:6px"></i>Send for signatures</button>
+    <button class="btn" style="width:100%;padding:10px;margin-bottom:8px" ${CO.busy?"disabled":""} onclick="coSave(false)">Save draft</button>
+    ${e.id?`<button class="btn" style="width:100%;padding:10px;color:var(--red-text)" onclick="coDelete()"><i class="ti ti-trash" style="margin-right:4px"></i>Delete draft</button>`:""}
+    <p style="font-size:12px;color:var(--text3);margin-top:10px">Once sent, it's locked. The PM signs first, then the customer. To change anything after that, use <b>Change it</b>: both signatures are wiped and it's signed again.</p>
+  </div></div>`;
+}
+async function coSave(send){
+  const e=CO.edit;
+  const lines=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null||coNum(l.cost)!=null)
+    .map(l=>({desc:String(l.desc).trim(),cost_code_id:l.cost_code_id||null,price:coNum(l.price)||0,cost:coNum(l.cost)}));
+  if(!e.job_id)return coMsg("!Pick the home.");
+  if(send){
+    if(!String(e.title).trim())return coMsg("!Say what's changing.");
+    if(!lines.length)return coMsg("!Add at least one line.");
+    if(lines.some(l=>!l.desc))return coMsg("!Every line needs a description.");
+    if(!String(e.customer_name).trim())return coMsg("!Add the customer's name.");
+    if(!e.pm_id)return coMsg("!Pick the project manager who signs.");
+  }
+  const row={job_id:e.job_id,title:String(e.title||"").trim()||"Change order",reason:String(e.reason||"").trim()||null,lines,total_price:lines.reduce((t,l)=>t+l.price,0),
+    days_added:parseInt(e.days_added,10)||0,customer_name:String(e.customer_name||"").trim()||null,customer_email:String(e.customer_email||"").trim()||null,
+    customer_phone:String(e.customer_phone||"").trim()||null,pm_id:e.pm_id||null,updated_at:new Date().toISOString(),updated_by:VIEWER.id};
+  CO.busy=true;coRender();
+  try{
+    let id=e.id;
+    if(id){const {error}=await sb.from("bt_co_docs").update(row).eq("id",id);if(error)throw error;}
+    else{for(let tries=0;;tries++){const seq=await coRpc("bt_co_next_seq",{p_job:e.job_id});
+      const {data,error}=await sb.from("bt_co_docs").insert({...row,co_seq:seq,created_by:VIEWER.id}).select("id").single();
+      if(!error){id=data.id;break;}if(error.code!=="23505"||tries>2)throw error;}}
+    if(send)await coRpc("bt_co_send",{p_id:id});
+    await coLoad();CO.edit=null;CO.sel=CO.rows.find(r=>r.id===id)||null;
+    CO.msg=send?`Sent. ${PEOPLE.get(row.pm_id)?.name||"The PM"} signs first; use the buttons below.`:"Draft saved.";
+    if(!send){CO.sel=null;}
+  }catch(err){CO.msg="!"+(err.message||err);}
+  CO.busy=false;coRender();
+}
+async function coDelete(){if(!await uiConfirm("Delete this draft change order?"))return;
+  const {error}=await sb.from("bt_co_docs").delete().eq("id",CO.edit.id);if(error)return coMsg("!"+error.message);
+  CO.edit=null;await coLoad();coMsg("Draft deleted.");}
+function coDetailHTML(r){
+  const sig=role=>(r.bt_co_signatures||[]).find(s=>s.role===role);
+  const pm=PEOPLE.get(r.pm_id),can=coCanManage(r.job_id),codeName=id=>DB.codes.find(c=>c.id===id)?.name||"";
+  const step=(role,label,who)=>{const s=sig(role);return`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)">
+    <i class="ti ti-${s?"circle-check":"clock"}" style="font-size:20px;color:${s?"var(--green-text)":"var(--amber-text)"}"></i>
+    <div><b>${label}</b> · ${esc(who||"")}<div style="font-size:12px;color:var(--text2)">${s?`Signed by ${esc(s.name)} · ${new Date(s.signed_at).toLocaleString()}`:"Not signed yet"}</div></div></div>`;};
+  let actions="";
+  if(r.status==="pm")actions=`<p class="section-label">Step 1 · ${esc(pm?.name||"PM")} signs</p>
+      <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.pm_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>PM signs on this device</button>
+      <div style="display:flex;gap:6px"><button class="btn btn-sm" style="flex:1" onclick="coText('pm')">Text PM the link</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.pm_token}')">Copy link</button></div>`;
+  else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(r.customer_name||"Customer")} signs</p>
+      <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.cust_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text it</button><button class="btn btn-sm" style="flex:1" onclick="coEmail()">Email it</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.cust_token}')">Copy link</button></div>
+      <p style="font-size:12px;color:var(--text3);margin-top:8px">"On this device" opens the signing page so you can hand them the phone or iPad.</p>`;
+  else if(r.status==="approved")actions=`<p class="section-label">Signed by everyone</p>
+      ${r.pdf_asset_id?`<button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coPdf()"><i class="ti ti-download" style="margin-right:6px"></i>Download signed PDF</button>`:`<p style="font-size:13px;color:var(--text2)">The signed PDF is being made. Refresh in a moment.</p>`}
+      <p style="font-size:12px;color:var(--text2)">${r.applied_at?`Budget updated ${new Date(r.applied_at).toLocaleDateString()}.`:"Budget update pending."}</p>
+      <button class="btn btn-sm" style="width:100%;margin-top:4px" onclick="coCopy('${r.cust_token}')">Copy the customer's link (to download their copy)</button>`;
+  else if(r.status==="declined")actions=`<p class="section-label">Not approved</p><p style="font-size:13px">${esc(r.declined_note||"The customer didn't leave a note.")}</p>`;
+  return`<div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div>
+        <p style="font-size:12px;color:var(--text2);margin:0">CO #${r.co_seq} · ${esc(coHome(r.job_id))}</p>
+        <h2 style="font-size:18px;margin:2px 0 4px">${esc(r.title)}</h2>
+        <p style="font-size:13px;color:var(--text2);margin:0">For ${esc(r.customer_name||"—")}${r.customer_phone?` · ${esc(r.customer_phone)}`:""}${r.customer_email?` · ${esc(r.customer_email)}`:""}</p></div>${coPill(r.status)}</div>
+      ${r.reason?`<p style="white-space:pre-wrap;font-size:14px;margin:12px 0 0">${esc(r.reason)}</p>`:""}
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px"><thead><tr style="border-bottom:1px solid var(--border)">
+        <th style="text-align:left;padding:6px 0;font-size:11px;color:var(--text2);text-transform:uppercase">Description</th><th style="text-align:left;padding:6px;font-size:11px;color:var(--text2);text-transform:uppercase">Cost code</th>
+        <th style="text-align:right;padding:6px;font-size:11px;color:var(--text2);text-transform:uppercase">Customer price</th><th style="text-align:right;padding:6px 0;font-size:11px;color:var(--text2);text-transform:uppercase">Budget change</th></tr></thead>
+        <tbody>${(r.lines||[]).map(l=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 0">${esc(l.desc)}</td><td style="padding:7px 6px;color:var(--text2)">${esc(codeName(l.cost_code_id)||"—")}</td>
+          <td style="padding:7px 6px;text-align:right">${fmt(l.price,2)}</td><td style="padding:7px 0;text-align:right;color:var(--text2)">${l.cost==null?"—":fmt(l.cost,2)}</td></tr>`).join("")}
+        <tr><td colspan="2" style="padding:9px 0;font-weight:700">Total</td><td style="padding:9px 6px;text-align:right;font-weight:700">${fmt(r.total_price,2)}</td>
+          <td style="padding:9px 0;text-align:right;color:var(--text2)">${fmt((r.lines||[]).reduce((t,l)=>t+(Number(l.cost)||0),0),2)}</td></tr></tbody></table>
+      <p style="font-size:13px;margin:6px 0 12px">Schedule: <b>${r.days_added?`${r.days_added>0?"+":""}${r.days_added} day${Math.abs(r.days_added)===1?"":"s"}`:"no change"}</b></p>
+      ${step("pm","Project manager",pm?.name)}${step("customer","Customer",r.customer_name)}
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:12px">${actions||`<p style="font-size:13px;color:var(--text2)">This change order is void.</p>`}</div>
+      ${can&&["pm","customer","declined"].includes(r.status)?`<button class="btn btn-sm" style="width:100%;margin-bottom:6px" onclick="coToDraft()"><i class="ti ti-edit" style="margin-right:4px"></i>Change it (wipes signatures)</button>`:""}
+      ${can&&["pm","customer","declined"].includes(r.status)?`<button class="btn btn-sm" style="width:100%;color:var(--red-text)" onclick="coVoid()"><i class="ti ti-x" style="margin-right:4px"></i>Void</button>`:""}
+    </div></div>`;
+}
+function coOpenSign(t){if(!t)return;window.open(coLink(t),"_blank","noopener");CO.msg="Signing page opened. This screen updates when you come back.";coRender();}
+async function coCopy(t){try{await navigator.clipboard.writeText(coLink(t));coMsg("Link copied.");}catch(_){window.prompt("Copy this link:",coLink(t));}}
+function coSmsUrl(phone,body){return`sms:${phone?encodeURIComponent(phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
+function coText(role){const r=CO.sel;if(!r)return;
+  if(role==="pm"){const p=PEOPLE.get(r.pm_id);location.href=coSmsUrl(p?.phone,`Change order CO #${r.co_seq} for ${coHome(r.job_id)} (${r.title}) is ready for your signature: ${coLink(r.pm_token)}`);return;}
+  const first=String(r.customer_name||"").split(/\s+/)[0];
+  location.href=coSmsUrl(r.customer_phone,`Hi ${first}, this is Bison Developments. Here's change order #${r.co_seq} for your home at ${coHome(r.job_id)} (${r.title}). Please review and sign with your finger here: ${coLink(r.cust_token)}`);}
+async function coEmail(){const r=CO.sel;if(!r)return;
+  const to=String(r.customer_email||"").trim();if(!to)return coMsg("!Add the customer's email first (use Change it), or text the link instead.");
+  const first=String(r.customer_name||"").split(/\s+/)[0];
+  const subject=`Change order #${r.co_seq} for ${coHome(r.job_id)} - please sign`;
+  const body=`Hi ${first},\n\nHere's change order #${r.co_seq} for your home at ${coHome(r.job_id)}:\n\n${r.title}\nTotal: ${fmt(r.total_price,2)}${r.days_added?`\nSchedule: ${r.days_added>0?"+":""}${r.days_added} days`:""}\n\nPlease review it and sign with your finger (works on a phone or computer, no login):\n${coLink(r.cust_token)}\n\nThank you,\nBison Developments`;
+  if(VIEWER.isOps){if(!CO.gd){try{CO.gd=await vnGd("status");}catch(_){CO.gd={connected:false};}}
+    if(CO.gd.connected){if(!await uiConfirm(`Email the signing link to ${to} from the Bison Gmail?`,false))return;
+      try{await vnGd("send",{to,subject,body});return coMsg(`Emailed to ${to}.`);}catch(e){return coMsg("!"+e.message);}}}
+  location.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;}
+async function coPdf(){const r=CO.sel;try{const {data,error}=await sb.storage.from("documents").createSignedUrl(r.pdf_asset_id,300,{download:`CO-${r.co_seq} ${coHome(r.job_id)}.pdf`});if(error)throw error;location.href=data.signedUrl;}catch(e){coMsg("!"+e.message);}}
+async function coToDraft(){const r=CO.sel;if(!await uiConfirm("Change this change order? Any signatures are wiped and the old links stop working. It has to be signed again."))return;
+  try{const d=await coRpc("bt_co_to_draft",{p_id:r.id});await coLoad();coEditStart(CO.rows.find(x=>x.id===r.id)||d);}catch(e){coMsg("!"+e.message);}}
+async function coVoid(){const r=CO.sel;if(!await uiConfirm(`Void CO #${r.co_seq}? The signing links stop working.`))return;
+  try{await coRpc("bt_co_void",{p_id:r.id});await coLoad();coMsg(`CO #${r.co_seq} voided.`);}catch(e){coMsg("!"+e.message);}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&currentTab==="co"&&!CO.edit&&coState.viewMode!=="budget"&&coState.viewMode!=="history")coLoad().then(coRender);});
+
 
 async function buildCO(){
   const m=document.getElementById("main-content");
@@ -2891,19 +3096,20 @@ async function buildCO(){
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
     <div>
-      <h1 style="font-size:20px;font-weight:700">Change Orders</h1>
-      <p style="font-size:13px;color:var(--text2);margin-top:2px">Update project budgets and keep a full audit trail</p>
+      <h1 style="font-size:20px;font-weight:700">Budget-only adjustment</h1>
+      <p style="font-size:13px;color:var(--text2);margin-top:2px">Move a budget line without a customer signature (keeps an audit trail)</p>
     </div>
     <div style="display:flex;gap:8px">
-      <button class="btn btn-sm ${s.viewMode==="new"?"":"btn"}" style="${s.viewMode==="new"?"background:var(--blue);color:#fff;border-color:var(--blue)":""}" onclick="coState.viewMode='new';buildCO()"><i class="ti ti-plus" style="margin-right:4px"></i>New change order</button>
-      <button class="btn btn-sm" style="${s.viewMode==="history"?"background:var(--blue);color:#fff;border-color:var(--blue)":""}" onclick="coState.viewMode='history';buildCO()"><i class="ti ti-history" style="margin-right:4px"></i>View history</button>
+      <button class="btn btn-sm" onclick="coState.viewMode='signed';renderCO()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>Customer change orders</button>
+      <button class="btn btn-sm" style="${s.viewMode==="budget"?"background:var(--blue);color:#fff;border-color:var(--blue)":""}" onclick="coState.viewMode='budget';buildCO()"><i class="ti ti-plus" style="margin-right:4px"></i>Budget adjustment</button>
+      <button class="btn btn-sm" style="${s.viewMode==="history"?"background:var(--blue);color:#fff;border-color:var(--blue)":""}" onclick="coState.viewMode='history';buildCO()"><i class="ti ti-history" style="margin-right:4px"></i>Budget history</button>
     </div>
   </div>
 
   ${s.error?`<div class="alert alert-err" style="margin-bottom:14px"><i class="ti ti-circle-x"></i>${s.error}</div>`:""}
   ${s.success?`<div class="alert alert-ok" style="margin-bottom:14px"><i class="ti ti-circle-check"></i>${s.success}</div>`:""}
 
-  ${s.viewMode==="new"?`
+  ${s.viewMode==="budget"?`
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
 
     <!-- LEFT: Form -->
@@ -3021,7 +3227,7 @@ async function buildCO(){
   `}`;
 
   // Load history panels
-  if(s.viewMode==="new"&&s.selProjId)loadCOHistoryPanel(s.selProjId);
+  if(s.viewMode==="budget"&&s.selProjId)loadCOHistoryPanel(s.selProjId);
   if(s.viewMode==="history")loadCOHistory();
 }
 

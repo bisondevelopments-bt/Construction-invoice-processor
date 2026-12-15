@@ -1041,3 +1041,151 @@ update public.vendors set types = array['Sub'], updated_at = now()
 insert into public.vendors (company, types, notes)
 select 'Circle S Electric', array['Sub'], 'Added to BuildTrack 12/13/2026.'
  where not exists (select 1 from public.vendors where company ilike 'Circle S Electric%');
+
+-------------------------------------------------------------------------------
+-- Customer change orders with signatures. Built in BuildTrack, signed by the PM and then the customer
+-- with a finger on a phone (co-sign.html?t=<token>, edge function bt-co-sign). When both have signed it
+-- locks, makes a signed PDF and moves the budget on each line's cost code (bt_change_orders keeps the audit).
+--   status: draft → pm (waiting on the PM) → customer (waiting on the customer) → approved
+--           declined (customer said no) · void
+-------------------------------------------------------------------------------
+create table if not exists public.bt_co_docs (
+  id              uuid primary key default gen_random_uuid(),
+  job_id          text not null references public.jobs (id),
+  co_seq          integer not null,                     -- CO #1, #2 … per home
+  title           text not null,                        -- what's changing, e.g. "Upgrade to LVP in bedrooms"
+  reason          text,                                  -- why / requested by
+  lines           jsonb not null default '[]',           -- [{desc, cost_code_id, price, cost}] price = customer pays; cost = budget change
+  total_price     numeric(12,2) not null default 0,
+  days_added      integer not null default 0,
+  customer_name   text,
+  customer_email  text,
+  customer_phone  text,
+  pm_id           uuid references public.people (id),
+  status          text not null default 'draft' check (status in ('draft','pm','customer','approved','declined','void')),
+  doc_hash        text,                                  -- fingerprint of what's being signed (set when sent)
+  pm_token        text unique,
+  cust_token      text unique,
+  sent_at         timestamptz,
+  approved_at     timestamptz,
+  declined_at     timestamptz,
+  declined_note   text,
+  pdf_asset_id    text,                                  -- signed PDF in storage bucket "documents"
+  applied_at      timestamptz,                           -- budget moved
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid,
+  unique (job_id, co_seq)
+);
+create table if not exists public.bt_co_signatures (
+  id          uuid primary key default gen_random_uuid(),
+  co_id       uuid not null references public.bt_co_docs (id) on delete cascade,
+  role        text not null check (role in ('pm','customer')),
+  name        text not null,                             -- typed by the signer
+  image       text not null,                             -- the drawn signature, PNG data URL
+  doc_hash    text not null,                             -- what they saw when they signed
+  signed_at   timestamptz not null default now(),
+  ip          text,
+  user_agent  text,
+  unique (co_id, role)
+);
+alter table public.bt_co_docs enable row level security;
+alter table public.bt_co_signatures enable row level security;
+drop policy if exists bt_cod_read on public.bt_co_docs;
+drop policy if exists bt_cod_insert on public.bt_co_docs;
+drop policy if exists bt_cod_update on public.bt_co_docs;
+drop policy if exists bt_cod_delete on public.bt_co_docs;
+create policy bt_cod_read   on public.bt_co_docs for select to authenticated using (public.can_see_costs() or public.bt_is_job_pm(job_id));
+create policy bt_cod_insert on public.bt_co_docs for insert to authenticated with check (public.bt_can_manage_job(job_id) and status = 'draft');
+create policy bt_cod_update on public.bt_co_docs for update to authenticated using (public.bt_can_manage_job(job_id) and status = 'draft') with check (public.bt_can_manage_job(job_id) and status = 'draft');
+create policy bt_cod_delete on public.bt_co_docs for delete to authenticated using (public.bt_can_manage_job(job_id) and status = 'draft');
+drop policy if exists bt_cos_read on public.bt_co_signatures;
+create policy bt_cos_read on public.bt_co_signatures for select to authenticated
+  using (exists (select 1 from public.bt_co_docs d where d.id = co_id and (public.can_see_costs() or public.bt_is_job_pm(d.job_id))));
+create index if not exists bt_cod_job_idx on public.bt_co_docs (job_id);
+
+-- The fingerprint of what's being signed: home, title, reason, lines, total, days, customer.
+create or replace function public.bt_co_hash(d public.bt_co_docs) returns text language sql immutable as $$
+  select encode(sha256(convert_to(jsonb_build_object('job', d.job_id, 'co', d.co_seq, 'title', d.title, 'reason', coalesce(d.reason,''),
+    'lines', d.lines, 'total', d.total_price, 'days', d.days_added, 'customer', coalesce(d.customer_name,''),
+    'email', coalesce(d.customer_email,''), 'phone', coalesce(d.customer_phone,''))::text, 'UTF8')), 'hex')
+$$;
+
+-- Next CO number on a home.
+create or replace function public.bt_co_next_seq(p_job text) returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce(max(co_seq), 0) + 1 from public.bt_co_docs where job_id = p_job
+$$;
+grant execute on function public.bt_co_next_seq(text) to authenticated;
+
+-- Send for signatures: locks the content, makes the two links. The PM signs first.
+create or replace function public.bt_co_send(p_id uuid) returns public.bt_co_docs
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status <> 'draft' then raise exception 'This change order was already sent'; end if;
+  if coalesce(trim(d.title),'') = '' then raise exception 'Give it a title'; end if;
+  if jsonb_array_length(d.lines) = 0 then raise exception 'Add at least one line'; end if;
+  if coalesce(trim(d.customer_name),'') = '' then raise exception 'Add the customer''s name'; end if;
+  if d.pm_id is null then raise exception 'Pick the project manager who signs'; end if;
+  update public.bt_co_docs set status = 'pm', doc_hash = public.bt_co_hash(d), sent_at = now(),
+    pm_token = coalesce(pm_token, public.bt_receipt_token()), cust_token = coalesce(cust_token, public.bt_receipt_token()),
+    updated_at = now(), updated_by = public.hub_person_id()
+   where id = p_id returning * into d;
+  return d;
+end $$;
+grant execute on function public.bt_co_send(uuid) to authenticated;
+
+-- Back to draft to change something: wipes the signatures and makes new links (old ones stop working).
+create or replace function public.bt_co_to_draft(p_id uuid) returns public.bt_co_docs
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status in ('approved','void') then raise exception 'A signed or voided change order can''t be changed. Make a new one.'; end if;
+  delete from public.bt_co_signatures where co_id = p_id;
+  update public.bt_co_docs set status = 'draft', doc_hash = null, pm_token = null, cust_token = null, sent_at = null,
+    declined_at = null, declined_note = null, updated_at = now(), updated_by = public.hub_person_id()
+   where id = p_id returning * into d;
+  return d;
+end $$;
+grant execute on function public.bt_co_to_draft(uuid) to authenticated;
+
+create or replace function public.bt_co_void(p_id uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status = 'approved' and not public.can_edit_books() then raise exception 'Only Operations or accounting can void a signed change order'; end if;
+  update public.bt_co_docs set status = 'void', pm_token = null, cust_token = null, updated_at = now(), updated_by = public.hub_person_id() where id = p_id;
+end $$;
+grant execute on function public.bt_co_void(uuid) to authenticated;
+
+-- Both signed: move the budget on each line's cost code (server only, called by bt-co-sign).
+create or replace function public.bt_co_apply(p_id uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs; l jsonb; c numeric; bl public.bt_budget_lines;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or d.status <> 'approved' or d.applied_at is not null then return; end if;
+  for l in select * from jsonb_array_elements(d.lines) loop
+    c := nullif(l->>'cost','')::numeric;
+    if coalesce(l->>'cost_code_id','') = '' or c is null or c = 0 then continue; end if;
+    if not exists (select 1 from public.bt_cost_codes where id = l->>'cost_code_id') then continue; end if;
+    select * into bl from public.bt_budget_lines where job_id = d.job_id and cost_code_id = l->>'cost_code_id' for update;
+    if not found then
+      insert into public.bt_budget_lines (job_id, cost_code_id, budgeted_amount, original_amount, notes)
+      values (d.job_id, l->>'cost_code_id', 0, 0, 'Added by change order') returning * into bl;
+    end if;
+    insert into public.bt_change_orders (job_id, cost_code_id, co_number, description, original_amount, change_amount, new_amount, approved_by, approved_date)
+    values (d.job_id, l->>'cost_code_id', 'CO #' || d.co_seq, left(coalesce(l->>'desc', d.title), 300), bl.budgeted_amount, c, bl.budgeted_amount + c,
+            (select string_agg(name, ' & ' order by role desc) from public.bt_co_signatures where co_id = p_id), d.approved_at::date);
+    update public.bt_budget_lines set budgeted_amount = budgeted_amount + c, updated_at = now() where id = bl.id;
+  end loop;
+  update public.bt_co_docs set applied_at = now() where id = p_id;
+end $$;
+revoke all on function public.bt_co_apply(uuid) from public, anon, authenticated;
+grant execute on function public.bt_co_apply(uuid) to service_role;

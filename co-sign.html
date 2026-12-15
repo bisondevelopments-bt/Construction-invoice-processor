@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Change order · Bison Developments</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1D2733">
+<link rel="icon" href="receipt-icon.png">
+<script src="config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1D2733;--yellow:#F5B700;--yellow-soft:#FFF3C4;--bg:#FFFFFF;--bg2:#F4F6F5;--bg3:#E7EAE8;--text:#1D2733;--text2:#5C6975;--text3:#7F8B95;--border:#D2D8D5;--border2:#BCC5C1;
+  --green:#2E7D4F;--green-bg:#DDF0E3;--red:#B83227;--red-bg:#F8DEDA;--amber-text:#8A6400;
+  --font:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--head:"Barlow Semi Condensed","Barlow",system-ui,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg2);color:var(--text);font:16px/1.45 var(--font);-webkit-text-size-adjust:100%}
+header{background:var(--ink);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px;border-bottom:3px solid var(--yellow)}
+.mark{width:30px;height:30px;background:var(--yellow);border-radius:4px;display:grid;place-items:center;color:var(--ink);font:700 18px var(--head);flex:none}
+header b{font:700 18px var(--head);letter-spacing:.01em}
+main{max-width:620px;margin:0 auto;padding:14px 14px calc(30px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.paper{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:18px}
+.paper h1{font:700 22px/1.2 var(--head);margin:0 0 2px}
+.dim{color:var(--text2);font-size:14px;margin:0}
+.kicker{font:600 13px var(--head);text-transform:uppercase;letter-spacing:.08em;color:var(--text2);margin:0 0 2px}
+.title{font:700 18px var(--head);margin:16px 0 4px}
+.reason{white-space:pre-wrap;color:var(--text2);font-size:15px;margin:0}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th{text-align:left;font:600 12px var(--head);text-transform:uppercase;letter-spacing:.06em;color:var(--text2);border-bottom:1px solid var(--border);padding:6px 0}
+td{padding:9px 0;border-bottom:1px solid var(--bg3);vertical-align:top}
+td.amt,th.amt{text-align:right;white-space:nowrap;padding-left:12px}
+tr.tot td{border-bottom:0;border-top:2px solid var(--ink);font-weight:700;font-size:17px;padding-top:12px}
+.sched{margin-top:6px;font-size:14px;color:var(--text2)}
+.sig{display:flex;gap:12px;align-items:center;border-top:1px solid var(--bg3);padding-top:12px;margin-top:12px}
+.sig img{height:44px;max-width:150px;object-fit:contain}
+.sig small{display:block;color:var(--text2);font-size:12px}
+.pend{color:var(--amber-text)}
+label{font:600 14px var(--head);color:var(--text);display:block;margin:0 0 6px;letter-spacing:.01em}
+input[type=text],textarea{width:100%;border:1px solid var(--border2);border-radius:6px;padding:11px 12px;font:inherit;font-size:17px;background:#fff;color:var(--text)}
+input:focus,textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 0 0 3px rgba(245,183,0,.25)}
+.pad{position:relative;border:2px dashed var(--border2);border-radius:8px;background:#fff;height:190px;touch-action:none}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
+.pad .hint{position:absolute;left:14px;bottom:12px;color:var(--text3);font-size:14px;pointer-events:none}
+.pad .x{position:absolute;left:14px;right:14px;bottom:40px;border-top:1px solid var(--border2);pointer-events:none}
+.clear{position:absolute;right:8px;top:8px;border:1px solid var(--border);background:var(--bg2);border-radius:6px;padding:6px 10px;font:600 13px var(--font);color:var(--text)}
+.agree{display:flex;gap:10px;align-items:flex-start;font:400 14px var(--font);color:var(--text2);margin:14px 0}
+.agree input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--ink)}
+.big{display:block;width:100%;border:1px solid var(--yellow);border-radius:6px;padding:15px;font:700 18px var(--head);letter-spacing:.02em;background:var(--yellow);color:var(--ink)}
+.big:disabled{background:var(--bg2);border-color:var(--border);color:var(--text3)}
+.big.danger{background:var(--red);border-color:var(--red);color:#fff}
+.link{display:block;margin:14px auto 0;background:none;border:0;color:var(--red);font:500 14px var(--font);text-decoration:underline}
+.ghost{display:block;width:100%;border:1px solid var(--border2);border-radius:6px;padding:12px;font:600 15px var(--font);background:#fff;color:var(--text)}
+.msg{border-radius:6px;padding:12px 14px;font-size:15px;border:1px solid transparent}
+.msg.ok{background:var(--green-bg);color:var(--green)}.msg.err{background:var(--red-bg);color:var(--red)}.msg.info{background:var(--yellow-soft);color:var(--amber-text);border-color:#f0dc8a}
+.done{text-align:center;padding:26px 18px}
+.tick{width:64px;height:64px;border-radius:50%;background:var(--green-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 10px}
+.fp{font-size:11px;color:var(--text3);text-align:center;margin:0}
+</style>
+</head>
+<body>
+<header><span class="mark">B</span><b>Bison Developments</b></header>
+<main id="app"><div class="paper"><p class="dim">Loading the change order…</p></div></main>
+<script>
+const CFG=window.BT_CONFIG||{};
+const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-co-sign";
+const T=new URLSearchParams(location.search).get("t")||"";
+const S={co:null,msg:"",busy:false,declining:false,ink:false};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>(Number(n)<0?"-$":"$")+Math.abs(Number(n||0)).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const when=s=>new Date(s).toLocaleString("en-US",{dateStyle:"medium",timeStyle:"short"});
+async function call(body){
+  const r=await fetch(FN,{method:"POST",headers:{"Content-Type":"application/json",apikey:CFG.anon||"",Authorization:"Bearer "+(CFG.anon||"")},body:JSON.stringify({t:T,...body})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.message||("Error "+r.status));
+  return j;
+}
+function docHTML(c){
+  const sig=r=>{const s=c.signatures.find(x=>x.role===r);const who=r==="pm"?"Bison Developments, project manager":"Customer";
+    return s?`<div class="sig"><img src="${esc(s.image)}" alt="Signature"><div><b>${esc(s.name)}</b><small>${who} · signed ${esc(when(s.signed_at))}</small></div></div>`
+      :`<div class="sig"><div><b class="pend">Waiting for signature</b><small>${who}${r==="pm"&&c.pm?" · "+esc(c.pm):""}${r==="customer"&&c.customer?" · "+esc(c.customer):""}</small></div></div>`;};
+  const d=c.days_added;
+  return`<div class="paper">
+    <p class="kicker">Change order ${esc(c.co.replace(/^CO /,""))}</p>
+    <h1>${esc(c.home)}</h1>
+    <p class="dim">${esc([c.home_city,c.subdivision].filter(Boolean).join(" · "))}${c.customer?` · For ${esc(c.customer)}`:""}</p>
+    <p class="title">${esc(c.title)}</p>
+    ${c.reason?`<p class="reason">${esc(c.reason)}</p>`:""}
+    <table><thead><tr><th>What's changing</th><th class="amt">Amount</th></tr></thead><tbody>
+      ${c.lines.map(l=>`<tr><td>${esc(l.desc)}</td><td class="amt">${money(l.price)}</td></tr>`).join("")}
+      <tr class="tot"><td>Change to contract price</td><td class="amt">${money(c.total)}</td></tr>
+    </tbody></table>
+    <p class="sched">Change to schedule: <b>${d?`${d>0?"+":""}${d} day${Math.abs(d)===1?"":"s"}`:"none"}</b></p>
+    <p class="dim" style="font-size:13px;margin-top:12px">All other terms of the contract stay the same.</p>
+    ${sig("pm")}${sig("customer")}
+  </div>`;
+}
+function signHTML(c){
+  const me=c.role==="pm"?c.pm:c.customer;
+  if(S.declining)return`<div class="paper">
+    <label for="dn">Tell us what you'd like changed (optional)</label>
+    <textarea id="dn" rows="3" placeholder="e.g. Can we do this without the extra days?"></textarea>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="ghost" onclick="S.declining=false;draw()">Back</button>
+    <button class="big danger" onclick="decline()" ${S.busy?"disabled":""}>Don't approve</button></div></div>`;
+  return`<div class="paper">
+    <label for="nm">Your full name</label>
+    <input id="nm" type="text" autocomplete="name" value="${esc(me)}">
+    <label style="margin-top:14px">Sign with your finger</label>
+    <div class="pad" id="pad"><canvas id="cv"></canvas><div class="x"></div><span class="hint" id="hint">Sign here</span><button class="clear" onclick="clearPad()">Clear</button></div>
+    <label class="agree"><input type="checkbox" id="ag"> <span>I agree to sign this change order electronically, and my signature here counts the same as signing on paper.</span></label>
+    <button class="big" id="go" onclick="sign()" ${S.busy?"disabled":""}>${S.busy?"Signing…":"Sign and approve"}</button>
+    ${c.role==="customer"?`<button class="link" onclick="S.declining=true;draw()">I don't approve this change</button>`:""}
+  </div>`;
+}
+function draw(){
+  const c=S.co,app=document.getElementById("app");
+  if(!c){app.innerHTML=`<div class="paper">${S.msg?`<div class="msg err">${esc(S.msg)}</div>`:`<p class="dim">Loading…</p>`}</div>`;return;}
+  let top="";
+  if(c.status==="approved")top=`<div class="paper done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#2E7D4F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
+    <b style="font-size:18px">Signed by everyone</b><p class="dim" style="margin:6px 0 14px">Thank you. Keep a copy for your records.</p>
+    ${c.has_pdf?`<button class="big" onclick="pdf()">Download the signed copy</button>`:`<p class="dim">The signed copy will be ready in a moment.</p>`}</div>`;
+  else if(c.status==="declined")top=`<div class="msg info">This change order was not approved${c.declined_note?`: “${esc(c.declined_note)}”`:""}. Bison Developments will follow up.</div>`;
+  else if(c.role==="customer"&&c.status==="pm")top=`<div class="msg info">This change order isn't ready for your signature yet.</div>`;
+  else if(c.role==="pm"&&c.status==="customer")top=`<div class="msg ok">You signed. It's waiting on ${esc(c.customer||"the customer")} now.</div>`;
+  else if(c.status==="draft")top=`<div class="msg info">This change order is being updated. You'll get a new link.</div>`;
+  else if(c.can_sign)top=`<p class="dim" style="padding:0 4px">${c.role==="pm"?"Review the change order, then sign below. The customer signs next.":"Please review this change to your home, then sign at the bottom."}</p>`;
+  app.innerHTML=(S.msg?`<div class="msg err">${esc(S.msg)}</div>`:"")+top+docHTML(c)+(c.can_sign?signHTML(c):"")+(c.fingerprint?`<p class="fp">Document ID ${esc(c.fingerprint)}</p>`:"");
+  if(c.can_sign&&!S.declining)setupPad();
+}
+// --- signature pad ---
+let cv,ctx,last=null;
+function setupPad(){
+  cv=document.getElementById("cv");if(!cv)return;
+  const r=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);
+  ctx=cv.getContext("2d");ctx.scale(dpr,dpr);ctx.lineCap="round";ctx.lineJoin="round";ctx.strokeStyle="#0d1b2a";ctx.lineWidth=2.6;
+  S.ink=false;
+  const pos=e=>{const b=cv.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top};};
+  cv.onpointerdown=e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);last=pos(e);ctx.beginPath();ctx.arc(last.x,last.y,1.2,0,7);ctx.fillStyle="#0d1b2a";ctx.fill();mark();};
+  cv.onpointermove=e=>{if(!last)return;e.preventDefault();const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;mark();};
+  cv.onpointerup=cv.onpointercancel=()=>{last=null;};
+}
+function mark(){if(!S.ink){S.ink=true;const h=document.getElementById("hint");if(h)h.style.display="none";}}
+function clearPad(){if(!cv)return;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();S.ink=false;const h=document.getElementById("hint");if(h)h.style.display="";}
+function sigPNG(){ // trimmed to the ink, at most 900 px wide
+  const w=cv.width,h=cv.height,px=ctx.getImageData(0,0,w,h).data;let x0=w,y0=h,x1=0,y1=0;
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(px[(y*w+x)*4+3]>10){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<=x0)return null;
+  const pad=8;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w,x1+pad);y1=Math.min(h,y1+pad);
+  const sc=Math.min(1,900/(x1-x0)),o=document.createElement("canvas");o.width=Math.round((x1-x0)*sc);o.height=Math.round((y1-y0)*sc);
+  o.getContext("2d").drawImage(cv,x0,y0,x1-x0,y1-y0,0,0,o.width,o.height);return o.toDataURL("image/png");
+}
+async function sign(){
+  const name=document.getElementById("nm").value.trim(),agree=document.getElementById("ag").checked;
+  S.msg="";
+  if(name.length<2){S.msg="Type your full name.";return flash();}
+  if(!S.ink){S.msg="Sign in the box with your finger.";return flash();}
+  if(!agree){S.msg="Check the box to agree to sign electronically.";return flash();}
+  const image=sigPNG();if(!image){S.msg="Sign in the box with your finger.";return flash();}
+  S.busy=true;document.getElementById("go").disabled=true;document.getElementById("go").textContent="Signing…";
+  try{S.co=await call({action:"sign",name,image,agree:true});S.msg="";}catch(e){S.msg=e.message;}
+  S.busy=false;draw();scrollTo(0,0);
+}
+function flash(){const m=document.querySelector(".msg.err");if(m)m.remove();const el=document.createElement("div");el.className="msg err";el.textContent=S.msg;document.getElementById("go").before(el);}
+async function decline(){
+  const note=(document.getElementById("dn")||{}).value||"";S.busy=true;draw();
+  try{S.co=await call({action:"decline",note});S.declining=false;S.msg="";}catch(e){S.msg=e.message;}
+  S.busy=false;draw();scrollTo(0,0);
+}
+async function pdf(){try{const {url}=await call({action:"pdf"});location.href=url;}catch(e){S.msg=e.message;draw();}}
+(async()=>{
+  if(!T){S.msg="This link is missing its code. Ask Bison Developments to send it again.";return draw();}
+  try{S.co=await call({action:"read"});}catch(e){S.msg=e.message;}
+  draw();
+})();
+window.addEventListener("resize",()=>{if(S.co?.can_sign&&!S.declining&&!S.ink)setupPad();});
+</script>
+</body>
+</html>
