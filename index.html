@@ -2944,6 +2944,13 @@ function coListHTML(){
 function coOpen(id){const r=(CO.rows||[]).find(x=>x.id===id);if(!r)return;CO.msg="";if(r.status==="draft"&&coCanManage(r.job_id))coEditStart(r);else{CO.sel=r;CO.edit=null;coRender();}}
 function coNew(){CO.msg="";CO.sel=null;CO.edit={id:null,job_id:"",title:"",reason:"",lines:[{desc:"",cost_code_id:"",price:"",cost:""}],days_added:"",customers:[{name:"",phone:"",email:""}],pm_id:VIEWER.role==="project_manager"?VIEWER.id:""};coRender();}
 function coEditStart(r){CO.sel=null;CO.edit={...r,step:1,customers:(coCusts(r).length?coCusts(r):[{}]).map(c=>({name:c.name||"",phone:c.phone||"",email:c.email||""})),lines:(r.lines||[]).map(l=>({desc:l.desc||"",cost_code_id:l.cost_code_id||"",price:l.price??"",cost:l.cost??""})),days_added:r.days_added||""};if(!CO.edit.lines.length)CO.edit.lines.push({desc:"",cost_code_id:"",price:"",cost:""});coRender();}
+// Cost code search box: type part of the name ("flo" → Flooring Material / Labor / Subcontractor) and pick one.
+function coCodePick(i,el,done){const l=CO.edit.lines[i],q=el.value.trim();
+  const hit=DB.codes.find(c=>c.name.toLowerCase()===q.toLowerCase());
+  l.cost_code_id=hit?hit.id:"";l.code_q=hit||!q?null:el.value;
+  if(hit&&el.value!==hit.name)el.value=hit.name;
+  el.style.borderColor=done&&q&&!hit?"var(--red)":"";
+  if(done&&q&&!hit){const m=DB.codes.filter(c=>c.name.toLowerCase().includes(q.toLowerCase()));if(m.length===1){l.cost_code_id=m[0].id;l.code_q=null;el.value=m[0].name;el.style.borderColor="";}}}
 function coCodeOpts(sel){return DB.categories.map(c=>{const codes=DB.codes.filter(x=>x.category_id===c.id);return codes.length?`<optgroup label="${esc(c.name)}">${codes.map(x=>`<option value="${x.id}"${x.id===sel?" selected":""}>${esc(x.name)}</option>`).join("")}</optgroup>`:"";}).join("");}
 const coNum=v=>{const n=parseFloat(String(v??"").replace(/[$,\s]/g,""));return Number.isFinite(n)?Math.round(n*100)/100:null;};
 function coTotal(){return (CO.edit?.lines||[]).reduce((t,l)=>t+(coNum(l.price)||0),0);}
@@ -2954,7 +2961,7 @@ function coSetHome(id){const e=CO.edit;e.job_id=id;const j=CO.jobs.get(id);if(j?
 const CO_STEPS=["The job","Line items","Who signs","Review"];
 function coStepOK(n){const e=CO.edit;
   if(n===1){if(!e.job_id)return"Pick the home.";if(!String(e.title||"").trim())return"Say what's changing.";if(!e.pm_id)return"Pick the project manager who signs.";}
-  if(n===2){const ls=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null||coNum(l.cost)!=null);if(!ls.length)return"Add at least one line.";if(ls.some(l=>!String(l.desc).trim()))return"Every line needs a description.";}
+  if(n===2){const ls=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null||coNum(l.cost)!=null);if(!ls.length)return"Add at least one line.";if(ls.some(l=>!String(l.desc).trim()))return"Every line needs a description.";if(ls.some(l=>l.code_q&&!l.cost_code_id))return"Pick a cost code from the list (or clear it).";}
   if(n===3){const cs=e.customers.filter(c=>c.name||c.phone||c.email);if(!cs.length)return"Add the customer's name.";if(cs.some(c=>!String(c.name||"").trim()))return"Every customer who signs needs a name.";}
   return"";}
 function coGo(n){const e=CO.edit;if(n>e.step){for(let i=e.step;i<n;i++){const m=coStepOK(i);if(m){e.step=i;CO.msg="!"+m;return coRender();}}}e.step=n;CO.msg="";coRender();}
@@ -2976,11 +2983,13 @@ function coEditHTML(){
       <div style="overflow-x:auto"><table style="width:100%;min-width:600px;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
       ${e.lines.map((l,i)=>`<tr>
         <td style="padding:4px 6px"><input value="${esc(l.desc)}" placeholder="e.g. LVP flooring, 420 sq ft" oninput="CO.edit.lines[${i}].desc=this.value"></td>
-        <td style="padding:4px 6px;width:170px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
+        <td style="padding:4px 6px;width:190px"><input list="co-codes" value="${esc(l.code_q??(DB.codes.find(c=>c.id===l.cost_code_id)?.name||""))}" placeholder="Type to search…" autocomplete="off"
+          style="${l.code_q&&!l.cost_code_id?"border-color:var(--red)":""}" oninput="coCodePick(${i},this)" onchange="coCodePick(${i},this,true)"></td>
         <td style="padding:4px 6px;width:110px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
         <td style="padding:4px 6px;width:110px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
         <td style="padding:4px 2px;width:30px">${e.lines.length>1?`<button class="btn btn-sm" title="Remove line" onclick="CO.edit.lines.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
       </tbody></table></div>
+      <datalist id="co-codes">${DB.categories.flatMap(c=>DB.codes.filter(x=>x.category_id===c.id).map(x=>`<option value="${esc(x.name)}" label="${esc(c.name)}"></option>`)).join("")}</datalist>
       <button class="co-add" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><span>+</span>Add a line</button>
       <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once everyone has signed (customers never see it). Use a minus for a credit.</p>
       <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px;gap:10px;flex-wrap:wrap">
