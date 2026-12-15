@@ -2865,7 +2865,7 @@ const CO_ST={draft:["Draft",""],pm:["Waiting on PM","pill-amber"],customer:["Wai
 const coPill=s=>{const [t,c]=CO_ST[s]||[s,""];return`<span class="pill ${c}" style="${c?"":"background:var(--bg2);color:var(--text2)"}">${t}</span>`;};
 const coHome=id=>{const j=CO.jobs.get(id);return j?.name||DB.projects.find(p=>p.id===id)?.address||"—";};
 const coCanManage=jobId=>VIEWER.isOps||(VIEWER.role==="project_manager"&&CO.jobs.get(jobId)?.pm_id===VIEWER.id);
-const coPMs=()=>[...PEOPLE.values()].filter(p=>p.active!==false&&(p.role==="project_manager"||p.work_role==="Project manager"||p.role==="admin")).sort((a,b)=>a.name.localeCompare(b.name));
+const coPMs=()=>[...PEOPLE.values()].filter(p=>p.active!==false&&!/\(shared\)/i.test(p.name||"")&&(p.role==="project_manager"||p.work_role==="Project manager"||p.role==="admin")).sort((a,b)=>a.name.localeCompare(b.name));
 const coMsg=m=>{CO.msg=m;coRender();};
 async function coRpc(fn,args){const {data,error}=await sb.rpc(fn,args);if(error)throw new Error(error.message);return data;}
 
