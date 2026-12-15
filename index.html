@@ -2919,11 +2919,12 @@ function coRender(){
       <div style="display:flex;gap:8px">
         ${CO.sel?`<button class="btn btn-sm" onclick="CO.edit=null;CO.sel=null;CO.msg='';coRender()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All change orders</button>`:""}
         <button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="coNew()"><i class="ti ti-plus" style="margin-right:4px"></i>Start change order</button>
-        ${VIEWER.isOps?`<button class="btn btn-sm" title="Move a budget line without a customer signature" onclick="coState.viewMode='budget';coState.success='';coState.error='';buildCO()"><i class="ti ti-file-diff" style="margin-right:4px"></i>Budget-only adjustment</button>`:""}
+        ${VIEWER.isOps&&!pmMode()?`<button class="btn btn-sm" title="Move a budget line without a customer signature" onclick="coState.viewMode='budget';coState.success='';coState.error='';buildCO()"><i class="ti ti-file-diff" style="margin-right:4px"></i>Budget-only adjustment</button>`:""}
       </div></div>${CO.edit?"":msg}${CO.sel?coDetailHTML(CO.sel):coListHTML()}${CO.edit?coEditHTML():""}`;
 }
 function coListHTML(){
-  const rows=CO.rows||[];
+  const pmv=typeof pmMode==="function"&&pmMode()?pmId():null;
+  const rows=(CO.rows||[]).filter(r=>!pmv||CO.jobs.get(r.job_id)?.pm_id===pmv);
   const F=[["open","Open",r=>["draft","pm","customer"].includes(r.status)],["pm","Waiting on PM",r=>r.status==="pm"],["customer","Waiting on customer",r=>r.status==="customer"],
     ["approved","Signed",r=>r.status==="approved"],["declined","Not approved / void",r=>r.status==="declined"||r.status==="void"],["all","All",()=>true]];
   const f=F.find(x=>x[0]===CO.filter)||F[0],list=rows.filter(f[2]);
@@ -4483,8 +4484,8 @@ function fieldMode(){return VIEWER.role==="field_supervisor";}
 // Opened from the Job Tracker (?view=pm): a project manager sees only the invoices for their own homes, to approve.
 function pmMode(){
   const qp=new URLSearchParams(location.search);
-  try{if(qp.get("view")==="pm")sessionStorage.setItem("bt-pm",qp.get("as")||"me");if(qp.get("view")==="queue")sessionStorage.removeItem("bt-pm");}catch(_){}
-  let v="";try{v=sessionStorage.getItem("bt-pm")||"";}catch(_){v=qp.get("view")==="pm"?(qp.get("as")||"me"):"";}
+  try{if(qp.get("view")==="pm"||qp.get("view")==="co")sessionStorage.setItem("bt-pm",qp.get("as")||"me");if(qp.get("view")==="queue")sessionStorage.removeItem("bt-pm");}catch(_){}
+  let v="";try{v=sessionStorage.getItem("bt-pm")||"";}catch(_){v=["pm","co"].includes(qp.get("view"))?(qp.get("as")||"me"):"";}
   if(!v)return false;
   if(VIEWER.role==="project_manager")return true;
   return VIEWER.isOps&&v!=="me"; // Operations looking at what one PM sees
@@ -4499,6 +4500,7 @@ function applyRoleNav(){
   if(pmMode()){
     rail.innerHTML=`<div class="sub">Project manager</div>
     <button class="nav-btn active" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoices to approve</button>
+    <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change orders</button>
     <a class="nav-btn" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" style="text-decoration:none" onclick="try{sessionStorage.removeItem('bt-pm')}catch(_){}"><i class="ti ti-arrow-left"></i>Back to Job Tracker</a>`;
     return;
   }
@@ -5689,6 +5691,7 @@ async function vnAddPayee(name,kind){
     history.replaceState(null,"",location.pathname);
     showTab("ap");
   }else if(qp.get("view")==="queue"&&!pmMode()){history.replaceState(null,"",location.pathname);invState.view="queue";showTab("invoice");
+  }else if(qp.get("view")==="co"){history.replaceState(null,"",location.pathname);coState.viewMode="signed";showTab("co");
   }else if(pmMode()){qState.filter="mine";showTab("invoice");}
   else showTab(fieldMode()?"field":"dashboard");
 })();
