@@ -77,9 +77,10 @@ async function call(body){
   return j;
 }
 function docHTML(c){
-  const sig=r=>{const s=c.signatures.find(x=>x.role===r);const who=r==="pm"?"Bison Developments, project manager":"Customer";
+  const sig=(r,i=0)=>{const s=c.signatures.find(x=>x.role===r&&(r==="pm"||(x.signer||0)===i));const who=r==="pm"?"Bison Developments, project manager":"Customer";
+    const nm=r==="pm"?c.pm:(c.customers[i]||{}).name;
     return s?`<div class="sig"><img src="${esc(s.image)}" alt="Signature"><div><b>${esc(s.name)}</b><small>${who} · signed ${esc(when(s.signed_at))}</small></div></div>`
-      :`<div class="sig"><div><b class="pend">Waiting for signature</b><small>${who}${r==="pm"&&c.pm?" · "+esc(c.pm):""}${r==="customer"&&c.customer?" · "+esc(c.customer):""}</small></div></div>`;};
+      :`<div class="sig"><div><b class="pend">Waiting for signature</b><small>${who}${nm?" · "+esc(nm):""}</small></div></div>`;};
   const d=c.days_added;
   return`<div class="paper">
     <p class="kicker">Change order ${esc(c.co.replace(/^CO /,""))}</p>
@@ -93,11 +94,11 @@ function docHTML(c){
     </tbody></table>
     <p class="sched">Change to schedule: <b>${d?`${d>0?"+":""}${d} day${Math.abs(d)===1?"":"s"}`:"none"}</b></p>
     <p class="dim" style="font-size:13px;margin-top:12px">All other terms of the contract stay the same.</p>
-    ${sig("pm")}${sig("customer")}
+    ${sig("pm")}${(c.customers.length?c.customers:[{}]).map((_,i)=>sig("customer",i)).join("")}
   </div>`;
 }
 function signHTML(c){
-  const me=c.role==="pm"?c.pm:c.customer;
+  const me=c.me||"";
   if(S.declining)return`<div class="paper">
     <label for="dn">Tell us what you'd like changed (optional)</label>
     <textarea id="dn" rows="3" placeholder="e.g. Can we do this without the extra days?"></textarea>
@@ -122,8 +123,9 @@ function draw(){
     ${c.has_pdf?`<button class="big" onclick="pdf()">Download the signed copy</button>`:`<p class="dim">The signed copy will be ready in a moment.</p>`}</div>`;
   else if(c.status==="declined")top=`<div class="msg info">This change order was not approved${c.declined_note?`: “${esc(c.declined_note)}”`:""}. Bison Developments will follow up.</div>`;
   else if(c.role==="customer"&&c.status==="pm")top=`<div class="msg info">This change order isn't ready for your signature yet.</div>`;
-  else if(c.role==="pm"&&c.status==="customer")top=`<div class="msg ok">You signed. It's waiting on ${esc(c.customer||"the customer")} now.</div>
-    ${c.next_token?`<div class="paper"><p class="dim" style="margin-bottom:10px">Is ${esc(c.customer||"the customer")} with you? Hand them this device.</p><button class="big" onclick="toCustomer()">Customer signs now</button></div>`:""}`;
+  else if(c.status==="customer"&&!c.can_sign){const left=c.customers.filter(x=>!x.signed).map(x=>x.name).filter(Boolean);
+    top=`<div class="msg ok">You signed. It's waiting on ${esc(left.join(" & ")||"the customer")} now.</div>
+    ${c.next_token?`<div class="paper"><p class="dim" style="margin-bottom:10px">Is ${esc(c.next_name||"the next signer")} with you? Hand them this device.</p><button class="big" onclick="toCustomer()">${esc(c.next_name?c.next_name.split(/\s+/)[0]+" signs now":"Next person signs now")}</button></div>`:""}`;}
   else if(c.status==="draft")top=`<div class="msg info">This change order is being updated. You'll get a new link.</div>`;
   else if(c.can_sign)top=`<p class="dim" style="padding:0 4px">${c.role==="pm"?(THEN==="customer"?"PM signs first. Right after, this page switches over for the customer to sign.":"Review the change order, then sign below. The customer signs next."):"Please review this change to your home, then sign at the bottom."}</p>`;
   app.innerHTML=(S.msg?`<div class="msg err">${esc(S.msg)}</div>`:"")+top+docHTML(c)+(c.can_sign?signHTML(c):"")+(c.fingerprint?`<p class="fp">Document ID ${esc(c.fingerprint)}</p>`:"");
@@ -171,7 +173,7 @@ async function decline(){
   try{S.co=await call({action:"decline",note});S.declining=false;S.msg="";}catch(e){S.msg=e.message;}
   S.busy=false;draw();scrollTo(0,0);
 }
-function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token;}
+function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token+"&then=customer";}
 async function pdf(){try{const {url}=await call({action:"pdf"});location.href=url;}catch(e){S.msg=e.message;draw();}}
 (async()=>{
   if(!T){S.msg="This link is missing its code. Ask Bison Developments to send it again.";return draw();}

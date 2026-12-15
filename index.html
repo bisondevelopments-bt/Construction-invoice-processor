@@ -250,7 +250,26 @@
   .pdf-pages canvas{width:100%;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 </style>
 
-<style>.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
+<style>.co-modal{position:fixed;inset:0;background:rgba(29,39,51,.55);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:4vh 14px;overflow:auto}
+.co-win{background:var(--bg);border-radius:10px;width:100%;max-width:780px;box-shadow:0 20px 60px rgba(0,0,0,.3);display:flex;flex-direction:column;max-height:92vh}
+.co-win-h{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border)}
+.co-win-h b{font:700 19px var(--head)}
+.co-x{background:none;border:0;font-size:18px;color:var(--text2);cursor:pointer;min-height:0;padding:4px}
+.co-steps{display:flex;gap:4px;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--border);overflow-x:auto}
+.co-steps button{display:flex;align-items:center;gap:7px;background:none;border:0;padding:6px 10px;border-radius:6px;font:600 14px var(--font);color:var(--text2);cursor:pointer;white-space:nowrap;min-height:0}
+.co-steps button span{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--border2);display:grid;place-items:center;font-size:12px}
+.co-steps button.on{color:var(--text);background:var(--yellow-soft)}.co-steps button.on span{background:var(--yellow);border-color:var(--yellow);color:#1D2733}
+.co-steps button.done span{background:var(--green-bg);border-color:var(--green);color:var(--green)}
+.co-win-b{padding:16px 18px;overflow:auto;flex:1}
+.co-win-f{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-top:1px solid var(--border);background:var(--bg2);border-radius:0 0 10px 10px}
+.co-prev{border:1px solid var(--border);border-radius:8px;padding:16px}
+.co-prev-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.co-k{font:600 12px var(--head);text-transform:uppercase;letter-spacing:.08em;color:var(--text2)}
+.co-h{font:700 20px/1.2 var(--head)}.co-t{font:700 17px var(--head);margin-top:12px}
+.co-edit{background:none;border:1px solid var(--border);border-radius:6px;padding:3px 9px;font:600 12px var(--font);color:var(--text);cursor:pointer;min-height:0;white-space:nowrap}
+.co-edit:hover{border-color:var(--yellow);background:var(--yellow-soft)}
+.co-add{display:flex;align-items:center;gap:8px;margin-top:10px;background:none;border:0;padding:4px 0;color:var(--text);font:600 14px var(--font);cursor:pointer;min-height:0}.co-add span{width:22px;height:22px;border-radius:50%;background:var(--yellow);color:#1D2733;display:grid;place-items:center;font:700 16px/1 var(--font)}.co-add:hover span{filter:brightness(.95)}
+.ap-flag{background:none;border:1px solid transparent;color:var(--text3,#9aa3ad);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;margin-right:4px;min-height:0;border-radius:4px}
 .ap-flag:hover{color:var(--red-text,#c0392b);border-color:var(--border)}.ap-flag.on{color:var(--red-text,#c0392b)}
 tr.ap-flagrow td{background:var(--red-soft,#fdf1ef)}.ap-payform label{display:flex;flex-direction:column;font-size:12px;color:var(--text2);gap:2px}.vn-t{width:100%;border-collapse:collapse}.vn-t td,.vn-st{white-space:nowrap}.vn-t td:first-child{max-width:420px;overflow:hidden;text-overflow:ellipsis}.vn-t th,.vn-t td{padding:11px 12px;border-top:1px solid var(--border);text-align:left;vertical-align:middle;font-size:13px;line-height:1.3}
 .vn-t th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
@@ -2864,6 +2883,11 @@ const coLink=t=>t?CO_BASE+"?t="+t:"";
 const CO_ST={draft:["Draft",""],pm:["Waiting on PM","pill-amber"],customer:["Waiting on customer","pill-amber"],approved:["Signed","pill-green"],declined:["Not approved","pill-red"],void:["Void",""]};
 const coPill=s=>{const [t,c]=CO_ST[s]||[s,""];return`<span class="pill ${c}" style="${c?"":"background:var(--bg2);color:var(--text2)"}">${t}</span>`;};
 const coHome=id=>{const j=CO.jobs.get(id);return j?.name||DB.projects.find(p=>p.id===id)?.address||"—";};
+const coCusts=r=>(r.customers&&r.customers.length?r.customers:(r.customer_name?[{name:r.customer_name,phone:r.customer_phone,email:r.customer_email}]:[]));
+const coCustNames=r=>coCusts(r).map(c=>c.name).filter(Boolean).join(" & ");
+const coCustSig=(r,i)=>(r.bt_co_signatures||[]).find(s=>s.role==="customer"&&(s.signer||0)===i);
+const coCustTok=(r,i)=>(r.cust_tokens||[r.cust_token])[i];
+const coNextCust=r=>{const n=coCusts(r).length;for(let i=0;i<n;i++)if(!coCustSig(r,i))return i;return 0;};
 const coCanManage=jobId=>VIEWER.isOps||(VIEWER.role==="project_manager"&&CO.jobs.get(jobId)?.pm_id===VIEWER.id);
 const coPMs=()=>[...PEOPLE.values()].filter(p=>p.active!==false&&!/\(shared\)/i.test(p.name||"")&&(p.role==="project_manager"||p.work_role==="Project manager"||p.role==="admin")).sort((a,b)=>a.name.localeCompare(b.name));
 const coMsg=m=>{CO.msg=m;coRender();};
@@ -2879,7 +2903,7 @@ async function renderCO(){
 }
 async function coLoad(){
   const [a,b]=await Promise.all([
-    sb.from("bt_co_docs").select("*,bt_co_signatures(role,name,signed_at)").order("updated_at",{ascending:false}),
+    sb.from("bt_co_docs").select("*,bt_co_signatures(role,signer,name,signed_at)").order("updated_at",{ascending:false}),
     sb.from("jobs").select("id,name,city,state,subdivision,pm_id")]);
   if(a.error){CO.msg="!Couldn't load change orders: "+a.error.message;CO.rows=CO.rows||[];}else CO.rows=a.data||[];
   if(!b.error)CO.jobs=new Map((b.data||[]).map(j=>[j.id,j]));
@@ -2893,10 +2917,10 @@ function coRender(){
       <div><h1 style="font-size:20px;font-weight:700">Change Orders</h1>
       <p style="font-size:13px;color:var(--text2);margin-top:2px">Build it, the PM signs, the customer signs with a finger on their phone, and the budget updates.</p></div>
       <div style="display:flex;gap:8px">
-        ${CO.edit||CO.sel?`<button class="btn btn-sm" onclick="CO.edit=null;CO.sel=null;CO.msg='';coRender()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All change orders</button>`:""}
-        <button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="coNew()"><i class="ti ti-plus" style="margin-right:4px"></i>New change order</button>
+        ${CO.sel?`<button class="btn btn-sm" onclick="CO.edit=null;CO.sel=null;CO.msg='';coRender()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All change orders</button>`:""}
+        <button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="coNew()"><i class="ti ti-plus" style="margin-right:4px"></i>Start change order</button>
         ${VIEWER.isOps?`<button class="btn btn-sm" title="Move a budget line without a customer signature" onclick="coState.viewMode='budget';coState.success='';coState.error='';buildCO()"><i class="ti ti-file-diff" style="margin-right:4px"></i>Budget-only adjustment</button>`:""}
-      </div></div>${msg}${CO.edit?coEditHTML():CO.sel?coDetailHTML(CO.sel):coListHTML()}`;
+      </div></div>${CO.edit?"":msg}${CO.sel?coDetailHTML(CO.sel):coListHTML()}${CO.edit?coEditHTML():""}`;
 }
 function coListHTML(){
   const rows=CO.rows||[];
@@ -2911,81 +2935,118 @@ function coListHTML(){
         <td style="padding:9px 12px;white-space:nowrap"><b>CO #${r.co_seq}</b></td>
         <td style="padding:9px 12px;white-space:nowrap">${esc(coHome(r.job_id))}</td>
         <td style="padding:9px 12px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.title)}</td>
-        <td style="padding:9px 12px;color:var(--text2)">${esc(r.customer_name||"—")}</td>
+        <td style="padding:9px 12px;color:var(--text2)">${esc(coCustNames(r)||"—")}</td>
         <td style="padding:9px 12px;text-align:right;font-weight:600">${fmt(r.total_price,2)}</td>
         <td style="padding:9px 12px">${coPill(r.status)}</td>
         <td style="padding:9px 12px;color:var(--text2);white-space:nowrap">${new Date(r.updated_at).toLocaleDateString()}</td></tr>`).join("")}</tbody></table></div>`
-    :`<div class="card" style="text-align:center;padding:2.5rem;color:var(--text2);font-size:13px">${rows.length?"Nothing here.":"No change orders yet. Click <b>New change order</b> to make the first one."}</div>`}`;
+    :`<div class="card" style="text-align:center;padding:2.5rem;color:var(--text2);font-size:13px">${rows.length?"Nothing here.":"No change orders yet. Click <b>Start change order</b> to make the first one."}</div>`}`;
 }
 function coOpen(id){const r=(CO.rows||[]).find(x=>x.id===id);if(!r)return;CO.msg="";if(r.status==="draft"&&coCanManage(r.job_id))coEditStart(r);else{CO.sel=r;CO.edit=null;coRender();}}
-function coNew(){CO.msg="";CO.sel=null;CO.edit={id:null,job_id:"",title:"",reason:"",lines:[{desc:"",cost_code_id:"",price:"",cost:""}],days_added:"",customer_name:"",customer_email:"",customer_phone:"",pm_id:VIEWER.role==="project_manager"?VIEWER.id:""};coRender();}
-function coEditStart(r){CO.sel=null;CO.edit={...r,lines:(r.lines||[]).map(l=>({desc:l.desc||"",cost_code_id:l.cost_code_id||"",price:l.price??"",cost:l.cost??""})),days_added:r.days_added||""};if(!CO.edit.lines.length)CO.edit.lines.push({desc:"",cost_code_id:"",price:"",cost:""});coRender();}
+function coNew(){CO.msg="";CO.sel=null;CO.edit={id:null,job_id:"",title:"",reason:"",lines:[{desc:"",cost_code_id:"",price:"",cost:""}],days_added:"",customers:[{name:"",phone:"",email:""}],pm_id:VIEWER.role==="project_manager"?VIEWER.id:""};coRender();}
+function coEditStart(r){CO.sel=null;CO.edit={...r,step:1,customers:(coCusts(r).length?coCusts(r):[{}]).map(c=>({name:c.name||"",phone:c.phone||"",email:c.email||""})),lines:(r.lines||[]).map(l=>({desc:l.desc||"",cost_code_id:l.cost_code_id||"",price:l.price??"",cost:l.cost??""})),days_added:r.days_added||""};if(!CO.edit.lines.length)CO.edit.lines.push({desc:"",cost_code_id:"",price:"",cost:""});coRender();}
 function coCodeOpts(sel){return DB.categories.map(c=>{const codes=DB.codes.filter(x=>x.category_id===c.id);return codes.length?`<optgroup label="${esc(c.name)}">${codes.map(x=>`<option value="${x.id}"${x.id===sel?" selected":""}>${esc(x.name)}</option>`).join("")}</optgroup>`:"";}).join("");}
 const coNum=v=>{const n=parseFloat(String(v??"").replace(/[$,\s]/g,""));return Number.isFinite(n)?Math.round(n*100)/100:null;};
 function coTotal(){return (CO.edit?.lines||[]).reduce((t,l)=>t+(coNum(l.price)||0),0);}
 function coTotUpd(){const el=document.getElementById("co-tot");if(el)el.textContent=fmt(coTotal(),2);}
 function coSetHome(id){const e=CO.edit;e.job_id=id;const j=CO.jobs.get(id);if(j?.pm_id&&!e.pm_id)e.pm_id=j.pm_id;
-  if(!e.customer_name&&!e.customer_email&&!e.customer_phone){const prev=(CO.rows||[]).find(r=>r.job_id===id&&r.customer_name);if(prev){e.customer_name=prev.customer_name||"";e.customer_email=prev.customer_email||"";e.customer_phone=prev.customer_phone||"";}}
+  if(!e.customers.some(c=>c.name||c.phone||c.email)){const prev=(CO.rows||[]).find(r=>r.job_id===id&&coCusts(r).length);if(prev)e.customers=coCusts(prev).map(c=>({name:c.name||"",phone:c.phone||"",email:c.email||""}));}
   coRender();}
+const CO_STEPS=["The job","Line items","Who signs","Review"];
+function coStepOK(n){const e=CO.edit;
+  if(n===1){if(!e.job_id)return"Pick the home.";if(!String(e.title||"").trim())return"Say what's changing.";if(!e.pm_id)return"Pick the project manager who signs.";}
+  if(n===2){const ls=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null||coNum(l.cost)!=null);if(!ls.length)return"Add at least one line.";if(ls.some(l=>!String(l.desc).trim()))return"Every line needs a description.";}
+  if(n===3){const cs=e.customers.filter(c=>c.name||c.phone||c.email);if(!cs.length)return"Add the customer's name.";if(cs.some(c=>!String(c.name||"").trim()))return"Every customer who signs needs a name.";}
+  return"";}
+function coGo(n){const e=CO.edit;if(n>e.step){for(let i=e.step;i<n;i++){const m=coStepOK(i);if(m){e.step=i;CO.msg="!"+m;return coRender();}}}e.step=n;CO.msg="";coRender();}
+async function coClose(){if(!await uiConfirm("Close without saving? Use Save draft to keep it.",false))return;CO.edit=null;CO.msg="";coRender();}
 function coEditHTML(){
-  const e=CO.edit,homes=DB.projects.filter(p=>p.id!==ADMIN_JOB&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
+  const e=CO.edit;e.step=e.step||1;
+  const homes=DB.projects.filter(p=>p.id!==ADMIN_JOB&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
   const inp=(k,ph,type="text")=>`<input type="${type}" value="${esc(e[k]??"")}" placeholder="${ph}" oninput="CO.edit.${k}=this.value">`;
   const th=t=>`<th style="padding:6px 6px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em">${t}</th>`;
-  return`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start;margin-bottom:14px">
-  <div>
-    <div class="card" style="margin-bottom:0"><p class="section-label">${e.id?`CO #${e.co_seq} · draft`:"New change order"}</p>
+  let body="";
+  if(e.step===1)body=`
       <div class="grid2">
         <div class="fw"><label class="lbl">Home *</label><select onchange="coSetHome(this.value)"${e.id?" disabled":""}><option value="">— Pick the home —</option>${homeOpts(homes,e.job_id)}</select></div>
         <div class="fw"><label class="lbl">Project manager who signs *</label><select onchange="CO.edit.pm_id=this.value"><option value="">— Pick —</option>${coPMs().map(p=>`<option value="${p.id}"${p.id===e.pm_id?" selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
       </div>
       <div class="fw"><label class="lbl">What's changing *</label>${inp("title","e.g. Upgrade to LVP in all bedrooms")}</div>
-      <div class="fw"><label class="lbl">Details / why (the customer sees this)</label><textarea rows="3" placeholder="e.g. Requested by the buyer on 12/14. Replaces carpet in bedrooms 2 and 3." oninput="CO.edit.reason=this.value" style="width:100%">${esc(e.reason||"")}</textarea></div>
-    </div>
-  </div>
-  <div>
-    <div class="card" style="margin-bottom:14px"><p class="section-label">Customer</p>
-      <div class="fw"><label class="lbl">Name *</label>${inp("customer_name","e.g. Pat and Sam Buyer")}</div>
-      <div class="fw"><label class="lbl">Cell phone</label>${inp("customer_phone","For texting the link","tel")}</div>
-      <div class="fw"><label class="lbl">Email</label>${inp("customer_email","For emailing the link","email")}</div>
-    </div>
-    <button class="btn-primary" style="width:100%;margin-bottom:8px" ${CO.busy?"disabled":""} onclick="coSave(true)"><i class="ti ti-check" style="margin-right:6px"></i>Send for signatures</button>
-    <button class="btn" style="width:100%;padding:10px;margin-bottom:8px" ${CO.busy?"disabled":""} onclick="coSave(false)">Save draft</button>
-    ${e.id?`<button class="btn" style="width:100%;padding:10px;color:var(--red-text)" onclick="coDelete()"><i class="ti ti-trash" style="margin-right:4px"></i>Delete draft</button>`:""}
-    <p style="font-size:12px;color:var(--text3);margin-top:10px">Once sent, it's locked. The PM signs first, then the customer. To change anything after that, use <b>Change it</b>: both signatures are wiped and it's signed again.</p>
-  </div></div>
-    <div class="card" style="margin-bottom:14px"><p class="section-label">Line items</p>
-      <div style="overflow-x:auto"><table style="width:100%;min-width:640px;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
+      <div class="fw"><label class="lbl">Details / why (the customer sees this)</label><textarea rows="3" placeholder="e.g. Requested by the buyer on 12/14. Replaces carpet in bedrooms 2 and 3." oninput="CO.edit.reason=this.value" style="width:100%">${esc(e.reason||"")}</textarea></div>`;
+  else if(e.step===2)body=`
+      <div style="overflow-x:auto"><table style="width:100%;min-width:600px;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
       ${e.lines.map((l,i)=>`<tr>
         <td style="padding:4px 6px"><input value="${esc(l.desc)}" placeholder="e.g. LVP flooring, 420 sq ft" oninput="CO.edit.lines[${i}].desc=this.value"></td>
-        <td style="padding:4px 6px;width:190px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
-        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
-        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
+        <td style="padding:4px 6px;width:170px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
+        <td style="padding:4px 6px;width:110px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
+        <td style="padding:4px 6px;width:110px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
         <td style="padding:4px 2px;width:30px">${e.lines.length>1?`<button class="btn btn-sm" title="Remove line" onclick="CO.edit.lines.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
       </tbody></table></div>
-      <button class="btn btn-sm" style="margin-top:8px" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
-      <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once both have signed (customers never see it). Use a minus for a credit.</p>
-      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px">
-        <div class="fw" style="margin:0;display:flex;align-items:center;gap:8px"><label class="lbl" style="margin:0">Days added to schedule</label><input style="width:80px" inputmode="numeric" value="${esc(e.days_added)}" placeholder="0" oninput="CO.edit.days_added=this.value"></div>
+      <button class="co-add" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><span>+</span>Add a line</button>
+      <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once everyone has signed (customers never see it). Use a minus for a credit.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px"><label class="lbl" style="margin:0">Days added to schedule</label><input style="width:80px" inputmode="numeric" value="${esc(e.days_added)}" placeholder="0" oninput="CO.edit.days_added=this.value"></div>
         <div style="font-size:15px">Total to customer: <b id="co-tot">${fmt(coTotal(),2)}</b></div>
+      </div>`;
+  else if(e.step===3)body=`
+      <p style="font-size:13px;color:var(--text2);margin:0 0 10px">Each person gets their own link. Everyone has to sign before it's final.</p>
+      ${e.customers.map((c,i)=>`<div style="${i?"border-top:1px solid var(--border);margin-top:10px;padding-top:10px":""}">
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+          <input value="${esc(c.name)}" placeholder="${i?"Name":"Name *"}" oninput="CO.edit.customers[${i}].name=this.value" style="flex:1">
+          ${i?`<button class="btn btn-sm" title="Remove this signer" style="min-height:36px;padding:6px 9px" onclick="CO.edit.customers.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          <input type="tel" value="${esc(c.phone)}" placeholder="Cell" oninput="CO.edit.customers[${i}].phone=this.value">
+          <input type="email" value="${esc(c.email)}" placeholder="Email" oninput="CO.edit.customers[${i}].email=this.value"></div></div>`).join("")}
+      <button class="co-add" onclick="CO.edit.customers.push({name:'',phone:'',email:''});coRender()"><span>+</span>Add another signer</button>`;
+  else{
+    const ls=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null),cs=e.customers.filter(c=>c.name),d=parseInt(e.days_added,10)||0,codeName=id=>DB.codes.find(c=>c.id===id)?.name||"";
+    const ed=n=>`<button class="co-edit" onclick="coGo(${n})"><i class="ti ti-edit"></i> Edit</button>`;
+    body=`<p style="font-size:13px;color:var(--text2);margin:0 0 10px">This is what ${esc(cs.map(c=>c.name.split(/\s+/)[0]).join(" & ")||"the customer")} will see. Check it, then send.</p>
+      <div class="co-prev">
+        <div class="co-prev-h"><div><div class="co-k">Change order${e.co_seq?` #${e.co_seq}`:""}</div><div class="co-h">${esc(coHome(e.job_id))}</div>
+          <div style="font-size:13px;color:var(--text2)">For ${esc(cs.map(c=>c.name).join(" & "))} · PM ${esc(PEOPLE.get(e.pm_id)?.name||"")}</div></div>${ed(1)}</div>
+        <div class="co-t">${esc(e.title)}</div>${e.reason?`<p style="white-space:pre-wrap;margin:2px 0 0;color:var(--text2);font-size:14px">${esc(e.reason)}</p>`:""}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><div class="co-k">What's changing</div>${ed(2)}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:4px">
+          ${ls.map(l=>`<tr style="border-bottom:1px solid var(--bg3)"><td style="padding:7px 0">${esc(l.desc)}${l.cost_code_id||coNum(l.cost)!=null?`<div style="font-size:11px;color:var(--text3)">Internal: ${esc(codeName(l.cost_code_id)||"no cost code")}${coNum(l.cost)!=null?` · budget ${fmt(coNum(l.cost),2)}`:""}</div>`:""}</td><td style="padding:7px 0;text-align:right;white-space:nowrap">${fmt(coNum(l.price)||0,2)}</td></tr>`).join("")}
+          <tr><td style="padding:10px 0 0;font-weight:700;border-top:2px solid var(--text)">Change to contract price</td><td style="padding:10px 0 0;text-align:right;font-weight:700;border-top:2px solid var(--text)">${fmt(coTotal(),2)}</td></tr></table>
+        <p style="font-size:13px;margin:8px 0 0">Change to schedule: <b>${d?`${d>0?"+":""}${d} day${Math.abs(d)===1?"":"s"}`:"none"}</b></p>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><div class="co-k">Signatures</div>${ed(3)}</div>
+        ${[{n:PEOPLE.get(e.pm_id)?.name,r:"Bison Developments, project manager"},...cs.map(c=>({n:c.name,r:"Customer",x:[c.phone,c.email].filter(Boolean).join(" · ")}))].map(x=>`<div style="border-top:1px solid var(--bg3);padding:8px 0;font-size:13px"><b>${esc(x.n||"")}</b> <span style="color:var(--text2)">· ${x.r}${x.x?` · ${esc(x.x)}`:` · <span style="color:var(--amber-text)">no email or cell</span>`}</span></div>`).join("")}
       </div>
-    </div>
-`;
+      <p style="font-size:12px;color:var(--text3);margin:10px 0 0">Sending locks it and emails ${esc(PEOPLE.get(e.pm_id)?.name||"the PM")} first. The customer${cs.length>1?"s get":" gets"} theirs once the PM signs.</p>`;
+  }
+  const msg=CO.msg?`<div class="alert ${CO.msg[0]==="!"?"alert-err":"alert-ok"}" style="margin:0 0 12px"><i class="ti ti-${CO.msg[0]==="!"?"circle-x":"circle-check"}"></i>${esc(CO.msg.replace(/^!/,""))}</div>`:"";
+  return`<div class="co-modal" onclick="if(event.target===this)coClose()"><div class="co-win" role="dialog" aria-modal="true">
+    <div class="co-win-h"><b>${e.id?`Change order #${e.co_seq}`:"Start change order"}</b><button class="co-x" title="Close" onclick="coClose()"><i class="ti ti-x"></i></button></div>
+    <div class="co-steps">${CO_STEPS.map((t,i)=>`<button class="${i+1===e.step?"on":i+1<e.step?"done":""}" onclick="coGo(${i+1})"><span>${i+1<e.step?'<i class="ti ti-check"></i>':i+1}</span>${t}</button>`).join("")}</div>
+    <div class="co-win-b">${msg}${body}</div>
+    <div class="co-win-f">
+      ${e.step>1?`<button class="btn" onclick="coGo(${e.step-1})"><i class="ti ti-arrow-left" style="margin-right:4px"></i>Back</button>`:`<span></span>`}
+      <div style="display:flex;gap:8px;align-items:center">
+        ${e.id?`<button class="btn" style="color:var(--red-text)" onclick="coDelete()" title="Delete draft"><i class="ti ti-trash"></i></button>`:""}
+        <button class="btn" ${CO.busy?"disabled":""} onclick="coSave(false)">Save draft</button>
+        ${e.step<4?`<button class="btn-primary" onclick="coGo(${e.step+1})">${e.step===3?"Review":"Next"}</button>`
+          :`<button class="btn-primary" ${CO.busy?"disabled":""} onclick="coSave(true)"><i class="ti ti-check" style="margin-right:6px"></i>${CO.busy?"Sending…":"Send for signatures"}</button>`}
+      </div></div>
+  </div></div>`;
 }
 async function coSave(send){
   const e=CO.edit;
   const lines=e.lines.filter(l=>String(l.desc).trim()||coNum(l.price)!=null||coNum(l.cost)!=null)
     .map(l=>({desc:String(l.desc).trim(),cost_code_id:l.cost_code_id||null,price:coNum(l.price)||0,cost:coNum(l.cost)}));
+  const custs=e.customers.map(c=>({name:String(c.name||"").trim(),phone:String(c.phone||"").trim(),email:String(c.email||"").trim()})).filter(c=>c.name||c.phone||c.email);
   if(!e.job_id)return coMsg("!Pick the home.");
   if(send){
     if(!String(e.title).trim())return coMsg("!Say what's changing.");
     if(!lines.length)return coMsg("!Add at least one line.");
     if(lines.some(l=>!l.desc))return coMsg("!Every line needs a description.");
-    if(!String(e.customer_name).trim())return coMsg("!Add the customer's name.");
+    if(!custs.length)return coMsg("!Add the customer's name.");
+    if(custs.some(c=>!c.name))return coMsg("!Every customer who signs needs a name.");
     if(!e.pm_id)return coMsg("!Pick the project manager who signs.");
   }
   const row={job_id:e.job_id,title:String(e.title||"").trim()||"Change order",reason:String(e.reason||"").trim()||null,lines,total_price:lines.reduce((t,l)=>t+l.price,0),
-    days_added:parseInt(e.days_added,10)||0,customer_name:String(e.customer_name||"").trim()||null,customer_email:String(e.customer_email||"").trim()||null,
-    customer_phone:String(e.customer_phone||"").trim()||null,pm_id:e.pm_id||null,updated_at:new Date().toISOString(),updated_by:VIEWER.id};
+    days_added:parseInt(e.days_added,10)||0,customers:custs,customer_name:custs[0]?.name||null,customer_email:custs[0]?.email||null,
+    customer_phone:custs[0]?.phone||null,pm_id:e.pm_id||null,updated_at:new Date().toISOString(),updated_by:VIEWER.id};
   CO.busy=true;coRender();
   try{
     let id=e.id;
@@ -3009,12 +3070,13 @@ async function coDelete(){if(!await uiConfirm("Delete this draft change order?")
 function coDetailHTML(r){
   const sig=role=>(r.bt_co_signatures||[]).find(s=>s.role===role);
   const pm=PEOPLE.get(r.pm_id),can=coCanManage(r.job_id),codeName=id=>DB.codes.find(c=>c.id===id)?.name||"";
-  const step=(role,label,who)=>{const s=sig(role);const turn=!s&&r.status===role&&can;const sent=r[role==="pm"?"emailed_pm_at":"emailed_customer_at"];
+  const step=(role,label,who,i=0)=>{const s=role==="pm"?sig("pm"):coCustSig(r,i);const turn=!s&&r.status===role&&can;
+    const sent=role==="pm"?r.emailed_pm_at:((r.emailed_customers||{})[String(i)]||(i===0?r.emailed_customer_at:null));const tok=role==="pm"?r.pm_token:coCustTok(r,i);
     return`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)">
     <i class="ti ti-${s?"circle-check":"clock"}" style="font-size:20px;color:${s?"var(--green-text)":"var(--amber-text)"}"></i>
     <div style="flex:1"><b>${label}</b> · ${esc(who||"")}<div style="font-size:12px;color:var(--text2)">${s?`Signed by ${esc(s.name)} · ${new Date(s.signed_at).toLocaleString()}`
       :`Not signed yet${sent?` · emailed ${new Date(sent).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}`:""}`}</div></div>
-    ${turn?`<button class="btn btn-sm" title="Email ${esc(who||"them")} the signing link again" onclick="coEmailNext('${role==="pm"?r.pm_token:r.cust_token}')"><i class="ti ti-refresh" style="margin-right:4px"></i>Send again</button>`:""}</div>`;};
+    ${turn?`<button class="btn btn-sm" title="Email ${esc(who||"them")} the signing link again" onclick="coEmailNext('${tok}')"><i class="ti ti-refresh" style="margin-right:4px"></i>Send again</button>`:""}</div>`;};
   let actions="";
   if(r.status==="pm")actions=`<p class="section-label">Step 1 · ${esc(pm?.name||"PM")} signs</p>
       <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.pm_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>PM signs on this device</button>
@@ -3022,22 +3084,22 @@ function coDetailHTML(r){
       <p style="font-size:12px;color:var(--text3);margin:-2px 0 10px">Both on this device: the PM signs first, then it switches over for the customer.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('pm')">Text PM</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email PM</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.pm_token}')">Copy link</button></div>
       ${coMailLine(r,"emailed_pm_at",pm?.name)}`;
-  else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(r.customer_name||"Customer")} signs</p>
-      <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${r.cust_token}')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
-      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text it</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.cust_token}')">Email it</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${r.cust_token}')">Copy link</button></div>
-      ${coMailLine(r,"emailed_customer_at",r.customer_email||"the customer")}
+  else if(r.status==="customer")actions=`<p class="section-label">Step 2 · ${esc(coCusts(r).filter((c,i)=>!coCustSig(r,i)).map(c=>c.name).join(" & ")||"Customer")} sign${coCusts(r).filter((c,i)=>!coCustSig(r,i)).length>1?"":"s"}</p>
+      <button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coOpenSign('${coCustTok(r,coNextCust(r))}','customer')"><i class="ti ti-edit" style="margin-right:6px"></i>Customer signs on this device</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" style="flex:1" onclick="coText('customer')">Text it</button><button class="btn btn-sm" style="flex:1" onclick="coEmailNext('${r.pm_token}')">Email it</button><button class="btn btn-sm" style="flex:1" onclick="coCopy('${coCustTok(r,coNextCust(r))}')">Copy link</button></div>
+      ${r.email_note?coMailLine(r):""}
       <p style="font-size:12px;color:var(--text3);margin-top:8px">"On this device" opens the signing page so you can hand them the phone or iPad.</p>`;
   else if(r.status==="approved")actions=`<p class="section-label">Signed by everyone</p>
       ${r.pdf_asset_id?`<button class="btn-primary" style="width:100%;margin-bottom:8px" onclick="coPdf()"><i class="ti ti-download" style="margin-right:6px"></i>Download signed PDF</button>`:`<p style="font-size:13px;color:var(--text2)">The signed PDF is being made. Refresh in a moment.</p>`}
       <p style="font-size:12px;color:var(--text2)">${r.applied_at?`Budget updated ${new Date(r.applied_at).toLocaleDateString()}.`:"Budget update pending."}</p>
-      <button class="btn btn-sm" style="width:100%;margin-top:4px" onclick="coCopy('${r.cust_token}')">Copy the customer's link (to download their copy)</button>`;
+      <button class="btn btn-sm" style="width:100%;margin-top:4px" onclick="coCopy('${coCustTok(r,0)}')">Copy the customer's link (to download their copy)</button>`;
   else if(r.status==="declined")actions=`<p class="section-label">Not approved</p><p style="font-size:13px">${esc(r.declined_note||"The customer didn't leave a note.")}</p>`;
   return`<div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div>
         <p style="font-size:12px;color:var(--text2);margin:0">CO #${r.co_seq} · ${esc(coHome(r.job_id))}</p>
         <h2 style="font-size:18px;margin:2px 0 4px">${esc(r.title)}</h2>
-        <p style="font-size:13px;color:var(--text2);margin:0">For ${esc(r.customer_name||"—")}${r.customer_phone?` · ${esc(r.customer_phone)}`:""}${r.customer_email?` · ${esc(r.customer_email)}`:""}</p></div>${coPill(r.status)}</div>
+        <p style="font-size:13px;color:var(--text2);margin:0">For ${esc(coCustNames(r)||"—")}</p></div>${coPill(r.status)}</div>
       ${r.reason?`<p style="white-space:pre-wrap;font-size:14px;margin:12px 0 0">${esc(r.reason)}</p>`:""}
       <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px"><thead><tr style="border-bottom:1px solid var(--border)">
         <th style="text-align:left;padding:6px 0;font-size:11px;color:var(--text2);text-transform:uppercase">Description</th><th style="text-align:left;padding:6px;font-size:11px;color:var(--text2);text-transform:uppercase">Cost code</th>
@@ -3047,7 +3109,7 @@ function coDetailHTML(r){
         <tr><td colspan="2" style="padding:9px 0;font-weight:700">Total</td><td style="padding:9px 6px;text-align:right;font-weight:700">${fmt(r.total_price,2)}</td>
           <td style="padding:9px 0;text-align:right;color:var(--text2)">${fmt((r.lines||[]).reduce((t,l)=>t+(Number(l.cost)||0),0),2)}</td></tr></tbody></table>
       <p style="font-size:13px;margin:6px 0 12px">Schedule: <b>${r.days_added?`${r.days_added>0?"+":""}${r.days_added} day${Math.abs(r.days_added)===1?"":"s"}`:"no change"}</b></p>
-      ${step("pm","Project manager",pm?.name)}${step("customer","Customer",r.customer_name)}
+      ${step("pm","Project manager",pm?.name)}${coCusts(r).map((c,i)=>step("customer","Customer",c.name,i)).join("")}
     </div>
     <div>
       <div class="card" style="margin-bottom:12px">${actions||`<p style="font-size:13px;color:var(--text2)">This change order is void.</p>`}</div>
@@ -3060,8 +3122,8 @@ async function coCopy(t){try{await navigator.clipboard.writeText(coLink(t));coMs
 function coSmsUrl(phone,body){return`sms:${phone?encodeURIComponent(phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
 function coText(role){const r=CO.sel;if(!r)return;
   if(role==="pm"){const p=PEOPLE.get(r.pm_id);location.href=coSmsUrl(p?.phone,`Change order CO #${r.co_seq} for ${coHome(r.job_id)} (${r.title}) is ready for your signature: ${coLink(r.pm_token)}`);return;}
-  const first=String(r.customer_name||"").split(/\s+/)[0];
-  location.href=coSmsUrl(r.customer_phone,`Hi ${first}, this is Bison Developments. Here's change order #${r.co_seq} for your home at ${coHome(r.job_id)} (${r.title}). Please review and sign with your finger here: ${coLink(r.cust_token)}`);}
+  const i=coNextCust(r),c=coCusts(r)[i]||{},first=String(c.name||"").split(/\s+/)[0];
+  location.href=coSmsUrl(c.phone,`Hi ${first}, this is Bison Developments. Here's change order #${r.co_seq} for your home at ${coHome(r.job_id)} (${r.title}). Please review and sign with your finger here: ${coLink(coCustTok(r,i))}`);}
 function coMailLine(r,col,who){
   if(r.email_note)return`<p style="font-size:12px;color:var(--red-text);margin-top:8px"><i class="ti ti-alert-triangle"></i> Email didn't go out: ${esc(r.email_note)}</p>`;
   return r[col]?`<p style="font-size:12px;color:var(--green-text);margin-top:8px"><i class="ti ti-circle-check"></i> Emailed to ${esc(who||"")} ${new Date(r[col]).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</p>`:"";}

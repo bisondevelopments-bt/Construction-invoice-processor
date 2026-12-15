@@ -1182,7 +1182,7 @@ begin
     end if;
     insert into public.bt_change_orders (job_id, cost_code_id, co_number, description, original_amount, change_amount, new_amount, approved_by, approved_date)
     values (d.job_id, l->>'cost_code_id', 'CO #' || d.co_seq, left(coalesce(l->>'desc', d.title), 300), bl.budgeted_amount, c, bl.budgeted_amount + c,
-            (select string_agg(name, ' & ' order by role desc) from public.bt_co_signatures where co_id = p_id), d.approved_at::date);
+            public.bt_co_signers(p_id), d.approved_at::date);
     update public.bt_budget_lines set budgeted_amount = budgeted_amount + c, updated_at = now() where id = bl.id;
   end loop;
   update public.bt_co_docs set applied_at = now() where id = p_id;
@@ -1192,3 +1192,82 @@ grant execute on function public.bt_co_apply(uuid) to service_role;
 alter table public.bt_co_docs add column if not exists emailed_pm_at timestamptz;
 alter table public.bt_co_docs add column if not exists emailed_customer_at timestamptz;
 alter table public.bt_co_docs add column if not exists email_note text;   -- the last emailing problem, shown in BuildTrack
+
+-- More than one customer can sign (e.g. both buyers). customers = [{name, phone, email}]; the first is also kept in
+-- customer_name/phone/email. Each customer gets their own link (cust_tokens, same order); all must sign.
+alter table public.bt_co_docs add column if not exists customers jsonb not null default '[]';
+alter table public.bt_co_docs add column if not exists cust_tokens text[];
+alter table public.bt_co_docs add column if not exists emailed_customers jsonb not null default '{}';  -- {"0": time, "1": time}
+update public.bt_co_docs set customers = jsonb_build_array(jsonb_build_object('name', customer_name, 'phone', customer_phone, 'email', customer_email))
+ where customers = '[]' and customer_name is not null;
+update public.bt_co_docs set cust_tokens = array[cust_token] where cust_tokens is null and cust_token is not null;
+create index if not exists bt_cod_ctok_idx on public.bt_co_docs using gin (cust_tokens);
+alter table public.bt_co_signatures add column if not exists signer integer not null default 0;   -- which customer (0, 1, …); 0 for the PM
+alter table public.bt_co_signatures drop constraint if exists bt_co_signatures_co_id_role_key;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'bt_co_signatures_one_each') then
+    alter table public.bt_co_signatures add constraint bt_co_signatures_one_each unique (co_id, role, signer);
+  end if;
+end $$;
+
+create or replace function public.bt_co_hash(d public.bt_co_docs) returns text language sql immutable as $$
+  select encode(sha256(convert_to(jsonb_build_object('job', d.job_id, 'co', d.co_seq, 'title', d.title, 'reason', coalesce(d.reason,''),
+    'lines', d.lines, 'total', d.total_price, 'days', d.days_added, 'customer', coalesce(d.customer_name,''),
+    'email', coalesce(d.customer_email,''), 'phone', coalesce(d.customer_phone,''), 'customers', d.customers)::text, 'UTF8')), 'hex')
+$$;
+
+create or replace function public.bt_co_send(p_id uuid) returns public.bt_co_docs
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs; n int; toks text[] := '{}'; i int;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status <> 'draft' then raise exception 'This change order was already sent'; end if;
+  if coalesce(trim(d.title),'') = '' then raise exception 'Give it a title'; end if;
+  if jsonb_array_length(d.lines) = 0 then raise exception 'Add at least one line'; end if;
+  if jsonb_array_length(d.customers) = 0 and coalesce(trim(d.customer_name),'') <> '' then
+    d.customers := jsonb_build_array(jsonb_build_object('name', d.customer_name, 'phone', d.customer_phone, 'email', d.customer_email));
+  end if;
+  n := jsonb_array_length(d.customers);
+  if n = 0 or exists (select 1 from jsonb_array_elements(d.customers) c where coalesce(trim(c->>'name'),'') = '') then raise exception 'Every customer who signs needs a name'; end if;
+  if d.pm_id is null then raise exception 'Pick the project manager who signs'; end if;
+  for i in 1..n loop toks := toks || public.bt_receipt_token(); end loop;
+  update public.bt_co_docs set customers = d.customers,
+    customer_name = d.customers->0->>'name', customer_phone = nullif(d.customers->0->>'phone',''), customer_email = nullif(d.customers->0->>'email',''),
+    updated_at = now(), updated_by = public.hub_person_id() where id = p_id returning * into d;
+  update public.bt_co_docs set status = 'pm', doc_hash = public.bt_co_hash(d), sent_at = now(),
+    pm_token = coalesce(pm_token, public.bt_receipt_token()), cust_tokens = toks, cust_token = toks[1], emailed_customers = '{}'
+   where id = p_id returning * into d;
+  return d;
+end $$;
+grant execute on function public.bt_co_send(uuid) to authenticated;
+
+create or replace function public.bt_co_to_draft(p_id uuid) returns public.bt_co_docs
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status in ('approved','void') then raise exception 'A signed or voided change order can''t be changed. Make a new one.'; end if;
+  delete from public.bt_co_signatures where co_id = p_id;
+  update public.bt_co_docs set status = 'draft', doc_hash = null, pm_token = null, cust_token = null, cust_tokens = null, sent_at = null,
+    declined_at = null, declined_note = null, emailed_pm_at = null, emailed_customer_at = null, emailed_customers = '{}', email_note = null,
+    updated_at = now(), updated_by = public.hub_person_id()
+   where id = p_id returning * into d;
+  return d;
+end $$;
+
+create or replace function public.bt_co_void(p_id uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare d public.bt_co_docs;
+begin
+  select * into d from public.bt_co_docs where id = p_id for update;
+  if not found or not public.bt_can_manage_job(d.job_id) then raise exception 'Not allowed'; end if;
+  if d.status = 'approved' and not public.can_edit_books() then raise exception 'Only Operations or accounting can void a signed change order'; end if;
+  update public.bt_co_docs set status = 'void', pm_token = null, cust_token = null, cust_tokens = null, updated_at = now(), updated_by = public.hub_person_id() where id = p_id;
+end $$;
+
+-- approved_by on the budget audit: everyone who signed
+create or replace function public.bt_co_signers(p_id uuid) returns text language sql stable security definer set search_path = public as $$
+  select string_agg(name, ' & ' order by role desc, signer) from public.bt_co_signatures where co_id = p_id
+$$;
