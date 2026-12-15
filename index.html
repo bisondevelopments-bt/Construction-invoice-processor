@@ -3111,7 +3111,7 @@ function coDetailHTML(r){
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div>
         <p style="font-size:12px;color:var(--text2);margin:0">CO #${r.co_seq} · ${esc(coHome(r.job_id))}</p>
         <h2 style="font-size:18px;margin:2px 0 4px">${esc(r.title)}</h2>
-        <p style="font-size:13px;color:var(--text2);margin:0">For ${esc(coCustNames(r)||"—")}</p></div>${coPill(r.status)}</div>
+        <p style="font-size:13px;color:var(--text2);margin:0">For ${esc(coCustNames(r)||"—")}${r.requested_by_name?` · started by ${esc(r.requested_by_name)} in the Job Tracker${r.status==="draft"?" (add the prices, then send)":""}`:""}</p></div>${coPill(r.status)}</div>
       ${r.reason?`<p style="white-space:pre-wrap;font-size:14px;margin:12px 0 0">${esc(r.reason)}</p>`:""}
       <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px"><thead><tr style="border-bottom:1px solid var(--border)">
         <th style="text-align:left;padding:6px 0;font-size:11px;color:var(--text2);text-transform:uppercase">Description</th><th style="text-align:left;padding:6px;font-size:11px;color:var(--text2);text-transform:uppercase">Cost code</th>
@@ -5691,7 +5691,9 @@ async function vnAddPayee(name,kind){
     history.replaceState(null,"",location.pathname);
     showTab("ap");
   }else if(qp.get("view")==="queue"&&!pmMode()){history.replaceState(null,"",location.pathname);invState.view="queue";showTab("invoice");
-  }else if(qp.get("view")==="co"){history.replaceState(null,"",location.pathname);coState.viewMode="signed";showTab("co");
+  }else if(qp.get("view")==="co"){const nj=qp.get("new");history.replaceState(null,"",location.pathname);coState.viewMode="signed";showTab("co");
+    // From the Job Tracker's + → Change order: open the window for that home
+    if(nj)Promise.resolve(renderCO()).then(()=>{coNew();if(CO.jobs.has(nj)||DB.projects.some(p=>p.id===nj))coSetHome(nj);});
   }else if(pmMode()){qState.filter="mine";showTab("invoice");}
   else showTab(fieldMode()?"field":"dashboard");
 })();

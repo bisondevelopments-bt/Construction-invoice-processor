@@ -1272,3 +1272,43 @@ create or replace function public.bt_co_signers(p_id uuid) returns text language
   select string_agg(name, ' & ' order by role desc, signer) from public.bt_co_signatures where co_id = p_id
 $$;
 alter table public.bt_co_docs add column if not exists jt_doc_id text;   -- the signed copy filed in the home's Docs in Job Tracker (public.documents)
+
+-- Change order request from the Job Tracker (+ → Change order). Anyone on the team can start one, field supervisors
+-- included; it is saved as a draft for the home's PM with no prices (field supervisors never see costs). The PM adds the
+-- prices in BuildTrack and sends it for signatures, so the approval stays with the PM.
+alter table public.bt_co_docs add column if not exists requested_by_name text;
+create or replace function public.bt_co_request(p_job text, p_title text, p_reason text, p_lines jsonb, p_days integer, p_customers jsonb)
+returns integer language plpgsql security definer set search_path = public as $$
+declare v_pm uuid; v_name text; v_me uuid := public.hub_person_id(); v_who text; v_seq integer; v_lines jsonb; v_cust jsonb; v_id uuid;
+begin
+  if not public.hub_is('{admin,project_manager,field_supervisor}') then raise exception 'Only the team can start a change order.'; end if;
+  select pm_id, name into v_pm, v_name from public.jobs where id = p_job;
+  if v_name is null then raise exception 'Home not found.'; end if;
+  if coalesce(btrim(p_title), '') = '' then raise exception 'Say what''s changing.'; end if;
+  select name into v_who from public.people where id = v_me;
+  select coalesce(jsonb_agg(jsonb_build_object('desc', left(btrim(x->>'desc'), 500), 'cost_code_id', null, 'price', 0, 'cost', null)), '[]'::jsonb)
+    into v_lines from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) x where btrim(coalesce(x->>'desc', '')) <> '';
+  select coalesce(jsonb_agg(jsonb_build_object('name', left(btrim(coalesce(x->>'name', '')), 120), 'phone', left(btrim(coalesce(x->>'phone', '')), 40), 'email', left(btrim(coalesce(x->>'email', '')), 200))), '[]'::jsonb)
+    into v_cust from jsonb_array_elements(coalesce(p_customers, '[]'::jsonb)) x
+    where btrim(coalesce(x->>'name', '')) <> '' or btrim(coalesce(x->>'phone', '')) <> '' or btrim(coalesce(x->>'email', '')) <> '';
+  for i in 1..4 loop
+    v_seq := public.bt_co_next_seq(p_job);
+    begin
+      insert into public.bt_co_docs (job_id, co_seq, title, reason, lines, total_price, days_added, customers, customer_name, customer_email, customer_phone,
+                                     pm_id, status, requested_by_name, created_by, updated_by)
+      values (p_job, v_seq, left(btrim(p_title), 200), nullif(left(btrim(coalesce(p_reason, '')), 2000), ''), v_lines, 0, greatest(coalesce(p_days, 0), 0), v_cust,
+              v_cust->0->>'name', v_cust->0->>'email', v_cust->0->>'phone', v_pm, 'draft', v_who, v_me, v_me)
+      returning id into v_id;
+      exit;
+    exception when unique_violation then if i = 4 then raise; end if;
+    end;
+  end loop;
+  insert into public.notifications (title, detail, job_id, to_people, to_roles, source, posted_by_name)
+  values (left('Change order to price: ' || v_name, 200),
+          coalesce(v_who, 'Someone') || ' started change order #' || v_seq || ' (' || left(btrim(p_title), 120) || '). Open BuildTrack, Change orders, add the prices and send it for signatures.',
+          p_job, case when v_pm is null then '{}'::uuid[] else array[v_pm] end, case when v_pm is null then array['admin'] else '{}'::text[] end,
+          'Change order', v_who);
+  return v_seq;
+end $$;
+revoke all on function public.bt_co_request(text, text, text, jsonb, integer, jsonb) from public;
+grant execute on function public.bt_co_request(text, text, text, jsonb, integer, jsonb) to authenticated;
