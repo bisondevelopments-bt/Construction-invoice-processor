@@ -1041,3 +1041,28 @@ update public.vendors set types = array['Sub'], updated_at = now()
 insert into public.vendors (company, types, notes)
 select 'Circle S Electric', array['Sub'], 'Added to BuildTrack 12/13/2026.'
  where not exists (select 1 from public.vendors where company ilike 'Circle S Electric%');
+
+-- 2026-12-15 Change order signatures: the buyer signs on the phone or tablet with a finger.
+-- The signature picture is kept in storage bucket "documents" (bt/change-orders/...).
+alter table public.bt_change_orders add column if not exists signer_name     text;
+alter table public.bt_change_orders add column if not exists signed_at       timestamptz;
+alter table public.bt_change_orders add column if not exists signature_file  text;
+alter table public.bt_change_orders add column if not exists signed_by_staff uuid references public.people (id) on delete set null; -- who held the device
+-- Sign a change order that's already saved. The job's PM or books editors; once signed it can't be signed over.
+create or replace function public.bt_sign_change_order(p_id uuid, p_signer text, p_file text) returns timestamptz
+language plpgsql volatile security definer set search_path = public as $$
+declare j text; s timestamptz; t timestamptz := now();
+begin
+  select job_id, signed_at into j, s from public.bt_change_orders where id = p_id;
+  if j is null then raise exception 'Change order not found'; end if;
+  if not public.bt_can_manage_job(j) then raise exception 'Not allowed to sign change orders on this home'; end if;
+  if s is not null then raise exception 'This change order is already signed'; end if;
+  if length(trim(coalesce(p_signer,''))) < 2 then raise exception 'Enter the signer''s name'; end if;
+  if coalesce(p_file,'') not like 'bt/change-orders/%' then raise exception 'Signature picture missing'; end if;
+  update public.bt_change_orders
+     set signer_name = trim(p_signer), signed_at = t, signature_file = p_file, signed_by_staff = public.hub_person_id()
+   where id = p_id;
+  return t;
+end $$;
+revoke all on function public.bt_sign_change_order(uuid, text, text) from public, anon;
+grant execute on function public.bt_sign_change_order(uuid, text, text) to authenticated;
