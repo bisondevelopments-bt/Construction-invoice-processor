@@ -2929,31 +2929,15 @@ function coEditHTML(){
   const e=CO.edit,homes=DB.projects.filter(p=>p.id!==ADMIN_JOB&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
   const inp=(k,ph,type="text")=>`<input type="${type}" value="${esc(e[k]??"")}" placeholder="${ph}" oninput="CO.edit.${k}=this.value">`;
   const th=t=>`<th style="padding:6px 6px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em">${t}</th>`;
-  return`<div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start">
+  return`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start;margin-bottom:14px">
   <div>
-    <div class="card" style="margin-bottom:14px"><p class="section-label">${e.id?`CO #${e.co_seq} · draft`:"New change order"}</p>
+    <div class="card" style="margin-bottom:0"><p class="section-label">${e.id?`CO #${e.co_seq} · draft`:"New change order"}</p>
       <div class="grid2">
         <div class="fw"><label class="lbl">Home *</label><select onchange="coSetHome(this.value)"${e.id?" disabled":""}><option value="">— Pick the home —</option>${homeOpts(homes,e.job_id)}</select></div>
         <div class="fw"><label class="lbl">Project manager who signs *</label><select onchange="CO.edit.pm_id=this.value"><option value="">— Pick —</option>${coPMs().map(p=>`<option value="${p.id}"${p.id===e.pm_id?" selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
       </div>
       <div class="fw"><label class="lbl">What's changing *</label>${inp("title","e.g. Upgrade to LVP in all bedrooms")}</div>
       <div class="fw"><label class="lbl">Details / why (the customer sees this)</label><textarea rows="3" placeholder="e.g. Requested by the buyer on 12/14. Replaces carpet in bedrooms 2 and 3." oninput="CO.edit.reason=this.value" style="width:100%">${esc(e.reason||"")}</textarea></div>
-    </div>
-    <div class="card" style="margin-bottom:14px"><p class="section-label">Line items</p>
-      <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
-      ${e.lines.map((l,i)=>`<tr>
-        <td style="padding:4px 6px"><input value="${esc(l.desc)}" placeholder="e.g. LVP flooring, 420 sq ft" oninput="CO.edit.lines[${i}].desc=this.value"></td>
-        <td style="padding:4px 6px;width:190px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
-        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
-        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
-        <td style="padding:4px 2px;width:30px">${e.lines.length>1?`<button class="btn btn-sm" title="Remove line" onclick="CO.edit.lines.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
-      </tbody></table>
-      <button class="btn btn-sm" style="margin-top:8px" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
-      <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once both have signed (customers never see it). Use a minus for a credit.</p>
-      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px">
-        <div class="fw" style="margin:0;display:flex;align-items:center;gap:8px"><label class="lbl" style="margin:0">Days added to schedule</label><input style="width:80px" inputmode="numeric" value="${esc(e.days_added)}" placeholder="0" oninput="CO.edit.days_added=this.value"></div>
-        <div style="font-size:15px">Total to customer: <b id="co-tot">${fmt(coTotal(),2)}</b></div>
-      </div>
     </div>
   </div>
   <div>
@@ -2966,7 +2950,24 @@ function coEditHTML(){
     <button class="btn" style="width:100%;padding:10px;margin-bottom:8px" ${CO.busy?"disabled":""} onclick="coSave(false)">Save draft</button>
     ${e.id?`<button class="btn" style="width:100%;padding:10px;color:var(--red-text)" onclick="coDelete()"><i class="ti ti-trash" style="margin-right:4px"></i>Delete draft</button>`:""}
     <p style="font-size:12px;color:var(--text3);margin-top:10px">Once sent, it's locked. The PM signs first, then the customer. To change anything after that, use <b>Change it</b>: both signatures are wiped and it's signed again.</p>
-  </div></div>`;
+  </div></div>
+    <div class="card" style="margin-bottom:14px"><p class="section-label">Line items</p>
+      <div style="overflow-x:auto"><table style="width:100%;min-width:640px;border-collapse:collapse;font-size:13px"><thead><tr>${th("Description (customer sees)")}${th("Cost code")}${th("Price to customer")}${th("Budget change")}<th></th></tr></thead><tbody>
+      ${e.lines.map((l,i)=>`<tr>
+        <td style="padding:4px 6px"><input value="${esc(l.desc)}" placeholder="e.g. LVP flooring, 420 sq ft" oninput="CO.edit.lines[${i}].desc=this.value"></td>
+        <td style="padding:4px 6px;width:190px"><select onchange="CO.edit.lines[${i}].cost_code_id=this.value"><option value="">— None —</option>${coCodeOpts(l.cost_code_id)}</select></td>
+        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.price)}" placeholder="0.00" oninput="CO.edit.lines[${i}].price=this.value;coTotUpd()"></td>
+        <td style="padding:4px 6px;width:120px"><input inputmode="decimal" value="${esc(l.cost)}" placeholder="0.00" oninput="CO.edit.lines[${i}].cost=this.value"></td>
+        <td style="padding:4px 2px;width:30px">${e.lines.length>1?`<button class="btn btn-sm" title="Remove line" onclick="CO.edit.lines.splice(${i},1);coRender()"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
+      </tbody></table></div>
+      <button class="btn btn-sm" style="margin-top:8px" onclick="CO.edit.lines.push({desc:'',cost_code_id:'',price:'',cost:''});coRender()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
+      <p style="font-size:12px;color:var(--text3);margin-top:8px"><b>Price to customer</b> is what they sign for. <b>Budget change</b> is your cost: it's added to that cost code's budget once both have signed (customers never see it). Use a minus for a credit.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);margin-top:10px;padding-top:10px">
+        <div class="fw" style="margin:0;display:flex;align-items:center;gap:8px"><label class="lbl" style="margin:0">Days added to schedule</label><input style="width:80px" inputmode="numeric" value="${esc(e.days_added)}" placeholder="0" oninput="CO.edit.days_added=this.value"></div>
+        <div style="font-size:15px">Total to customer: <b id="co-tot">${fmt(coTotal(),2)}</b></div>
+      </div>
+    </div>
+`;
 }
 async function coSave(send){
   const e=CO.edit;
