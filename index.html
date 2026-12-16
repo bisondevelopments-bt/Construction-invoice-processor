@@ -447,7 +447,7 @@ function showTab(tab){
   if(tab==="dashboard")renderDashboard();
   else if(tab==="invoice")renderInvoice();
   else if(tab==="budget")renderBudget();
-  else if(tab==="projects")renderProjects();
+  else if(tab==="projects"){PD.id=null;renderProjects();}
   else if(tab==="spend")renderSpend();
   else if(tab==="data")renderData();
   else if(tab==="co")renderCO();
@@ -2143,11 +2143,113 @@ async function loadAllProjects(){
   projState.allProjects=data;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
+// ─────────────────────────────────────────────────────────────────────────────
+const PD={id:null,data:null,tab:"codes",open:{}};
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};renderProjDetail();}
+function projBack(){PD.id=null;PD.data=null;buildProjects();}
+async function renderProjDetail(){
+  const m=document.getElementById("main-content");
+  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading the breakdown…</p></div>`;
+  try{
+    const id=PD.id;
+    const [job,bva,inv,pos,cos,q]=await Promise.all([
+      sb.from("jobs").select("id,name,street,city,state,subdivision,stage,expected_start,closing_date,pm_id").eq("id",id).maybeSingle(),
+      sb.from("bt_budget_vs_actual").select("*").eq("job_id",id),
+      sb.from("bt_invoices").select("id,cost_code_id,po_id,vendor,invoice_number,invoice_date,amount,status,payment_status,file_asset_id").eq("job_id",id).order("invoice_date",{ascending:false}),
+      sb.from("bt_purchase_orders").select("id,po_number,job_id,split_job_ids,vendor,cost_code_id,reason,amount,status,kind").or(`job_id.eq.${id},split_job_ids.cs.{${id}}`),
+      sb.from("bt_co_docs").select("id,co_seq,title,total_price,days_added,status,customer_name,approved_at,lines").eq("job_id",id).order("co_seq"),
+      sb.from("bt_inbox_queue").select("id,vendor,invoice_number,amount,received_at").eq("job_id",id).eq("status","queued"),
+    ]);
+    for(const r of [job,bva,inv,pos,cos,q])if(r.error)throw new Error(r.error.message);
+    if(PD.id!==id)return;
+    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[]};
+    buildProjDetail();
+  }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
+}
+function buildProjDetail(){
+  const m=document.getElementById("main-content"),D=PD.data;if(!D)return;
+  const j=D.job||{},pm=PEOPLE.get(j.pm_id);
+  const codeName=id=>DB.codes.find(c=>c.id===id)?.name||"No cost code";
+  const catOf=id=>{const c=DB.codes.find(x=>x.id===id);return DB.categories.find(k=>k.id===c?.category_id);};
+  const approved=D.inv.filter(i=>i.status==="approved");
+  const budget=D.bva.reduce((t,r)=>t+num(r.budgeted),0);
+  const spent=approved.reduce((t,i)=>t+num(i.amount),0);
+  const committed=D.bva.reduce((t,r)=>t+num(r.committed),0);
+  const coSigned=D.cos.filter(c=>c.status==="approved").reduce((t,c)=>t+num(c.total_price),0);
+  const noCode=approved.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0);
+  const left=budget-spent-committed;
+  const pct=budget>0?Math.round(spent/budget*100):null;
+  const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
+  const tabs=[["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
+  const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
+  const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
+  let body="";
+  if(PD.tab==="codes"){
+    const rows=D.bva.filter(r=>num(r.budgeted)||num(r.actual)||num(r.committed));
+    const groups=new Map();
+    rows.forEach(r=>{const c=catOf(r.cost_code_id),k=c?.id||"_";if(!groups.has(k))groups.set(k,{name:c?.name||"Other",sort:c?.sort_order??999,rows:[]});groups.get(k).rows.push(r);});
+    const sorted=[...groups.values()].sort((a,b)=>a.sort-b.sort);
+    const bar=r=>{const b=num(r.budgeted),a=num(r.actual),c=num(r.committed);if(b<=0)return a>0?`<span class="pill pill-red">No budget</span>`:"";
+      const pa=Math.min(100,a/b*100),pc=Math.min(100-pa,c/b*100),over=a>b;
+      return`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:7px;background:var(--bg3);border-radius:4px;overflow:hidden;display:flex;min-width:70px"><span style="width:${pa}%;background:${over?"var(--red)":"var(--green)"}"></span><span style="width:${pc}%;background:var(--yellow)"></span></div><span style="font-size:11px;color:${over?"var(--red-text)":"var(--text2)"};width:34px;text-align:right">${Math.round(a/b*100)}%</span></div>`;};
+    body=rows.length||noCode?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Budget",1)}${th("Spent",1)}${th("On open POs",1)}${th("Left",1)}<th style="padding:8px 10px;min-width:130px"></th></tr></thead><tbody>
+      ${sorted.map(g=>{const gb=g.rows.reduce((t,r)=>t+num(r.budgeted),0),ga=g.rows.reduce((t,r)=>t+num(r.actual),0),gc=g.rows.reduce((t,r)=>t+num(r.committed),0);
+        return`<tr style="background:var(--bg2)"><td style="padding:7px 10px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em">${esc(g.name)}</td>${td(fmt(gb),1,"font-weight:700")}${td(fmt(ga),1,"font-weight:700")}${td(gc?fmt(gc):"—",1,"font-weight:700")}${td(fmt(gb-ga-gc),1,`font-weight:700;color:${gb-ga-gc<0?"var(--red-text)":"inherit"}`)}<td></td></tr>`
+        +g.rows.sort((a,b)=>String(a.cost_code_name).localeCompare(String(b.cost_code_name))).map(r=>{const l=num(r.budgeted)-num(r.actual)-num(r.committed),k=r.cost_code_id,open=PD.open[k];
+          const its=approved.filter(i=>i.cost_code_id===k);
+          return`<tr style="border-bottom:1px solid var(--border);${its.length?"cursor:pointer":""}" ${its.length?`onclick="PD.open['${k}']=!PD.open['${k}'];buildProjDetail()"`:""}>
+            ${td(`${its.length?`<i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3);margin-right:4px"></i>`:`<span style="display:inline-block;width:18px"></span>`}${esc(r.cost_code_name||codeName(k))}`)}
+            ${td(num(r.budgeted)?fmt(r.budgeted):"—",1)}${td(num(r.actual)?fmt(r.actual):"—",1)}${td(num(r.committed)?fmt(r.committed):"—",1,"color:var(--text2)")}
+            ${td(fmt(l),1,`font-weight:600;color:${l<0?"var(--red-text)":"inherit"}`)}<td style="padding:8px 10px">${bar(r)}</td></tr>`
+          +(open?its.map(i=>`<tr style="background:var(--bg)"><td style="padding:5px 10px 5px 40px;font-size:12px;color:var(--text2)" colspan="2">${esc(i.vendor||"—")}${i.invoice_number?` · #${esc(i.invoice_number)}`:""} · ${i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():""}</td>${td(fmt(i.amount,2),1,"font-size:12px")}<td colspan="3" style="padding:5px 10px;font-size:12px">${i.file_asset_id?`<button class="btn btn-sm" onclick="event.stopPropagation();pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join(""):"");}).join("");}).join("")}
+      ${noCode?`<tr style="border-top:2px solid var(--border)">${td("<b>Spent with no cost code</b>")}${td("—",1)}${td(fmt(noCode),1)}<td colspan="3"></td></tr>`:""}
+      </tbody></table></div>
+      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)"><span style="display:inline-block;width:10px;height:7px;background:var(--green);border-radius:2px"></span> spent &nbsp; <span style="display:inline-block;width:10px;height:7px;background:var(--yellow);border-radius:2px"></span> on open POs &nbsp;·&nbsp; Click a cost code to see its invoices.</p>`
+      :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Import an estimate with the Budget Importer.</div>`;
+  }else if(PD.tab==="inv"){
+    const pill=s=>({approved:"pill-green",pending:"pill-amber",rejected:"pill-red"}[s]||"");
+    body=D.q.length?`<div class="alert" style="background:var(--yellow-soft);margin:12px"><i class="ti ti-clock"></i>${D.q.length} invoice${D.q.length>1?"s":""} waiting for approval in the Invoice Processor (${fmt(D.q.reduce((t,x)=>t+num(x.amount),0),2)}).</div>`:"";
+    body+=D.inv.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Vendor")}${th("Invoice #")}${th("Cost code")}${th("Amount",1)}${th("Status")}<th></th></tr></thead><tbody>
+      ${D.inv.map(i=>`<tr style="border-bottom:1px solid var(--border)">${td(i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():"—","","white-space:nowrap;color:var(--text2)")}${td(esc(i.vendor||"—"))}${td(esc(i.invoice_number||"—"),"","color:var(--text2)")}${td(esc(i.cost_code_id?codeName(i.cost_code_id):"—"),"","color:var(--text2)")}${td(fmt(i.amount,2),1,"font-weight:600")}<td style="padding:8px 10px"><span class="pill ${pill(i.status)}">${esc(i.status||"")}</span>${i.payment_status==="paid"?' <span class="pill pill-green">Paid</span>':""}</td><td style="padding:6px 10px">${i.file_asset_id?`<button class="btn btn-sm" title="Download" onclick="pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join("")}
+      </tbody></table></div>`:`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No invoices on this home yet.</div>`;
+  }else if(PD.tab==="pos"){
+    body=D.pos.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("PO")}${th("Vendor")}${th("For")}${th("Cost code")}${th("Amount",1)}${th("Invoiced",1)}${th("Status")}</tr></thead><tbody>
+      ${D.pos.map(p=>{const invd=D.inv.filter(i=>i.po_id===p.id&&i.status==="approved").reduce((t,i)=>t+num(i.amount),0);
+        return`<tr style="border-bottom:1px solid var(--border)">${td(`<b>${esc(p.po_number)}</b>${p.job_id!==PD.id||(p.split_job_ids||[]).length>1?' <span class="pill" style="background:var(--bg2);color:var(--text2)">Split</span>':""}`)}${td(esc(p.vendor||"—"))}${td(esc(p.reason||"—"),"","color:var(--text2);max-width:240px")}${td(esc(p.cost_code_id?codeName(p.cost_code_id):"—"),"","color:var(--text2)")}${td(p.amount==null?"No amount yet":fmt(p.amount,2),1)}${td(invd?fmt(invd,2):"—",1,"color:var(--text2)")}<td style="padding:8px 10px"><span class="pill ${p.status==="open"?"pill-blue":p.status==="closed"?"pill-green":""}">${esc(p.status)}</span></td></tr>`;}).join("")}
+      </tbody></table></div>`:`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No purchase orders on this home yet.</div>`;
+  }else{
+    body=D.cos.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("CO")}${th("What's changing")}${th("Customer")}${th("Price",1)}${th("Budget change",1)}${th("Days",1)}${th("Status")}</tr></thead><tbody>
+      ${D.cos.map(c=>`<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="showTab('co');setTimeout(()=>coOpen('${c.id}'),400)">${td(`<b>CO #${c.co_seq}</b>`)}${td(esc(c.title))}${td(esc(c.customer_name||"—"),"","color:var(--text2)")}${td(fmt(c.total_price,2),1)}${td(fmt((c.lines||[]).reduce((t,l)=>t+num(l.cost),0),2),1,"color:var(--text2)")}${td(c.days_added?(c.days_added>0?"+":"")+c.days_added:"—",1)}<td style="padding:8px 10px">${coPill(c.status)}</td></tr>`).join("")}
+      </tbody></table></div>`:`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No change orders on this home yet.</div>`;
+  }
+  m.innerHTML=`
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+    <div><button class="btn btn-sm" onclick="projBack()" style="margin-bottom:10px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button>
+      <h1 style="font-size:22px;font-weight:700">${esc(j.name||"")}</h1>
+      <p style="font-size:13px;color:var(--text2);margin-top:2px">${esc([j.subdivision,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}${pm?` · PM ${esc(pm.name)}`:""}${j.expected_start?` · Start ${new Date(j.expected_start+"T12:00").toLocaleDateString()}`:""}${j.closing_date?` · Closing ${new Date(j.closing_date+"T12:00").toLocaleDateString()}`:""}</p></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-sm" onclick="renderProjDetail()"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh</button>
+      <a class="btn btn-sm" style="text-decoration:none" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" target="_blank" rel="noopener">Open Job Tracker</a></div>
+  </div>
+  <div class="grid4" style="margin-bottom:16px">
+    ${tile("Budget",fmt(budget),coSigned?`incl. ${fmt(coSigned)} in signed change orders`:"")}
+    ${tile("Spent",fmt(spent),pct!=null?`${pct}% of budget`:"",pct!=null&&pct>100?"var(--red-bg)":"")}
+    ${tile("On open POs",fmt(committed),"committed, not invoiced yet")}
+    ${tile("Left",fmt(left),"budget − spent − POs",left<0?"var(--red-bg)":"")}
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}</div>
+  <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
+}
+async function pdFile(asset){try{const {data,error}=await sb.storage.from("documents").createSignedUrl(asset,300);if(error)throw error;window.open(data.signedUrl,"_blank","noopener");}catch(e){alert("Couldn't open it: "+e.message);}}
+
 async function renderProjects(){
   const m=document.getElementById("main-content");
   m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading projects…</p></div>`;
   try{
     await loadAllProjects();
+    if(PD.id)return renderProjDetail();
     buildProjects();
   }catch(e){
     m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${e.message}</div>`;
@@ -2203,8 +2305,8 @@ function buildProjects(){
       ${allProjects.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">No homes yet. Homes are added in the Job Tracker.</td></tr>`
       :allProjects.map(p=>{
         const st=STATUSES.find(s=>s.v===p.status)||STATUSES[0];
-        return`<tr>
-          <td style="font-weight:600">${p.address}${p.is_test?' <span class="pill pill-amber">Test</span>':""}</td>
+        return`<tr style="cursor:pointer" onclick="projOpen('${p.id}')" title="See the breakdown">
+          <td style="font-weight:600"><span style="border-bottom:1px dashed var(--border2)">${esc(p.address)}</span>${p.is_test?' <span class="pill pill-amber">Test</span>':""} <i class="ti ti-chevron-right" style="color:var(--text3);font-size:13px"></i></td>
           <td style="color:var(--text2)">${p.buyer_name||"—"}</td>
           <td style="color:var(--text2)">${p.lot_number||"—"}</td>
           <td style="color:var(--text2);white-space:nowrap">${p.start_date?new Date(p.start_date).toLocaleDateString():"—"}</td>
