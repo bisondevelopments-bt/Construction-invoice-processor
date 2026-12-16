@@ -1396,3 +1396,35 @@ create policy bt_qbtx_write on public.bt_qb_txn for all to authenticated using (
 grant select, insert, update, delete on public.bt_qb_txn to authenticated;
 create index if not exists bt_qbtx_job_idx on public.bt_qb_txn (job_id, txn_date desc);
 create index if not exists bt_qbtx_cust_idx on public.bt_qb_txn (qb_customer_id);
+
+-- Purchase orders from the Job Tracker. Field supervisors, PMs and Operations can all start one. A field
+-- supervisor's comes in as "requested" (no prices; field supervisors never see costs) and waits for the home's
+-- PM or Operations to approve it, which opens it (then it shows on the buyer's Send a receipt page).
+-- A PO a PM or Operations makes is approved when it's made.
+alter table public.bt_purchase_orders drop constraint if exists bt_purchase_orders_status_check;
+alter table public.bt_purchase_orders add constraint bt_purchase_orders_status_check check (status in ('requested','open','closed','void'));
+alter table public.bt_purchase_orders add column if not exists approved_by uuid references public.people (id) on delete set null;
+alter table public.bt_purchase_orders add column if not exists approved_at timestamptz;
+create or replace function public.bt_po_request(p_job text, p_kind text, p_vendor text, p_reason text, p_lines jsonb, p_notes text, p_assigned uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_me uuid := public.hub_person_id(); v_who text; v_name text; v_pm uuid; num text; k text := case when p_kind = 'labor' then 'labor' else 'material' end; v_lines jsonb;
+begin
+  if not public.hub_is('{admin,project_manager,field_supervisor}') then raise exception 'Only the team can request a purchase order.'; end if;
+  select name, pm_id into v_name, v_pm from public.jobs where id = p_job;
+  if v_name is null then raise exception 'Pick the home.'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'Say what the PO is for.'; end if;
+  select name into v_who from public.people where id = v_me;
+  select coalesce(jsonb_agg(jsonb_build_object('description', left(btrim(x->>'description'), 300), 'amount', 0)), '[]'::jsonb)
+    into v_lines from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) x where btrim(coalesce(x->>'description', '')) <> '';
+  num := public.bt_po_number_for(p_job, k);
+  insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, reason, lines, amount, status, requested_by, assigned_to, notes, source)
+  values (num, p_job, k, coalesce(nullif(btrim(p_vendor), ''), 'To be filled in'), left(btrim(p_reason), 300), v_lines, 0, 'requested', v_me,
+          coalesce(p_assigned, v_me), nullif(left(btrim(coalesce(p_notes, '')), 1000), ''), 'job_tracker');
+  insert into public.notifications (title, detail, job_id, to_people, to_roles, source, posted_by_name)
+  values (left('PO to approve: ' || v_name, 200),
+          coalesce(v_who, 'Someone') || ' requested ' || num || ' (' || coalesce(nullif(btrim(p_vendor), ''), 'vendor not set') || ': ' || left(btrim(p_reason), 120) || '). Open Purchase orders in the Job Tracker to approve it.',
+          p_job, case when v_pm is null then '{}'::uuid[] else array[v_pm] end, case when v_pm is null then array['admin'] else '{}'::text[] end, 'Purchase order', v_who);
+  return num;
+end $$;
+revoke all on function public.bt_po_request(text, text, text, text, jsonb, text, uuid) from public;
+grant execute on function public.bt_po_request(text, text, text, text, jsonb, text, uuid) to authenticated;

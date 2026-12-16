@@ -4470,7 +4470,7 @@ function renderPO(){
   const m=document.getElementById("main-content");
   const all=poAll().sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
   const byHome=poState.home?all.filter(o=>o.project_id===poState.home):all;
-  const lists={open:byHome.filter(o=>o.status==="open"),closed:byHome.filter(o=>o.status==="closed"),void:byHome.filter(o=>o.status==="void"),all:byHome.filter(o=>o.status!=="void")};
+  const lists={requested:byHome.filter(o=>o.status==="requested"),open:byHome.filter(o=>o.status==="open"),closed:byHome.filter(o=>o.status==="closed"),void:byHome.filter(o=>o.status==="void"),all:byHome.filter(o=>o.status!=="void")};
   const rows=lists[poState.filter]||lists.open;
   const openAll=all.filter(o=>o.status==="open"&&!STORE.projects.get(o.project_id)?.is_test);
   const committed=openAll.filter(o=>!poNoAmt(o)).reduce((s,o)=>s+Math.max(0,poRemaining(o)),0);
@@ -4497,7 +4497,7 @@ function renderPO(){
     <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":poState.form.editId?"Save changes":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;if(poState.attachBill){poState.attachBill=null;showTab('ap');}else renderPO()">Cancel</button></div>
   </div>`:""}
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <div class="q-chips" style="flex:1">${chip("open","Open",lists.open.length)}${chip("closed","Closed",lists.closed.length)}${chip("void","Void",lists.void.length)}${chip("all","All",lists.all.length)}</div>
+    <div class="q-chips" style="flex:1">${lists.requested.length?chip("requested","Needs approval",lists.requested.length):""}${chip("open","Open",lists.open.length)}${chip("closed","Closed",lists.closed.length)}${chip("void","Void",lists.void.length)}${chip("all","All",lists.all.length)}</div>
     <select style="width:auto;min-width:220px;margin-bottom:6px" aria-label="Filter by home" onchange="poState.home=this.value;poState.selId=null;renderPO()"><option value="">All homes</option>${homes.map(p=>`<option value="${esc(p.id)}"${p.id===poState.home?" selected":""}>${jobCode(p.id)?esc(jobCode(p.id))+" · ":""}${esc(p.address)}</option>`).join("")}</select>
   </div>
   ${sel?poDetailHTML(sel):""}
@@ -4509,7 +4509,7 @@ function renderPO(){
       <td style="white-space:nowrap"><b>${esc(o.po_number)}</b><small style="display:block;color:var(--text2)">${esc(PO_KIND[o.kind]||"")}</small></td><td>${p?esc(p.address):"—"}${p?.is_test?' <span class="pill pill-amber">Test</span>':""}</td><td>${esc(o.vendor)}</td><td>${c?esc(c.code+" "+c.name):"—"}</td>
       <td style="text-align:right;white-space:nowrap">${poNoAmt(o)?'<span style="color:var(--amber-text,#9a6700)">No amount yet</span>':`<b>${fmt(num(o.amount),2)}</b>`}</td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;background:${over?"var(--red)":"var(--green)"}"></div></div><span style="white-space:nowrap;font-size:14px;${over?"color:var(--red-text);font-weight:600":""}">${fmt(inv,2)}</span></div></td>
-      <td>${o.status==="open"?'<span class="pill pill-blue">Open</span>':o.status==="closed"?'<span class="pill pill-green">Closed</span>':'<span class="pill">Void</span>'}</td></tr>`;}).join("")}
+      <td>${o.status==="requested"?'<span class="pill pill-amber">Needs approval</span>':o.status==="open"?'<span class="pill pill-blue">Open</span>':o.status==="closed"?'<span class="pill pill-green">Closed</span>':'<span class="pill">Void</span>'}</td></tr>`;}).join("")}
   </tbody></table></div>`;
 }
 function poDetailHTML(o){
@@ -4526,7 +4526,8 @@ function poDetailHTML(o){
         :o.assigned_to?`<p style="color:var(--text2);font-size:14px">For ${esc(PEOPLE.get(o.assigned_to)?.name||"")}</p>`:""}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${o.status==="void"&&VIEWER.isOps&&!poLinked(o.id)?`<button class="btn btn-sm" style="color:var(--red-text)" onclick="poDelete('${esc(o.id)}')">Delete</button>`:""}
-        ${o.status==="open"?`<button class="btn btn-sm" onclick="poEdit('${esc(o.id)}')"><i class="ti ti-edit"></i> Edit</button>`:""}
+        ${o.status==="requested"?`<button class="btn-primary btn-sm" onclick="poApprove('${esc(o.id)}')"><i class="ti ti-check"></i> Approve</button>`:""}
+        ${o.status==="open"||o.status==="requested"?`<button class="btn btn-sm" onclick="poEdit('${esc(o.id)}')"><i class="ti ti-edit"></i> Edit</button>`:""}
         ${o.status==="open"?`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','closed')">Close PO</button><button class="btn btn-sm" style="color:var(--red-text)" onclick="poSetStatus('${esc(o.id)}','void')">Void</button>`:`<button class="btn btn-sm" onclick="poSetStatus('${esc(o.id)}','open')">Reopen</button>`}
         <button class="btn btn-sm" aria-label="Close details" onclick="poState.selId=null;renderPO()"><i class="ti ti-x"></i></button>
       </div></div>
@@ -4544,6 +4545,12 @@ function poEdit(id){
   poState.form={editId:o.id,po_number:o.po_number,project_id:o.project_id,kind:o.kind||"material",reason:o.reason||"",vendor:o.vendor==="To be filled in"?"":(o.vendor||""),
     cost_code_id:o.cost_code_id||"",notes:o.notes||"",assigned_to:o.assigned_to||"",lines:(o.lines&&o.lines.length?o.lines:[{description:"",amount:""}]).map(l=>({description:l.description||"",amount:num(l.amount)||""}))};
   poState.selId=null;renderPO();window.scrollTo({top:0,behavior:"smooth"});
+}
+// A field supervisor's PO request (from the Job Tracker) waits here until the home's PM or Operations approves it.
+async function poApprove(id){
+  const o=STORE.purchase_orders.get(id);if(!o)return;
+  try{await btWrite("purchase_orders",{...o,status:"open",approved_by:VIEWER.id||null,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()});poState.msg=`Approved ${o.po_number}.`;}
+  catch(e){poState.msg="!"+e.message;}renderPO();
 }
 async function poUpdate(f){
   const o=STORE.purchase_orders.get(f.editId);if(!o)throw new Error("That PO is gone.");
