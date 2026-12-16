@@ -1324,3 +1324,47 @@ begin
     end if;
   end loop;
 end $$;
+
+-------------------------------------------------------------------------------
+-- QuickBooks job costs: each home's Construction In Progress account in QuickBooks, split by QuickBooks class
+-- (Job Material, Subcontractor Costs, Labor, Permits …). Loaded by the Bison connector (buildtrack_load_job_costs)
+-- from the Balance Sheet by Class; replaced on each load. job_id is matched from the account name (null = no match).
+-------------------------------------------------------------------------------
+create table if not exists public.bt_qb_jobcost (
+  qb_account_id   text not null,
+  qb_account_name text not null,
+  class_name      text not null,
+  amount          numeric(14,2) not null default 0,
+  job_id          text references public.jobs (id) on delete set null,
+  sold            boolean not null default false,     -- QuickBooks moved the cost out when the home sold
+  as_of           date not null,
+  loaded_at       timestamptz not null default now(),
+  primary key (qb_account_id, class_name)
+);
+alter table public.bt_qb_jobcost enable row level security;
+drop policy if exists bt_qbjc_read on public.bt_qb_jobcost;
+create policy bt_qbjc_read on public.bt_qb_jobcost for select to authenticated using (public.can_see_costs());
+drop policy if exists bt_qbjc_write on public.bt_qb_jobcost;
+create policy bt_qbjc_write on public.bt_qb_jobcost for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+grant select, insert, update, delete on public.bt_qb_jobcost to authenticated;
+create index if not exists bt_qbjc_job_idx on public.bt_qb_jobcost (job_id);
+alter table public.bt_ap_settings add column if not exists qb_jobcost_at timestamptz;
+
+-- Which home a QuickBooks job account belongs to: same street number, and the street names start the same way
+-- ("659 Annie Hollow Rd (lot 7)" ↔ "659 Annie Hollow (Lot 7)", "88 Dogbranch" ↔ "88 Dog Branch Road (Lot 9)").
+create or replace function public.bt_qb_match_job(p_name text) returns text
+language sql stable security definer set search_path = public as $$
+  with q as (
+    select substring(n from '^\s*(\d+)') num,
+           regexp_replace(lower(substring(n from '^\s*\d+\s+([^(]+)')), '[^a-z]', '', 'g') street
+      from (select regexp_replace(regexp_replace(p_name, '^\s*(CIP\s*\|\s*|Construction in Progress\s*-\s*)', '', 'i'), '\s+', ' ', 'g') n) x
+  ), j as (
+    select id, substring(name from '^\s*(\d+)') num,
+           regexp_replace(lower(substring(name from '^\s*\d+\s+([^(]+)')), '[^a-z]', '', 'g') street
+      from public.jobs
+  )
+  select j.id from q join j on j.num = q.num and q.num is not null and length(q.street) >= 3 and length(j.street) >= 3
+   and (j.street like left(q.street, 6) || '%' or q.street like left(j.street, 6) || '%')
+   order by (j.street = q.street) desc limit 1
+$$;
+grant execute on function public.bt_qb_match_job(text) to authenticated;

@@ -2147,7 +2147,17 @@ async function loadAllProjects(){
 // PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
 // ─────────────────────────────────────────────────────────────────────────────
 const PD={id:null,data:null,tab:"codes",open:{}};
-function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};renderProjDetail();}
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};renderProjDetail();}
+const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
+// One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
+function pdBvsLine(budget,spentAmt,label){
+  if(!(budget>0))return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font-size:14px"><b>${fmt(spentAmt)}</b> <span style="color:var(--text2)">${label.toLowerCase()}</span></div><span style="font-size:12px;color:var(--amber-text)">No budget loaded for this home. Import its estimate with the Budget Importer to compare.</span></div>`;
+  const pct=spentAmt/budget*100,over=spentAmt>budget,left=budget-spentAmt;
+  return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+    <div style="font-size:14px"><span style="color:var(--text2)">Budgeted</span> <b>${fmt(budget)}</b> &nbsp;·&nbsp; <span style="color:var(--text2)">${label}</span> <b>${fmt(spentAmt)}</b></div>
+    <div style="font-size:14px;font-weight:700;color:${over?"var(--red-text)":"var(--green-text)"}">${over?`${fmt(-left)} over`:`${fmt(left)} left`} · ${Math.round(pct)}%</div></div>
+  <div style="height:10px;background:var(--bg3);border-radius:5px;overflow:hidden;display:flex"><span style="width:${Math.min(100,over?budget/spentAmt*100:pct)}%;background:var(--green)"></span>${over?`<span style="flex:1;background:var(--red)"></span>`:""}</div>`;
+}
 function projBack(){PD.id=null;PD.data=null;buildProjects();}
 async function renderProjDetail(){
   const m=document.getElementById("main-content");
@@ -2163,8 +2173,9 @@ async function renderProjDetail(){
       sb.from("bt_inbox_queue").select("id,vendor,invoice_number,amount,received_at").eq("job_id",id).eq("status","queued"),
     ]);
     for(const r of [job,bva,inv,pos,cos,q])if(r.error)throw new Error(r.error.message);
+    const [qb,qbs]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle()]);
     if(PD.id!==id)return;
-    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[]};
+    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
@@ -2182,11 +2193,25 @@ function buildProjDetail(){
   const left=budget-spent-committed;
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
-  const tabs=[["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
+  const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
+  const tabs=[["qb","QuickBooks"],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
-  if(PD.tab==="codes"){
+  if(PD.tab==="qb"){
+    const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
+    const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
+    body=`<div style="padding:16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}
+      <p style="font-size:12px;color:var(--text2);margin:6px 0 0">BuildTrack approved invoices: <b>${fmt(spent)}</b>${coSigned?` · Budget includes ${fmt(coSigned)} in signed change orders`:""}</p></div>`;
+    body+=D.qb===null?`<div style="padding:0 16px 16px;color:var(--text2);font-size:13px">QuickBooks job costs haven't been set up yet.</div>`
+      :rows.length?`<table style="width:100%;border-collapse:collapse;font-size:13px;border-top:1px solid var(--border)"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("QuickBooks class")}${th("Spent",1)}${th("Share",1)}<th style="padding:8px 10px;width:35%"></th></tr></thead><tbody>
+        ${rows.map(r=>{const pc=qbTotal?num(r.amount)/qbTotal*100:0;return`<tr style="border-bottom:1px solid var(--border)">${td(esc(r.class_name))}${td(fmt(r.amount,2),1)}${td(Math.round(pc)+"%",1,"color:var(--text2)")}<td style="padding:8px 10px"><div style="height:7px;background:var(--bg3);border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0,Math.min(100,pc))}%;background:var(--yellow)"></span></div></td></tr>`;}).join("")}
+        <tr style="background:var(--bg2)">${td("<b>Total</b>")}${td(`<b>${fmt(qbTotal,2)}</b>`,1)}<td colspan="2"></td></tr></tbody></table>
+        <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">From QuickBooks account <b>${esc(acct)}</b>${asOf?`, as of ${new Date(asOf+"T12:00").toLocaleDateString()}`:""}${sold?" · this home has sold, so QuickBooks moved these costs out of the account":""}. QuickBooks gets costs at month-end, so the newest bills may not be in yet.</p>`
+      :`<div style="padding:0 16px 16px;color:var(--text2);font-size:13px;border-top:1px solid var(--border);padding-top:14px">No QuickBooks job account matched this home. In QuickBooks, homes have an account under Construction In Progress named with the street address (for example "CIP | 659 Annie Hollow Rd (lot 7)").</div>`;
+    body+=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);background:var(--bg2);font-size:12px;color:var(--text2)"><span>${D.qbAt?`Refreshed ${new Date(D.qbAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · refreshes every weekday morning`:"Not loaded yet"}</span>
+      <a class="btn btn-sm" style="text-decoration:none" href="https://claude.ai/new?q=${encodeURIComponent(QB_JC_PROMPT)}" target="_blank" rel="noopener"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh from QuickBooks</a></div>`;
+  }else if(PD.tab==="codes"){
     const rows=D.bva.filter(r=>num(r.budgeted)||num(r.actual)||num(r.committed));
     const groups=new Map();
     rows.forEach(r=>{const c=catOf(r.cost_code_id),k=c?.id||"_";if(!groups.has(k))groups.set(k,{name:c?.name||"Other",sort:c?.sort_order??999,rows:[]});groups.get(k).rows.push(r);});
@@ -2239,6 +2264,7 @@ function buildProjDetail(){
     ${tile("On open POs",fmt(committed),"committed, not invoiced yet")}
     ${tile("Left",fmt(left),"budget − spent − POs",left<0?"var(--red-bg)":"")}
   </div>
+  ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}</div>`:""}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
 }
@@ -2250,6 +2276,10 @@ async function renderProjects(){
   try{
     await loadAllProjects();
     if(PD.id)return renderProjDetail();
+    try{const [sm,qb]=await Promise.all([sb.from("bt_job_summary").select("id,total_budget,total_spent"),sb.from("bt_qb_jobcost").select("job_id,amount")]);
+      const f={};(sm.data||[]).forEach(r=>{f[r.id]={budget:num(r.total_budget),bt:num(r.total_spent),qb:null};});
+      (qb.data||[]).forEach(r=>{if(!r.job_id)return;(f[r.job_id]=f[r.job_id]||{budget:0,bt:0,qb:null}).qb=(f[r.job_id].qb||0)+num(r.amount);});
+      projState.fin=f;}catch(_){projState.fin={};}
     buildProjects();
   }catch(e){
     m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${e.message}</div>`;
@@ -2299,7 +2329,7 @@ function buildProjects(){
   <div class="tbl-wrap">
     <table>
       <thead><tr>
-        <th>Home</th><th>Subdivision</th><th>Type</th><th>Start</th><th>Closing</th><th>Status</th><th>PM</th>
+        <th>Home</th><th>Subdivision</th><th style="text-align:right">Budgeted</th><th style="text-align:right">Spent (QuickBooks)</th><th style="min-width:110px"></th><th>Status</th><th>PM</th>
       </tr></thead>
       <tbody>
       ${allProjects.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">No homes yet. Homes are added in the Job Tracker.</td></tr>`
@@ -2308,9 +2338,10 @@ function buildProjects(){
         return`<tr style="cursor:pointer" onclick="projOpen('${p.id}')" title="See the breakdown">
           <td style="font-weight:600"><span style="border-bottom:1px dashed var(--border2)">${esc(p.address)}</span>${p.is_test?' <span class="pill pill-amber">Test</span>':""} <i class="ti ti-chevron-right" style="color:var(--text3);font-size:13px"></i></td>
           <td style="color:var(--text2)">${p.buyer_name||"—"}</td>
-          <td style="color:var(--text2)">${p.lot_number||"—"}</td>
-          <td style="color:var(--text2);white-space:nowrap">${p.start_date?new Date(p.start_date).toLocaleDateString():"—"}</td>
-          <td style="color:var(--text2);white-space:nowrap">${p.target_close_date?new Date(p.target_close_date).toLocaleDateString():"—"}</td>
+          ${(()=>{const f=(projState.fin||{})[p.id]||{},b=f.budget||0,q=f.qb;const pc=b>0&&q!=null?q/b*100:null;
+            return`<td style="text-align:right;white-space:nowrap;color:${b?"inherit":"var(--text3)"}">${b?fmt(b):"—"}</td>
+              <td style="text-align:right;white-space:nowrap;color:${q==null?"var(--text3)":"inherit"}">${q==null?"—":fmt(q)}</td>
+              <td>${pc==null?"":`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:6px;background:var(--bg3);border-radius:3px;overflow:hidden"><span style="display:block;height:100%;width:${Math.min(100,pc)}%;background:${pc>100?"var(--red)":"var(--green)"}"></span></div><span style="font-size:11px;color:${pc>100?"var(--red-text)":"var(--text2)"}">${Math.round(pc)}%</span></div>`}</td>`;})()}
           <td><span class="pill ${st.cls}">${st.l}</span></td>
           <td style="color:var(--text2);white-space:nowrap">${esc(p.pm_name||"No PM")}</td>
         </tr>`;
