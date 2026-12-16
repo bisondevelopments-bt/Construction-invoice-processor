@@ -2173,9 +2173,10 @@ async function renderProjDetail(){
       sb.from("bt_inbox_queue").select("id,vendor,invoice_number,amount,received_at").eq("job_id",id).eq("status","queued"),
     ]);
     for(const r of [job,bva,inv,pos,cos,q])if(r.error)throw new Error(r.error.message);
-    const [qb,qbs]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle()]);
+    const [qb,qbs,qtx]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle(),
+      sb.from("bt_qb_txn").select("txn_type,txn_date,doc_num,name,account,class_name,memo,amount,loaded_at").eq("job_id",id).order("txn_date",{ascending:false}).limit(5000)]);
     if(PD.id!==id)return;
-    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null};
+    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[])};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
@@ -2194,11 +2195,31 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["qb","QuickBooks"],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
+  const tabs=[["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
-  if(PD.tab==="qb"){
+  if(PD.tab==="all"){
+    const all=D.tx||[],q=(PD.q||"").toLowerCase(),kind=PD.kind||"all";
+    const isLabor=r=>r.txn_type==="Payroll"||/labor/i.test(r.class_name||"");
+    const K=[["all","All",()=>true],["labor","Labor",isLabor],["bills","Bills & checks",r=>!isLabor(r)&&!/credit/i.test(r.txn_type||"")],["credits","Credits & refunds",r=>/credit|refund/i.test(r.txn_type||"")||num(r.amount)<0]];
+    const kf=(K.find(k=>k[0]===kind)||K[0])[2];
+    const list=all.filter(kf).filter(r=>!q||[r.name,r.memo,r.doc_num,r.account,r.class_name,r.txn_type,String(r.amount)].join(" ").toLowerCase().includes(q));
+    const tot=list.reduce((t,r)=>t+num(r.amount),0);
+    const byAcct=new Map();list.forEach(r=>{const k=r.class_name||r.account||"Other";byAcct.set(k,(byAcct.get(k)||0)+num(r.amount));});
+    body=D.tx===null?`<div style="padding:16px;color:var(--text2);font-size:13px">QuickBooks expenses haven't been set up yet.</div>`:!all.length?`<div style="padding:16px;color:var(--text2);font-size:13px">No QuickBooks expenses loaded for this home yet. They load every weekday morning with the QuickBooks refresh.</div>`:`
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px">
+        <input id="pd-q" placeholder="Search vendor, memo, invoice #, amount…" value="${esc(PD.q||"")}" oninput="PD.q=this.value;clearTimeout(PD.t);PD.t=setTimeout(()=>{buildProjDetail();const e=document.getElementById('pd-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},250)" style="flex:1;min-width:220px">
+        ${K.map(([k,l,f])=>`<button class="btn btn-sm" style="${kind===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.kind='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${all.filter(f).length}</b></button>`).join("")}
+        <button class="btn btn-sm" title="Download as a spreadsheet (CSV)" onclick="pdCsv()"><i class="ti ti-download"></i></button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 10px">${[...byAcct.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="pill" style="background:var(--bg2);color:var(--text)">${esc(k)} <b style="margin-left:4px">${fmt(v)}</b></span>`).join("")}</div>
+      <div style="overflow-x:auto;max-height:70vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Type")}${th("Vendor / payee")}${th("Num")}${th("Class")}${th("Memo")}${th("Amount",1)}</tr></thead><tbody>
+        ${list.map(r=>`<tr style="border-bottom:1px solid var(--border)${r.txn_type==="Payroll"?";background:var(--yellow-soft)":""}">${td(r.txn_date?new Date(r.txn_date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}${td(esc(r.txn_type||""),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.name||"—"))}${td(esc(r.doc_num||""),"","color:var(--text2)")}${td(esc(r.class_name||r.account||""),"","color:var(--text2);white-space:nowrap")}${td(esc(r.memo||""),"","color:var(--text2);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")}${td(fmt(r.amount,2),1,`font-weight:600;color:${num(r.amount)<0?"var(--green-text)":"inherit"}`)}</tr>`).join("")}
+      </tbody></table></div>
+      <div style="display:flex;justify-content:space-between;padding:10px 12px;border-top:2px solid var(--border);font-size:14px"><span>${list.length} line${list.length===1?"":"s"}${q||kind!=="all"?" (filtered)":""}</span><b>${fmt(tot,2)}</b></div>
+      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every bill, check, card charge and credit QuickBooks has on this home, plus crew payroll (one line per pay date: wages and employer taxes). Month-end entries that only move these costs into the home's account are left out, so nothing is counted twice. Loaded ${all[0]?.loaded_at?new Date(all[0].loaded_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}.</p>`;
+  }else if(PD.tab==="qb"){
     const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
     const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
     body=`<div style="padding:16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}
@@ -2268,6 +2289,9 @@ function buildProjDetail(){
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
 }
+function pdCsv(){const D=PD.data;if(!D?.tx)return;const c=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const lines=[["Date","Type","Vendor / payee","Num","Account","Class","Memo","Amount"].join(","),...D.tx.map(r=>[r.txn_date,r.txn_type,r.name,r.doc_num,r.account,r.class_name,r.memo,num(r.amount).toFixed(2)].map(c).join(","))];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/csv"}));a.download=`${(D.job?.name||"home").replace(/[^\w ()-]/g,"")} - QuickBooks expenses.csv`;document.body.appendChild(a);a.click();a.remove();}
 async function pdFile(asset){try{const {data,error}=await sb.storage.from("documents").createSignedUrl(asset,300);if(error)throw error;window.open(data.signedUrl,"_blank","noopener");}catch(e){alert("Couldn't open it: "+e.message);}}
 
 async function renderProjects(){

@@ -1357,7 +1357,7 @@ language sql stable security definer set search_path = public as $$
   with q as (
     select substring(n from '^\s*(\d+)') num,
            regexp_replace(lower(substring(n from '^\s*\d+\s+([^(]+)')), '[^a-z]', '', 'g') street
-      from (select regexp_replace(regexp_replace(p_name, '^\s*(CIP\s*\|\s*|Construction in Progress\s*-\s*)', '', 'i'), '\s+', ' ', 'g') n) x
+      from (select regexp_replace(regexp_replace(p_name, '^\s*(CIP\s*\|\s*|Construction in Progress\s*-\s*|New Construction \(CIP\):\s*)?(C\d+\s*-\s*)?', '', 'i'), '\s+', ' ', 'g') n) x
   ), j as (
     select id, substring(name from '^\s*(\d+)') num,
            regexp_replace(lower(substring(name from '^\s*\d+\s+([^(]+)')), '[^a-z]', '', 'g') street
@@ -1368,3 +1368,31 @@ language sql stable security definer set search_path = public as $$
    order by (j.street = q.street) desc limit 1
 $$;
 grant execute on function public.bt_qb_match_job(text) to authenticated;
+
+-- Every expense on a home from QuickBooks: bills, checks, card charges, payroll (one line per pay date, no names)
+-- and checks written straight to the home's Construction In Progress account. The month-end "Allocate costs to CIP"
+-- journal entries are left out (they only move money already listed). Replaced per home on each load.
+create table if not exists public.bt_qb_txn (
+  id              text primary key,                 -- <qb customer id>:<txn type>:<txn id>:<line>
+  qb_customer_id  text not null,
+  qb_customer     text not null,
+  job_id          text references public.jobs (id) on delete set null,
+  txn_id          text,
+  txn_type        text,
+  txn_date        date,
+  doc_num         text,
+  name            text,                              -- vendor / payee
+  account         text,                              -- QuickBooks account it hit
+  class_name      text,
+  memo            text,
+  amount          numeric(14,2) not null default 0,
+  loaded_at       timestamptz not null default now()
+);
+alter table public.bt_qb_txn enable row level security;
+drop policy if exists bt_qbtx_read on public.bt_qb_txn;
+create policy bt_qbtx_read on public.bt_qb_txn for select to authenticated using (public.can_see_costs());
+drop policy if exists bt_qbtx_write on public.bt_qb_txn;
+create policy bt_qbtx_write on public.bt_qb_txn for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+grant select, insert, update, delete on public.bt_qb_txn to authenticated;
+create index if not exists bt_qbtx_job_idx on public.bt_qb_txn (job_id, txn_date desc);
+create index if not exists bt_qbtx_cust_idx on public.bt_qb_txn (qb_customer_id);
