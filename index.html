@@ -3838,6 +3838,8 @@ function qUpdateCount(){
   const n=qWaiting().length;el.textContent=n?String(n):"";el.hidden=!n;
 }
 window.btOnChange=t=>{
+  // a home added in the Job Tracker shows up in every home dropdown here within a minute (or when the app comes back to the front)
+  if(t==="projects"&&DB.loaded){sbGet("projects?status=eq.active&order=address.asc&select=id,address,buyer_name,is_test").then(p=>{if(Array.isArray(p))DB.projects=p;}).catch(()=>{});}
   if(t==="inbox_queue"||t==="projects"){qUpdateCount();
     if(currentTab==="invoice"&&invState.view==="queue"&&!qState.edit)renderQueue();}
   if((t==="purchase_orders"||t==="invoices")&&currentTab==="po"&&!poState.form)renderPO();
