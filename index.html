@@ -2154,7 +2154,7 @@ async function loadAllProjects(){
 // PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
 // ─────────────────────────────────────────────────────────────────────────────
 const PD={id:null,data:null,tab:"codes",open:{}};
-function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};renderProjDetail();}
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};renderProjDetail();}
 const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
 // One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
 // Budget on top (yellow), actual right under it (green while under, red once over), both on the same scale.
@@ -2208,7 +2208,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})`]];
+  const tabs=[["codes","By cost code"],["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})`]];
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
