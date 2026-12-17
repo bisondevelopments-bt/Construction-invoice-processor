@@ -334,6 +334,7 @@ tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;f
       <button class="nav-btn" id="nav-ap" onclick="showTab('ap')"><i class="ti ti-cash"></i>Accounts Payable</button>
       <button class="nav-btn" id="nav-po" onclick="showTab('po')"><i class="ti ti-clipboard-list"></i>Purchase Orders</button>
       <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change Orders</button>
+      <button class="nav-btn" id="nav-draws" onclick="showTab('draws')"><i class="ti ti-cash"></i>Draws</button>
       <div class="sub">Setup and imports</div>
       <button class="nav-btn" id="nav-budget" onclick="showTab('budget')"><i class="ti ti-table-import"></i>Budget Importer</button>
       <button class="nav-btn" id="nav-spend" onclick="showTab('spend')"><i class="ti ti-history"></i>Spend Importer</button>
@@ -451,6 +452,7 @@ function showTab(tab){
   else if(tab==="spend")renderSpend();
   else if(tab==="data")renderData();
   else if(tab==="co")renderCO();
+  else if(tab==="draws")renderDraws();
   else if(tab==="ap")renderAP();
   else if(tab==="po")renderPO();
   else if(tab==="field")renderField();
@@ -2175,8 +2177,9 @@ async function renderProjDetail(){
     for(const r of [job,bva,inv,pos,cos,q])if(r.error)throw new Error(r.error.message);
     const [qb,qbs,qtx]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle(),
       sb.from("bt_qb_txn").select("txn_type,txn_date,doc_num,name,account,class_name,memo,amount,loaded_at").eq("job_id",id).order("txn_date",{ascending:false}).limit(5000)]);
+    const dr=await sb.from("bt_draws").select("*").eq("job_id",id).is("voided_at",null).order("draw_date",{ascending:false});
     if(PD.id!==id)return;
-    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[])};
+    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]),draws:dr.error?[]:(dr.data||[])};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
@@ -2195,7 +2198,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`]];
+  const tabs=[["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["codes","By cost code"],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})`]];
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
@@ -2219,6 +2222,13 @@ function buildProjDetail(){
       </tbody></table></div>
       <div style="display:flex;justify-content:space-between;padding:10px 12px;border-top:2px solid var(--border);font-size:14px"><span>${list.length} line${list.length===1?"":"s"}${q||kind!=="all"?" (filtered)":""}</span><b>${fmt(tot,2)}</b></div>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every bill, check, card charge and credit QuickBooks has on this home, plus crew payroll (one line per pay date: wages and employer taxes). Month-end entries that only move these costs into the home's account are left out, so nothing is counted twice. Loaded ${all[0]?.loaded_at?new Date(all[0].loaded_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}.</p>`;
+  }else if(PD.tab==="draws"){
+    const dt=D.draws.reduce((t,r)=>t+num(r.amount),0);
+    body=D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
+      ${D.draws.map(r=>`<tr style="border-bottom:1px solid var(--border)">${td(new Date(r.draw_date+"T12:00").toLocaleDateString(),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.description))}${td(esc(r.note||""),"","color:var(--text2)")}${td(fmt(r.amount,2),1,"font-weight:600")}${td(esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—"),"","color:var(--text2)")}</tr>`).join("")}
+      <tr style="background:var(--bg2)">${td("<b>Total drawn</b>")}<td></td><td></td>${td(`<b>${fmt(dt,2)}</b>`,1)}<td></td></tr></tbody></table>
+      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Drawn so far vs spent in QuickBooks: <b>${fmt(dt)}</b> drawn · <b>${fmt(qbTotal)}</b> spent.</p>`
+      :`<div style="padding:16px;color:var(--text2);font-size:13px">No draws recorded for this home yet. They're added from the draw link or on the Draws page.</div>`;
   }else if(PD.tab==="qb"){
     const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
     const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
@@ -5276,6 +5286,103 @@ async function vnLoad(){
 let rlState={rows:null,msg:""};
 const RL_BASE=new URL("receipt.html",location.href).href.split("?")[0];
 const rlUrl=t=>RL_BASE+"?t="+t;
+// ─────────────────────────────────────────────────────────────────────────────
+// DRAWS: loan money drawn for each home. Recorded from a draw link (draw.html, like the receipt link without the
+// camera) or here. Operations turns the draw link on for someone (Allen).
+// ─────────────────────────────────────────────────────────────────────────────
+const DR={rows:null,links:[],home:"",q:"",msg:"",adding:false,showVoid:false,access:false};
+const drUrl=t=>new URL("draw.html",location.href).href.split("?")[0]+"?t="+t;
+async function renderDraws(){
+  const m=document.getElementById("main-content");
+  if(!DR.rows)m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+  const [d,l]=await Promise.all([
+    sb.from("bt_draws").select("*").order("draw_date",{ascending:false}).order("created_at",{ascending:false}).limit(2000),
+    VIEWER.isOps?sb.from("bt_receipt_links").select("person_id,token,active,draws,last_used_at"):Promise.resolve({data:[]})]);
+  if(d.error){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(d.error.message)}</div>`;return;}
+  DR.rows=d.data||[];DR.links=l.data||[];buildDraws();
+}
+function buildDraws(){
+  if(currentTab!=="draws")return;
+  const m=document.getElementById("main-content");
+  const home=id=>DB.projects.find(p=>p.id===id)?.address||"—";
+  const live=DR.rows.filter(r=>!r.voided_at);
+  const list=(DR.showVoid?DR.rows:live).filter(r=>(!DR.home||r.job_id===DR.home)&&(!DR.q||[home(r.job_id),r.description,r.note,String(r.amount)].join(" ").toLowerCase().includes(DR.q.toLowerCase())));
+  const tot=list.filter(r=>!r.voided_at).reduce((t,r)=>t+num(r.amount),0);
+  const month=new Date().toISOString().slice(0,7),mtot=live.filter(r=>String(r.draw_date).startsWith(month)).reduce((t,r)=>t+num(r.amount),0);
+  const byHome=new Map();live.forEach(r=>byHome.set(r.job_id,(byHome.get(r.job_id)||0)+num(r.amount)));
+  const drawPeople=DR.links.filter(x=>x.draws);
+  const msg=DR.msg?`<div class="alert ${DR.msg[0]==="!"?"alert-err":"alert-ok"}" style="margin-bottom:14px"><i class="ti ti-${DR.msg[0]==="!"?"circle-x":"circle-check"}"></i>${esc(DR.msg.replace(/^!/,""))}</div>`:"";
+  const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
+  m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:10px;flex-wrap:wrap">
+      <div><h1 style="font-size:20px;font-weight:700">Draws</h1><p style="font-size:13px;color:var(--text2);margin-top:2px">Loan money drawn for each home: what, how much, what day, which job.</p></div>
+      <div style="display:flex;gap:8px">${VIEWER.isOps||VIEWER.role==="accounting"?`<button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="DR.adding=!DR.adding;buildDraws()"><i class="ti ti-plus" style="margin-right:4px"></i>Record a draw</button>`:""}
+        ${VIEWER.isOps?`<button class="btn btn-sm" onclick="DR.access=!DR.access;buildDraws()"><i class="ti ti-cash" style="margin-right:4px"></i>Draw links (${drawPeople.length})</button>`:""}</div></div>${msg}
+    ${DR.access?drAccessHTML():""}
+    ${DR.adding?`<div class="card" style="margin-bottom:14px"><p class="section-label">Record a draw</p>
+      <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="dr-what" placeholder="e.g. Draw #3 - framing"></div>
+        <div class="fw"><label class="lbl">How much *</label><input id="dr-amt" inputmode="decimal" placeholder="0.00"></div>
+        <div class="fw"><label class="lbl">What day *</label><input id="dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
+        <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>p.id!==ADMIN_JOB),DR.home)}</select></div></div>
+      <div class="fw"><label class="lbl">Note</label><input id="dr-note" placeholder="Optional"></div>
+      <div style="display:flex;gap:8px"><button class="btn-primary" onclick="drAdd()">Save draw</button><button class="btn" onclick="DR.adding=false;buildDraws()">Cancel</button></div></div>`:""}
+    <div class="grid4" style="margin-bottom:14px">
+      <div class="metric"><div class="metric-label">Drawn, all time</div><div class="metric-val">${fmt(live.reduce((t,r)=>t+num(r.amount),0))}</div></div>
+      <div class="metric"><div class="metric-label">This month</div><div class="metric-val">${fmt(mtot)}</div></div>
+      <div class="metric"><div class="metric-label">Draws</div><div class="metric-val">${live.length}</div></div>
+      <div class="metric"><div class="metric-label">Homes with draws</div><div class="metric-val">${byHome.size}</div></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+      <select style="max-width:280px" onchange="DR.home=this.value;buildDraws()"><option value="">All homes</option>${homeOpts(DB.projects.filter(p=>byHome.has(p.id)),DR.home)}</select>
+      <input id="dr-q" placeholder="Search what, note, amount…" value="${esc(DR.q)}" style="max-width:280px" oninput="DR.q=this.value;clearTimeout(DR.t);DR.t=setTimeout(()=>{buildDraws();const e=document.getElementById('dr-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},250)">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text2)"><input type="checkbox" ${DR.showVoid?"checked":""} onchange="DR.showVoid=this.checked;buildDraws()"> Show voided</label></div>
+    ${list.length?`<div class="card" style="padding:0;overflow:hidden"><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Home")}${th("What was drawn")}${th("Note")}${th("Amount",1)}${th("Recorded by")}<th></th></tr></thead><tbody>
+      ${list.map(r=>`<tr style="border-bottom:1px solid var(--border)${r.voided_at?";opacity:.5;text-decoration:line-through":""}">
+        <td style="padding:8px 10px;white-space:nowrap;color:var(--text2)">${new Date(r.draw_date+"T12:00").toLocaleDateString()}</td>
+        <td style="padding:8px 10px;white-space:nowrap;font-weight:600">${esc(home(r.job_id))}</td>
+        <td style="padding:8px 10px">${esc(r.description)}</td>
+        <td style="padding:8px 10px;color:var(--text2);max-width:220px">${esc(r.note||"")}</td>
+        <td style="padding:8px 10px;text-align:right;font-weight:700;white-space:nowrap">${fmt(r.amount,2)}</td>
+        <td style="padding:8px 10px;color:var(--text2);white-space:nowrap">${esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—")}${r.channel==="link"?' <span class="pill" style="background:var(--bg2);color:var(--text2)">phone</span>':""}</td>
+        <td style="padding:6px 10px">${!r.voided_at&&(VIEWER.isOps||VIEWER.role==="accounting")?`<button class="btn btn-sm" title="Void this draw" onclick="drVoid('${r.id}')"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div style="display:flex;justify-content:space-between;padding:10px 12px;border-top:2px solid var(--border);font-size:14px"><span>${list.length} draw${list.length===1?"":"s"}</span><b>${fmt(tot,2)}</b></div></div>`
+    :`<div class="card" style="text-align:center;padding:2.5rem;color:var(--text2);font-size:13px">${DR.rows.length?"Nothing matches.":"No draws yet. They show up here as soon as someone records one."}</div>`}`;
+}
+function drAccessHTML(){
+  const people=[...PEOPLE.values()].filter(p=>p.active!==false&&!/\(shared\)/i.test(p.name||"")).sort((a,b)=>a.name.localeCompare(b.name));
+  const on=DR.links.filter(x=>x.draws);
+  return`<div class="card" style="margin-bottom:14px"><p class="section-label">Who has the draw link</p>
+    <p style="font-size:13px;color:var(--text2);margin:0 0 10px">Like a receipt link, without the camera: they open it on their phone and record what was drawn, how much, what day and into what job. Save it to the home screen like the receipt link.</p>
+    ${on.length?on.map(x=>{const p=PEOPLE.get(x.person_id);return`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);flex-wrap:wrap">
+      <b style="flex:1;min-width:140px">${esc(p?.name||"Someone")}</b><span style="font-size:12px;color:var(--text2)">${x.last_used_at?`Last used ${new Date(x.last_used_at).toLocaleDateString()}`:"Not used yet"}</span>
+      <button class="btn btn-sm" onclick="drText('${x.person_id}','${x.token}')">Text it</button><button class="btn btn-sm" onclick="drCopy('${x.token}')">Copy link</button>
+      <button class="btn btn-sm" style="color:var(--red-text)" onclick="drAccess('${x.person_id}',false)">Turn off</button></div>`;}).join(""):`<p style="font-size:13px;color:var(--text3)">Nobody yet.</p>`}
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><select id="dr-person" style="max-width:260px"><option value="">— Give someone the draw link —</option>${people.filter(p=>!on.some(x=>x.person_id===p.id)).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+      <button class="btn btn-sm" onclick="drAccess(document.getElementById('dr-person').value,true)">Turn on</button>
+      <span style="font-size:12px;color:var(--text3)">Not in the list (Allen, for example)? Add him first on <a href="#" onclick="showTab('receipts');return false">Receipt links → Add a person</a>.</span></div></div>`;
+}
+async function drAccess(id,on){if(!id)return;const p=PEOPLE.get(id);
+  if(!on&&!await uiConfirm(`Turn off the draw link for ${p?.name||"them"}? Their receipt link keeps working.`))return;
+  const {data:t,error}=await sb.rpc("bt_draw_access",{p_person:id,p_on:on});if(error){DR.msg="!"+error.message;return buildDraws();}
+  DR.msg=on?`Draw link turned on for ${p?.name||"them"}. Tap "Text it" to send it.`:`Draw link turned off for ${p?.name||"them"}.`;await renderDraws();}
+async function drCopy(t){try{await navigator.clipboard.writeText(drUrl(t));DR.msg="Link copied.";}catch(_){DR.msg="!Couldn't copy. Here it is: "+drUrl(t);}buildDraws();}
+function drText(id,t){const p=PEOPLE.get(id);const first=(p?.goes_by||String(p?.name||"").split(/\s+/)[0]);
+  const body=`Hey ${first}, here's your Bison draw link. Open it to record a draw (what, how much, what day, which home). Save it to your home screen so it's one tap: ${drUrl(t)}`;
+  location.href=`sms:${p?.phone?encodeURIComponent(p.phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
+async function drAdd(){
+  const v=id=>document.getElementById(id)?.value.trim()||"";
+  const amount=Math.round(Number(v("dr-amt").replace(/[$,\s]/g,""))*100)/100;
+  if(v("dr-what").length<2){DR.msg="!Say what was drawn.";return buildDraws();}
+  if(!amount){DR.msg="!Enter the amount.";return buildDraws();}
+  if(!v("dr-date")||!v("dr-job")){DR.msg="!Pick the day and the home.";return buildDraws();}
+  const {error}=await sb.from("bt_draws").insert({job_id:v("dr-job"),amount,draw_date:v("dr-date"),description:v("dr-what"),note:v("dr-note")||null,channel:"app",submitted_by:VIEWER.id,created_by:VIEWER.id});
+  if(error){DR.msg="!"+error.message;return buildDraws();}
+  DR.adding=false;DR.msg="Draw saved.";await renderDraws();}
+async function drVoid(id){const r=DR.rows.find(x=>x.id===id);if(!r)return;
+  if(!await uiConfirm(`Void the ${fmt(r.amount,2)} draw on ${new Date(r.draw_date+"T12:00").toLocaleDateString()}? It stays on record, crossed out.`))return;
+  const {error}=await sb.from("bt_draws").update({voided_at:new Date().toISOString(),voided_by:VIEWER.id}).eq("id",id);
+  DR.msg=error?"!"+error.message:"Draw voided.";await renderDraws();}
+
 async function renderReceipts(){
   const m=document.getElementById("main-content");
   if(!VIEWER.isOps){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-lock"></i>Only Operations and accounting can see receipt links.</div>`;return;}

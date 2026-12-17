@@ -5,6 +5,8 @@
 //   { action: "me",   t }                                   → { name, homes: [{ id, name, sub, mine }] }
 //   { action: "read", t, file: base64, type }               → what Claude reads: vendor, amount, date, cost code …
 //   { action: "send", t, file, type, name, job_id, note, read } → puts it on the queue
+//   { action: "draw_me", t }                                → draw page: { name, homes, recent } (only links with draws on)
+//   { action: "draw", t, job_id, amount, date, what, note } → records a draw in bt_draws
 // Secrets: ANTHROPIC_API_KEY (already set for the hub), optional AI_MODEL_DEFAULT.
 import { admin, cors, json } from "../_shared/qbo.ts";
 
@@ -22,7 +24,7 @@ const clip = (v: unknown, n: number) => String(v ?? "").slice(0, n).trim();
 async function who(sb: Row, t: unknown) {
   const token = String(t || "");
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  const { data } = await sb.from("bt_receipt_links").select("person_id,active,sent_count,last_used_at,people(id,name,goes_by,active)").eq("token", token).maybeSingle();
+  const { data } = await sb.from("bt_receipt_links").select("person_id,active,draws,sent_count,last_used_at,people(id,name,goes_by,active)").eq("token", token).maybeSingle();
   if (!data?.active || !data.people?.active) return null;
   return data;
 }
@@ -99,6 +101,32 @@ Deno.serve(async (req) => {
     const link = await who(sb, body.t);
     if (!link) return json({ error: "This receipt link doesn't work anymore. Ask the office for a new one." }, 403);
     const person = link.people;
+
+    if (body.action === "draw_me" || body.action === "draw") {
+      if (!link.draws) return json({ error: "This link isn't set up for draws. Ask the office to turn it on." }, 403);
+      const recent = async () => {
+        const { data } = await sb.from("bt_draws").select("id,job_id,amount,draw_date,description,created_at,jobs(name)").eq("submitted_by", person.id).is("voided_at", null)
+          .order("created_at", { ascending: false }).limit(10);
+        return (data || []).map((d: Row) => ({ home: d.jobs?.name || "", amount: Number(d.amount), date: d.draw_date, what: d.description }));
+      };
+      if (body.action === "draw_me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id), recent: await recent() });
+      const amount = money(body.amount), date = isoDate(body.date), what = clip(body.what, 200), jobId = clip(body.job_id, 80);
+      if (!jobId) return json({ error: "Pick the home." }, 400);
+      if (amount == null || amount === 0) return json({ error: "Enter the amount drawn." }, 400);
+      if (Math.abs(amount) > 5_000_000) return json({ error: "That amount looks too big. Check it." }, 400);
+      if (!date) return json({ error: "Pick the date." }, 400);
+      if (what.length < 2) return json({ error: "Say what was drawn." }, 400);
+      const { data: job } = await sb.from("jobs").select("id,name").eq("id", jobId).maybeSingle();
+      if (!job) return json({ error: "That home wasn't found." }, 400);
+      const since = new Date(Date.now() - 864e5).toISOString();
+      const { count } = await sb.from("bt_draws").select("id", { count: "exact", head: true }).eq("submitted_by", person.id).gte("created_at", since);
+      if ((count || 0) >= 50) return json({ error: "That's a lot of draws in one day. Call the office." }, 429);
+      const { error } = await sb.from("bt_draws").insert({ job_id: job.id, amount, draw_date: date, description: what, note: clip(body.note, 500) || null,
+        channel: "link", submitted_by: person.id, created_by: person.id });
+      if (error) throw error;
+      await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString() }).eq("person_id", person.id);
+      return json({ ok: true, home: job.name, amount, date, what, recent: await recent() });
+    }
 
     if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id), pos: await waitingPOs(sb, person.id) });
 

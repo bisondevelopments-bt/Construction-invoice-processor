@@ -1428,3 +1428,60 @@ begin
 end $$;
 revoke all on function public.bt_po_request(text, text, text, text, jsonb, text, uuid) from public;
 grant execute on function public.bt_po_request(text, text, text, text, jsonb, text, uuid) to authenticated;
+
+-------------------------------------------------------------------------------
+-- Draws: construction loan money drawn for a home. Recorded from a private draw link (draw.html?t=<receipt-link token>,
+-- edge function bt-receipt actions "draw_me" / "draw") by the people Operations turns it on for, or in BuildTrack.
+-------------------------------------------------------------------------------
+create table if not exists public.bt_draws (
+  id            uuid primary key default gen_random_uuid(),
+  job_id        text not null references public.jobs (id),
+  amount        numeric(12,2) not null check (amount <> 0),
+  draw_date     date not null,
+  description   text not null,                 -- what was drawn, e.g. "Draw #3 - framing"
+  note          text,
+  channel       text not null default 'app' check (channel in ('app','link')),
+  submitted_by  uuid references public.people (id),
+  voided_at     timestamptz,
+  voided_by     uuid,
+  void_reason   text,
+  created_at    timestamptz not null default now(),
+  created_by    uuid
+);
+alter table public.bt_draws enable row level security;
+drop policy if exists bt_draws_read on public.bt_draws;
+create policy bt_draws_read on public.bt_draws for select to authenticated using (public.can_see_costs());
+drop policy if exists bt_draws_insert on public.bt_draws;
+create policy bt_draws_insert on public.bt_draws for insert to authenticated with check (public.can_edit_books());
+drop policy if exists bt_draws_update on public.bt_draws;
+create policy bt_draws_update on public.bt_draws for update to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+grant select, insert, update on public.bt_draws to authenticated;
+create index if not exists bt_draws_job_idx on public.bt_draws (job_id, draw_date desc);
+
+-- Who gets the "Record a draw" page: a person's receipt link with draws turned on (Operations decides).
+alter table public.bt_receipt_links add column if not exists draws boolean not null default false;
+
+-- Operations: turn the draw page on or off for someone (makes their link if they don't have one yet). Returns the link token.
+create or replace function public.bt_draw_access(p_person uuid, p_on boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare t text;
+begin
+  if public.my_role() is distinct from 'admin' then raise exception 'Only Operations can change who records draws'; end if;
+  select token into t from public.bt_receipt_links where person_id = p_person;
+  if t is null then
+    t := public.bt_receipt_token();
+    insert into public.bt_receipt_links (person_id, token, active, draws) values (p_person, t, true, p_on);
+  else
+    update public.bt_receipt_links set draws = p_on, active = case when p_on then true else active end, updated_at = now() where person_id = p_person;
+  end if;
+  return t;
+end $$;
+grant execute on function public.bt_draw_access(uuid, boolean) to authenticated;
+
+-- The Job Tracker's "Record a draw" button: your own draw link, if Operations turned draws on for you.
+create or replace function public.bt_draw_link_for() returns text
+language sql stable security definer set search_path = public as $$
+  select l.token from public.bt_receipt_links l join public.people p on p.id = l.person_id
+   where l.person_id = (public.hub_me()).id and l.active and l.draws and p.active
+$$;
+grant execute on function public.bt_draw_link_for() to authenticated;

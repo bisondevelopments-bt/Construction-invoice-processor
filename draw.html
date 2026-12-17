@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Record a draw · Bison Developments</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1D2733">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Draws">
+<link rel="icon" href="receipt-icon.png"><link rel="apple-touch-icon" href="receipt-icon.png">
+<script src="config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1D2733;--yellow:#F5B700;--yellow-soft:#FFF3C4;--bg:#FFFFFF;--bg2:#F4F6F5;--bg3:#E7EAE8;--text:#1D2733;--text2:#5C6975;--text3:#7F8B95;--border:#D2D8D5;--border2:#BCC5C1;
+  --green:#2E7D4F;--green-bg:#DDF0E3;--red:#B83227;--red-bg:#F8DEDA;--amber-text:#8A6400;
+  --font:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--head:"Barlow Semi Condensed","Barlow",system-ui,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg2);color:var(--text);font:16px/1.45 var(--font);-webkit-text-size-adjust:100%}
+header{background:var(--ink);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px;border-bottom:3px solid var(--yellow)}
+.mark{width:30px;height:30px;background:var(--yellow);border-radius:4px;display:grid;place-items:center;color:var(--ink);font:700 18px var(--head);flex:none}
+header b{font:700 18px var(--head);letter-spacing:.01em}
+main{max-width:620px;margin:0 auto;padding:14px 14px calc(30px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.paper{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:18px}
+.paper h1{font:700 22px/1.2 var(--head);margin:0 0 2px}
+.dim{color:var(--text2);font-size:14px;margin:0}
+.kicker{font:600 13px var(--head);text-transform:uppercase;letter-spacing:.08em;color:var(--text2);margin:0 0 2px}
+.title{font:700 18px var(--head);margin:16px 0 4px}
+.reason{white-space:pre-wrap;color:var(--text2);font-size:15px;margin:0}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th{text-align:left;font:600 12px var(--head);text-transform:uppercase;letter-spacing:.06em;color:var(--text2);border-bottom:1px solid var(--border);padding:6px 0}
+td{padding:9px 0;border-bottom:1px solid var(--bg3);vertical-align:top}
+td.amt,th.amt{text-align:right;white-space:nowrap;padding-left:12px}
+tr.tot td{border-bottom:0;border-top:2px solid var(--ink);font-weight:700;font-size:17px;padding-top:12px}
+.sched{margin-top:6px;font-size:14px;color:var(--text2)}
+.sig{display:flex;gap:12px;align-items:center;border-top:1px solid var(--bg3);padding-top:12px;margin-top:12px}
+.sig img{height:44px;max-width:150px;object-fit:contain}
+.sig small{display:block;color:var(--text2);font-size:12px}
+.pend{color:var(--amber-text)}
+label{font:600 14px var(--head);color:var(--text);display:block;margin:0 0 6px;letter-spacing:.01em}
+input[type=text],textarea{width:100%;border:1px solid var(--border2);border-radius:6px;padding:11px 12px;font:inherit;font-size:17px;background:#fff;color:var(--text)}
+input:focus,textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 0 0 3px rgba(245,183,0,.25)}
+.pad{position:relative;border:2px dashed var(--border2);border-radius:8px;background:#fff;height:190px;touch-action:none}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
+.pad .hint{position:absolute;left:14px;bottom:12px;color:var(--text3);font-size:14px;pointer-events:none}
+.pad .x{position:absolute;left:14px;right:14px;bottom:40px;border-top:1px solid var(--border2);pointer-events:none}
+.clear{position:absolute;right:8px;top:8px;border:1px solid var(--border);background:var(--bg2);border-radius:6px;padding:6px 10px;font:600 13px var(--font);color:var(--text)}
+.agree{display:flex;gap:10px;align-items:flex-start;font:400 14px var(--font);color:var(--text2);margin:14px 0}
+.agree input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--ink)}
+.big{display:block;width:100%;border:1px solid var(--yellow);border-radius:6px;padding:15px;font:700 18px var(--head);letter-spacing:.02em;background:var(--yellow);color:var(--ink)}
+.big:disabled{background:var(--bg2);border-color:var(--border);color:var(--text3)}
+.big.danger{background:var(--red);border-color:var(--red);color:#fff}
+.link{display:block;margin:14px auto 0;background:none;border:0;color:var(--red);font:500 14px var(--font);text-decoration:underline}
+.ghost{display:block;width:100%;border:1px solid var(--border2);border-radius:6px;padding:12px;font:600 15px var(--font);background:#fff;color:var(--text)}
+.msg{border-radius:6px;padding:12px 14px;font-size:15px;border:1px solid transparent}
+.msg.ok{background:var(--green-bg);color:var(--green)}.msg.err{background:var(--red-bg);color:var(--red)}.msg.info{background:var(--yellow-soft);color:var(--amber-text);border-color:#f0dc8a}
+.done{text-align:center;padding:26px 18px}
+.tick{width:64px;height:64px;border-radius:50%;background:var(--green-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 10px}
+.fp{font-size:11px;color:var(--text3);text-align:center;margin:0}
+.backbtn{margin-left:auto;border:1px solid rgba(0,0,0,.15);background:#fff;border-radius:8px;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer}
+</style>
+<style>
+select,input[type=date],input[inputmode=decimal]{width:100%;border:1px solid var(--border2);border-radius:6px;padding:11px 12px;font:inherit;font-size:17px;background:#fff;color:var(--text)}
+.fld{margin-bottom:14px}
+.amt{position:relative}.amt span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text2);font-size:17px}.amt input{padding-left:26px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--bg3);font-size:14px}
+.row b{white-space:nowrap}
+</style>
+</head>
+<body>
+<header><span class="mark">B</span><b>Bison Developments</b></header>
+<main id="app"><div class="paper"><p class="dim">Loading…</p></div></main>
+<script>
+const CFG=window.BT_CONFIG||{};
+const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-receipt";
+const T=new URLSearchParams(location.search).get("t")||"";
+const S={me:null,msg:"",busy:false,done:null};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>(Number(n)<0?"-$":"$")+Math.abs(Number(n||0)).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const dstr=s=>s?new Date(s+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"";
+async function call(body){
+  const r=await fetch(FN,{method:"POST",headers:{"Content-Type":"application/json",apikey:CFG.anon||"",Authorization:"Bearer "+(CFG.anon||"")},body:JSON.stringify({t:T,...body})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||j.message||("Error "+r.status));return j;
+}
+function homeOptions(sel){
+  const g=new Map();(S.me.homes||[]).forEach(h=>{const k=h.sub||"Other homes";if(!g.has(k))g.set(k,[]);g.get(k).push(h);});
+  const keys=[...g.keys()].sort((a,b)=>(a==="Other homes")-(b==="Other homes")||a.localeCompare(b));
+  return keys.map(k=>`<optgroup label="${esc(k)}">${g.get(k).map(h=>`<option value="${esc(h.id)}"${h.id===sel?" selected":""}>${esc(h.name)}</option>`).join("")}</optgroup>`).join("");
+}
+function recentHTML(){const r=S.me.recent||[];if(!r.length)return"";
+  return`<div class="paper"><p class="kicker">Your last draws</p>${r.map(d=>`<div class="row"><div>${esc(d.home)}<div class="dim" style="font-size:12px">${esc(d.what)} · ${esc(dstr(d.date))}</div></div><b>${money(d.amount)}</b></div>`).join("")}</div>`;}
+function draw(){
+  const app=document.getElementById("app");
+  if(!S.me){app.innerHTML=`<div class="paper">${S.msg?`<div class="msg err">${esc(S.msg)}</div>`:`<p class="dim">Loading…</p>`}</div>`;return;}
+  const hi=S.me.goes_by||String(S.me.name||"").split(/\s+/)[0];
+  if(S.done){const d=S.done;app.innerHTML=`<div class="paper done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#2E7D4F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
+      <b style="font-size:18px">Draw recorded</b><p class="dim" style="margin:6px 0 14px">${money(d.amount)} into ${esc(d.home)} on ${esc(dstr(d.date))}<br>${esc(d.what)}</p>
+      <button class="big" onclick="S.done=null;draw()">Record another draw</button></div>${recentHTML()}`;return;}
+  app.innerHTML=`<div style="padding:0 4px"><h1 style="font:700 24px var(--head);margin:0">Hey ${esc(hi)}</h1><p class="dim">Record a draw. It goes straight to the office.</p></div>
+    ${S.msg?`<div class="msg err">${esc(S.msg)}</div>`:""}
+    <div class="paper">
+      <div class="fld"><label for="what">What was drawn</label><input id="what" type="text" placeholder="e.g. Draw #3 - framing" value="${esc(S.f?.what||"")}"></div>
+      <div class="fld"><label for="amt">How much</label><div class="amt"><span>$</span><input id="amt" inputmode="decimal" placeholder="0.00" value="${esc(S.f?.amount||"")}"></div></div>
+      <div class="fld"><label for="dt">What day</label><input id="dt" type="date" value="${esc(S.f?.date||today())}" max="${today()}"></div>
+      <div class="fld"><label for="job">Into what job</label><select id="job"><option value="">Pick the home</option>${homeOptions(S.f?.job_id)}</select></div>
+      <div class="fld"><label for="note">Note (optional)</label><input id="note" type="text" placeholder="e.g. Builder Finance, wire 12/10" value="${esc(S.f?.note||"")}"></div>
+      <button class="big" id="go" onclick="send()" ${S.busy?"disabled":""}>${S.busy?"Saving…":"Record draw"}</button>
+    </div>${recentHTML()}`;
+}
+async function send(){
+  const v=id=>document.getElementById(id).value.trim();
+  S.f={what:v("what"),amount:v("amt"),date:v("dt"),job_id:v("job"),note:v("note")};S.msg="";
+  if(S.f.what.length<2)S.msg="Say what was drawn.";
+  else if(!(Number(S.f.amount.replace(/[$,\s]/g,""))))S.msg="Enter how much was drawn.";
+  else if(!S.f.date)S.msg="Pick the day.";
+  else if(!S.f.job_id)S.msg="Pick the home.";
+  if(S.msg){draw();scrollTo(0,0);return;}
+  S.busy=true;draw();
+  try{const r=await call({action:"draw",what:S.f.what,amount:S.f.amount,date:S.f.date,job_id:S.f.job_id,note:S.f.note});S.done=r;S.me.recent=r.recent;S.f=null;}
+  catch(e){S.msg=e.message;}
+  S.busy=false;draw();scrollTo(0,0);
+}
+(async()=>{
+  if(!T){S.msg="This link is missing its code. Ask the office to send it again.";return draw();}
+  try{S.me=await call({action:"draw_me"});}catch(e){S.msg=e.message;}
+  draw();
+})();
+</script>
+</body>
+</html>
