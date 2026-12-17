@@ -5462,8 +5462,11 @@ function buildVendors(){
   const payees=[...new Set((apState.bills||[]).filter(b=>b.status==="open").map(b=>b.vendor))].filter(n=>!vendorByName(n)&&!notVendors.has(normName(n))&&(!q||n.toLowerCase().includes(q))).sort();
   const today=new Date().toLocaleDateString("en-CA");
   const late=(d,req=true)=>req&&(!d||d<today);const soon=d=>d&&d>=today&&(Date.parse(d)-Date.parse(today))/86400000<=30;
-  const subProblems=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return late(c.coi_expires)||(!c.wc_exempt&&late(c.wc_expires));}).length;
-  const subSoon=subs.filter(v=>{const c=S.comp.get(String(v.id))||{};return soon(c.coi_expires)||(!c.wc_exempt&&soon(c.wc_expires));}).length;
+  // Active = paid in the last 6 months or still owed on a bill. They go first; the rest sit in a folded group underneath.
+  const act=new Map(vs.map(v=>[String(v.id),vnActive(v)]));const isAct=v=>act.get(String(v.id));
+  S.showOld=S.showOld||{};
+  const subProblems=subs.filter(isAct).filter(v=>{const c=S.comp.get(String(v.id))||{};return late(c.coi_expires)||(!c.wc_exempt&&late(c.wc_expires));}).length;
+  const subSoon=subs.filter(isAct).filter(v=>{const c=S.comp.get(String(v.id))||{};return soon(c.coi_expires)||(!c.wc_exempt&&soon(c.wc_expires));}).length;
   const showOwed=false; // open-bill totals left off the vendor list
   const row=(v,kind)=>{const c=S.comp.get(String(v.id))||{};const o=owed.get(String(v.id));const open=S.edit===String(v.id);
     return`<tr class="clickable-row${S.open===String(v.id)?" selected":""}" onclick="vnOpen('${esc(String(v.id))}')">
@@ -5473,9 +5476,12 @@ function buildVendors(){
       ${showOwed?`<td style="text-align:right">${o?fmt(o,2):"—"}</td>`:""}
     </tr>`;};
   const table=(title,list,kind,note)=>`<div class="card" style="margin-top:16px;padding:0;overflow:auto">
-    <div style="padding:8px 12px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.length})</span></h2><small style="color:var(--text2)">${note}</small></div>
+    <div style="padding:8px 12px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span style="color:var(--text2);font-weight:500">(${list.filter(isAct).length} active${list.some(v=>!isAct(v))?` · ${list.filter(v=>!isAct(v)).length} not used lately`:""})</span></h2><small style="color:var(--text2)">${note}</small></div>
     <table class="vn-t"><thead><tr><th>Name</th><th>Certificate of insurance</th>${kind==="sub"?"<th>Workers' comp</th>":""}${showOwed?'<th style="text-align:right">Open bills</th>':""}</tr></thead>
-    <tbody>${list.length?list.map(v=>row(v,kind)).join(""):`<tr><td colspan="4" style="color:var(--text2)">None${q?" match":""}.</td></tr>`}</tbody></table></div>`;
+    <tbody>${(()=>{if(!list.length)return`<tr><td colspan="4" style="color:var(--text2)">None${q?" match":""}.</td></tr>`;
+      const on=list.filter(isAct),off=list.filter(v=>!isAct(v)),open=!!q||S.showOld[kind];
+      return(on.length?on.map(v=>row(v,kind)).join(""):`<tr><td colspan="4" style="color:var(--text2)">None used in the last 6 months.</td></tr>`)
+        +(off.length?`<tr class="clickable-row" onclick="vnState.showOld['${kind}']=!vnState.showOld['${kind}'];buildVendors()"><td colspan="4" style="background:var(--bg2);color:var(--text2);font-weight:600">${open&&!q?"▾":"▸"} Not used in the last 6 months (${off.length})${q?"":open?"":" · click to show"}</td></tr>${open?off.map(v=>row(v,kind)).join(""):""}`:"");})()}</tbody></table></div>`;
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div><h1>Vendors</h1><p style="color:var(--text2);margin-top:4px">Everyone we pay. ${vnCanEdit()?"Click a vendor to see its details and certificates.":"Click a vendor to see its details."}</p>${vnDriveLine()}</div>
@@ -5483,7 +5489,7 @@ function buildVendors(){
   </div>
   ${S.msg?`<div class="alert ${S.msg.startsWith("!")?"alert-err":"alert-ok"}" style="margin-top:12px"><i class="ti ${S.msg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(S.msg.replace(/^!/,""))}</div></div>`:""}
   <div class="vn-legend"><span class="vn-st ok"><i class="ti ti-check"></i> Up to date</span><span class="vn-st warn"><i class="ti ti-alert-triangle"></i> Expires within 30 days</span><span class="vn-st bad"><i class="ti ti-x"></i> Expired or missing</span>
-    ${subs.length?`<span style="margin-left:auto;color:var(--text2)">${subProblems?`<b style="color:var(--red-text)">${subProblems} subcontractor${subProblems===1?"":"s"} out of date</b>`:"All subcontractors up to date"}${subSoon?` · <b style="color:var(--amber-text,#b7791f)">${subSoon} about to expire</b>`:""}</span>`:""}</div>
+    ${subs.length?`<span style="margin-left:auto;color:var(--text2)">${subProblems?`<b style="color:var(--red-text)">${subProblems} active subcontractor${subProblems===1?"":"s"} out of date</b>`:"All active subcontractors up to date"}${subSoon?` · <b style="color:var(--amber-text,#b7791f)">${subSoon} about to expire</b>`:""}</span>`:""}</div>
   ${table("Subcontractors",subs,"sub","Need a certificate of insurance and workers' comp (or an exemption).")}
   ${table("Suppliers",sups,"supplier","No workers' comp needed. Certificate of insurance optional.")}
   ${pros.length?table("Professional services",pros,"pro","Engineers, surveyors, designers, accountants and the like. No workers' comp needed."):""}
