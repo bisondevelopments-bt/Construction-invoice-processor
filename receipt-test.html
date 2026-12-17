@@ -182,7 +182,7 @@ function render(){
     <div><label for="n">What was it for? <span style="color:#D5DCE2">${esc(S.rkind)}</span></label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="${S.rkind==="Fuel"?"Truck fuel, white F-250":"Lumber for the porch"}" autocomplete="off"></div>
 `}
     ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
-    <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
+    <div class="sendbar"><div class="qnav"><button class="ghost" ${S.busy?"disabled":""} onclick="retake()">Back</button><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div></div>`;
 }
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
 function installed(){try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;}catch(_){return false;}}
