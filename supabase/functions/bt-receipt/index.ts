@@ -132,9 +132,9 @@ Deno.serve(async (req) => {
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {
-      // Charge account: job material, or fuel (truck fuel goes to Administrative; equipment fuel to the home).
+      // Charge account: job material, or fuel (truck and equipment fuel both go to Administrative).
       const fuel = body.fuel === "truck" || body.fuel === "equipment" ? body.fuel : null;
-      if (fuel === "truck") { body.job_ids = ["admin"]; body.job_id = "admin"; }
+      if (fuel) { body.job_ids = ["admin"]; body.job_id = "admin"; } // fuel isn't charged to a home
       const ids: string[] = [...new Set((Array.isArray(body.job_ids) && body.job_ids.length ? body.job_ids : [body.job_id]).filter(Boolean).map(String))].slice(0, 20);
       const job = ids[0] || "";
       if (!job) return json({ error: "Pick the home." }, 400);

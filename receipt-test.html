@@ -88,7 +88,7 @@ const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{mi
 const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
 async function demoCall(b){await new Promise(r=>setTimeout(r,b.action==="read"?1200:400));
   if(b.action==="me")return{name:"James Webb",goes_by:"James",homes:DEMO_HOMES,pos:[]};
-  if(b.action==="po"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,po:b.fuel==="truck"?"AD01-M014":"AH07-M003",home:b.fuel==="truck"?"Administrative (not a home)":n.join(", ")};}
+  if(b.action==="po"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,po:b.fuel?"AD01-M014":"AH07-M003",home:b.fuel?"Administrative (not a home)":n.join(", ")};}
   if(b.action==="read")return{read:{isReceipt:true,vendor:S.rkind==="Fuel"?"Pilot":"Home Depot",amount:S.rkind==="Fuel"?84.12:236.48,date:new Date().toISOString().slice(0,10)}};
   if(b.action==="send"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,vendor:b.vendor,amount:num(b.amount),home:n.join(", ")||"Shop / office"};}
   return{};}
@@ -149,7 +149,7 @@ function render(){
   if(!S.file&&S.mode==="fuel"){
     a.innerHTML=head()+`<div class="q"><p class="qh">Fuel</p><p class="dim" style="margin-top:-8px">What's it for?</p>
       <button class="choice" onclick="gpStart('truck')">Truck fuel<small>Your work truck</small></button>
-      <button class="choice" onclick="gpStart('equipment')">Equipment fuel<small>Equipment on a job, like a skid steer</small></button>
+      <button class="choice" onclick="gpStart('equipment')">Equipment fuel<small>Skid steer, excavator, generator</small></button>
       <div class="qnav"><button class="ghost" onclick="S.mode='charge';render()">Back</button></div></div>`;return;
   }
   if(!S.file&&S.mode==="rkind"){
@@ -199,8 +199,8 @@ async function refreshMe(){try{const j=await call({action:"me",test:TEST});S.hom
 // Charge account questions, one per screen, then the PO number to give at the counter.
 const FLOWS={
   material:{title:"Job material",steps:["homes","vendor","reason","amount"]},
-  truck:{title:"Truck fuel",steps:["truck","vendor","amount"]},
-  equipment:{title:"Equipment fuel",steps:["homes","equip","vendor","amount"]}};
+  truck:{title:"Truck fuel",steps:["vendor"]},
+  equipment:{title:"Equipment fuel",steps:["vendor"]}};
 function gpSteps(){return FLOWS[GP.flow].steps;}
 function gpStart(flow){Object.assign(GP,{on:true,flow,step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
 function gpBack(){GP.msg="";if(GP.made){GP.on=false;S.mode="";}else if(GP.step===0){GP.on=false;S.mode=GP.flow==="material"?"charge":"fuel";}else GP.step--;render();}
@@ -215,7 +215,7 @@ function gpNext(){GP.msg="";const k=gpSteps()[GP.step];
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  const reason=GP.flow==="truck"?"Truck fuel: "+GP.reason.trim():GP.flow==="equipment"?"Equipment fuel: "+GP.reason.trim():GP.reason;
+  const reason=GP.flow==="truck"?"Truck fuel":GP.flow==="equipment"?"Equipment fuel":GP.reason;
   try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:GP.amount,charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
@@ -228,7 +228,7 @@ function gpHTML(){
     <p class="dim">${esc(GP.made.home||"")}<br>Give this number at the counter so it goes on the charge ticket.</p>
     <button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(GP.made.po)}');this.textContent='Copied'">Copy the number</button>
     <div class="qnav"><button class="big" onclick="GP.on=false;S.mode='';render()">Done</button></div></div>`;
-  const step=`<p class="qstep">Question ${GP.step+1} of ${steps.length}</p>`;
+  const step=steps.length>1?`<p class="qstep">Question ${GP.step+1} of ${steps.length}</p>`:"";
   const last=GP.step===steps.length-1;
   const nav=`<div class="qnav"><button class="ghost" onclick="gpBack()">Back</button><button class="big" ${GP.busy?"disabled":""} onclick="gpNext()">${GP.busy?"Making it…":last?"Get my PO number":"Next"}</button></div>`;
   const field=(q,ph,hint,mode)=>top+`<div class="q">${step}<p class="qh">${q}</p><input ${mode?`inputmode="${mode}"`:""} value="${esc(k==="vendor"?GP.vendor:k==="amount"?GP.amount:GP.reason)}" oninput="GP.${k==="vendor"?"vendor":k==="amount"?"amount":"reason"}=this.value" placeholder="${ph}" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()">${hint?`<p class="dim">${hint}</p>`:""}${err}${nav}</div>`;
