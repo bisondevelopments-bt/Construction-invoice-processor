@@ -4432,7 +4432,7 @@ async function poDelete(id){
   renderPO();
 }
 // People who buy in the field (PMs and field supervisors): a PO can be put on their Send a receipt page.
-function poBuyers(){return [...PEOPLE.values()].filter(p=>p.active!==false&&(["project_manager","field_supervisor"].includes(p.role)||["Project manager","Field supervisor","Excavation field supervisor"].includes(p.work_role))).sort((a,b)=>a.name.localeCompare(b.name));}
+function poBuyers(){return [...PEOPLE.values()].filter(p=>p.active!==false&&(["project_manager","field_supervisor","crew"].includes(p.role)||["Project manager","Field supervisor","Excavation field supervisor"].includes(p.work_role))).sort((a,b)=>a.name.localeCompare(b.name));}
 async function poAssign(id,who){
   const po=STORE.purchase_orders.get(id);if(!po)return;
   try{await btWrite("purchase_orders",{...po,assigned_to:who||null,updated_at:new Date().toISOString()});
@@ -5400,7 +5400,7 @@ async function renderReceipts(){
     rlState.rows=(data||[]).filter(r=>r.people).sort((a,b)=>(Number(b.active&&b.people.active)-Number(a.active&&a.people.active))||a.people.name.localeCompare(b.people.name));}
   catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;return;}
   const admin=VIEWER.role==="admin";
-  const role=p=>p.work_role||(p.role==="field_supervisor"&&!p.auth_user_id?"Receipts only":({project_manager:"Project manager",field_supervisor:"Field supervisor"}[p.role]||p.role));
+  const role=p=>p.work_role||(p.role==="crew"||(p.role==="field_supervisor"&&!p.auth_user_id)?"Crew (receipts only)":({project_manager:"Project manager",field_supervisor:"Field supervisor"}[p.role]||p.role));
   m.innerHTML=`<div class="page-header"><div><h1>Receipt links</h1>
     <p style="color:var(--text2);margin-top:4px">Each project manager and field person has their own link to send debit-card receipts from their phone. No login. Receipts land on the Invoice Processor queue, marked paid by debit card. Anyone added as a PM or field person gets a link automatically.</p></div></div>
     ${rlState.msg?`<div class="alert ${rlState.msg[0]==="!"?"alert-err":"alert-ok"}" style="margin-bottom:12px">${esc(rlState.msg.replace(/^!/,""))}</div>`:""}

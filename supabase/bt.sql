@@ -883,7 +883,7 @@ create or replace function public.bt_receipt_token() returns text language sql v
   select replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')
 $$;
 create or replace function public.bt_wants_receipt_link(p public.people) returns boolean language sql immutable as $$
-  select p.active and (p.role in ('project_manager','field_supervisor')
+  select p.active and (p.role in ('project_manager','field_supervisor','crew')
     or coalesce(p.work_role,'') in ('Project manager','Field supervisor','Excavation field supervisor'))
 $$;
 create or replace function public.bt_people_receipt_link() returns trigger
@@ -1017,7 +1017,7 @@ alter table public.bt_purchase_orders add column if not exists assigned_to uuid 
 
 -- Operations adds someone who only sends receipts (no login, no Job Tracker): a people row with no work role,
 -- so they stay off the Job Tracker team lists; the trigger above gives them their receipt link.
-alter table public.people add column if not exists goes_by text;   -- nickname; the receipt page says "Hey <goes_by>" (first name when empty)
+-- people.goes_by (nickname for the receipt page) is added by the hub script (bison-job-tracker/supabase/sql/hub.sql).
 drop function if exists public.bt_add_receipt_person(text, text);
 create or replace function public.bt_add_receipt_person(p_name text, p_phone text, p_goes_by text default null) returns uuid
 language plpgsql volatile security definer set search_path = public as $$
@@ -1027,7 +1027,7 @@ begin
   if length(n) < 2 then raise exception 'Enter their name'; end if;
   if exists (select 1 from public.people where lower(name) = lower(n) and active) then
     raise exception 'Someone named % is already in the system. Add their last name or initial.', n; end if;
-  insert into public.people (name, phone, role, work_role, goes_by) values (n, nullif(trim(coalesce(p_phone,'')),''), 'field_supervisor', null, nullif(trim(coalesce(p_goes_by,'')),''))
+  insert into public.people (name, phone, role, work_role, goes_by) values (n, nullif(trim(coalesce(p_phone,'')),''), 'crew', null, nullif(trim(coalesce(p_goes_by,'')),''))
   returning id into pid;
   return pid;
 end $$;
