@@ -2157,13 +2157,18 @@ const PD={id:null,data:null,tab:"codes",open:{}};
 function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};renderProjDetail();}
 const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
 // One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
+// Budget on top (yellow), actual right under it (green while under, red once over), both on the same scale.
+function pdTwin(budget,actual,h=7){const b=Math.max(0,num(budget)),a=Math.max(0,num(actual)),mx=Math.max(b,a)||1,over=a>b&&b>0;
+  const bar=(w,c,t)=>`<div title="${t}" style="height:${h}px;background:var(--bg3);border-radius:${h/2}px;overflow:hidden"><span style="display:block;height:100%;width:${Math.min(100,w/mx*100)}%;background:${c};border-radius:${h/2}px"></span></div>`;
+  return`<div style="display:grid;gap:3px;min-width:90px">${bar(b,"var(--yellow)","Budget "+fmt(b))}${bar(a,over?"var(--red)":"var(--green)","Actual "+fmt(a))}</div>`;}
+function pdTwinKey(){return`<span style="display:inline-block;width:12px;height:6px;background:var(--yellow);border-radius:3px;vertical-align:middle"></span> budget &nbsp;<span style="display:inline-block;width:12px;height:6px;background:var(--green);border-radius:3px;vertical-align:middle"></span> actual, under &nbsp;<span style="display:inline-block;width:12px;height:6px;background:var(--red);border-radius:3px;vertical-align:middle"></span> actual, over`;}
 function pdBvsLine(budget,spentAmt,label){
   if(!(budget>0))return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font-size:14px"><b>${fmt(spentAmt)}</b> <span style="color:var(--text2)">${label.toLowerCase()}</span></div><span style="font-size:12px;color:var(--amber-text)">No budget loaded for this home. Import its estimate with the Budget Importer to compare.</span></div>`;
   const pct=spentAmt/budget*100,over=spentAmt>budget,left=budget-spentAmt;
   return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px">
     <div style="font-size:14px"><span style="color:var(--text2)">Budgeted</span> <b>${fmt(budget)}</b> &nbsp;·&nbsp; <span style="color:var(--text2)">${label}</span> <b>${fmt(spentAmt)}</b></div>
     <div style="font-size:14px;font-weight:700;color:${over?"var(--red-text)":"var(--green-text)"}">${over?`${fmt(-left)} over`:`${fmt(left)} left`} · ${Math.round(pct)}%</div></div>
-  <div style="height:10px;background:var(--bg3);border-radius:5px;overflow:hidden;display:flex"><span style="width:${Math.min(100,over?budget/spentAmt*100:pct)}%;background:var(--green)"></span>${over?`<span style="flex:1;background:var(--red)"></span>`:""}</div>`;
+  ${pdTwin(budget,spentAmt,10)}<div style="font-size:11px;color:var(--text3);margin-top:4px">${pdTwinKey()}</div>`;
 }
 function projBack(){PD.id=null;PD.data=null;buildProjects();}
 async function renderProjDetail(){
@@ -2252,9 +2257,8 @@ function buildProjDetail(){
     const groups=new Map();
     rows.forEach(r=>{const c=catOf(r.cost_code_id),k=c?.id||"_";if(!groups.has(k))groups.set(k,{name:c?.name||"Other",sort:c?.sort_order??999,rows:[]});groups.get(k).rows.push(r);});
     const sorted=[...groups.values()].sort((a,b)=>a.sort-b.sort);
-    const bar=r=>{const b=num(r.budgeted),a=num(r.actual),c=num(r.committed);if(b<=0)return a>0?`<span class="pill pill-red">No budget</span>`:"";
-      const pa=Math.min(100,a/b*100),pc=Math.min(100-pa,c/b*100),over=a>b;
-      return`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:7px;background:var(--bg3);border-radius:4px;overflow:hidden;display:flex;min-width:70px"><span style="width:${pa}%;background:${over?"var(--red)":"var(--green)"}"></span><span style="width:${pc}%;background:var(--yellow)"></span></div><span style="font-size:11px;color:${over?"var(--red-text)":"var(--text2)"};width:34px;text-align:right">${Math.round(a/b*100)}%</span></div>`;};
+    const bar=r=>{const b=num(r.budgeted),a=num(r.actual);if(b<=0)return a>0?`<span class="pill pill-red">No budget</span>`:"";const over=a>b;
+      return`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1">${pdTwin(b,a)}</div><span style="font-size:11px;color:${over?"var(--red-text)":"var(--text2)"};width:34px;text-align:right">${Math.round(a/b*100)}%</span></div>`;};
     body=rows.length||noCode?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Budget",1)}${th("Spent",1)}${th("On open POs",1)}${th("Left",1)}<th style="padding:8px 10px;min-width:130px"></th></tr></thead><tbody>
       ${sorted.map(g=>{const gb=g.rows.reduce((t,r)=>t+num(r.budgeted),0),ga=g.rows.reduce((t,r)=>t+num(r.actual),0),gc=g.rows.reduce((t,r)=>t+num(r.committed),0);
@@ -2268,7 +2272,7 @@ function buildProjDetail(){
           +(open?its.map(i=>`<tr style="background:var(--bg)"><td style="padding:5px 10px 5px 40px;font-size:12px;color:var(--text2)" colspan="2">${esc(i.vendor||"—")}${i.invoice_number?` · #${esc(i.invoice_number)}`:""} · ${i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():""}</td>${td(fmt(i.amount,2),1,"font-size:12px")}<td colspan="3" style="padding:5px 10px;font-size:12px">${i.file_asset_id?`<button class="btn btn-sm" onclick="event.stopPropagation();pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join(""):"");}).join("");}).join("")}
       ${noCode?`<tr style="border-top:2px solid var(--border)">${td("<b>Spent with no cost code</b>")}${td("—",1)}${td(fmt(noCode),1)}<td colspan="3"></td></tr>`:""}
       </tbody></table></div>
-      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)"><span style="display:inline-block;width:10px;height:7px;background:var(--green);border-radius:2px"></span> spent &nbsp; <span style="display:inline-block;width:10px;height:7px;background:var(--yellow);border-radius:2px"></span> on open POs &nbsp;·&nbsp; Click a cost code to see its invoices.</p>`
+      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${pdTwinKey()} &nbsp;·&nbsp; Click a cost code to see its invoices.</p>`
       :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Import an estimate with the Budget Importer.</div>`;
   }else if(PD.tab==="inv"){
     const pill=s=>({approved:"pill-green",pending:"pill-amber",rejected:"pill-red"}[s]||"");
@@ -2380,7 +2384,7 @@ function buildProjects(){
           ${(()=>{const f=(projState.fin||{})[p.id]||{},b=f.budget||0,q=f.qb;const pc=b>0&&q!=null?q/b*100:null;
             return`<td style="text-align:right;white-space:nowrap;color:${b?"inherit":"var(--text3)"}">${b?fmt(b):"—"}</td>
               <td style="text-align:right;white-space:nowrap;color:${q==null?"var(--text3)":"inherit"}">${q==null?"—":fmt(q)}</td>
-              <td>${pc==null?"":`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:6px;background:var(--bg3);border-radius:3px;overflow:hidden"><span style="display:block;height:100%;width:${Math.min(100,pc)}%;background:${pc>100?"var(--red)":"var(--green)"}"></span></div><span style="font-size:11px;color:${pc>100?"var(--red-text)":"var(--text2)"}">${Math.round(pc)}%</span></div>`}</td>`;})()}
+              <td>${pc==null?"":`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1">${pdTwin(b,q,5)}</div><span style="font-size:11px;color:${pc>100?"var(--red-text)":"var(--text2)"}">${Math.round(pc)}%</span></div>`}</td>`;})()}
           <td><span class="pill ${st.cls}">${st.l}</span></td>
           <td style="color:var(--text2);white-space:nowrap">${esc(p.pm_name||"No PM")}</td>
         </tr>`;
