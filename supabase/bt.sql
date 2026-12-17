@@ -1485,3 +1485,32 @@ language sql stable security definer set search_path = public as $$
    where l.person_id = (public.hub_me()).id and l.active and l.draws and p.active
 $$;
 grant execute on function public.bt_draw_link_for() to authenticated;
+
+-- ── Charge account POs from the staff purchase link ──
+-- charge_account: bought on a Bison charge account; the store's invoice comes later, so no receipt photo is waited on.
+-- fuel: 'truck' (goes to Administrative) or 'equipment' (goes to the home).
+alter table public.bt_purchase_orders add column if not exists charge_account boolean not null default false;
+alter table public.bt_purchase_orders add column if not exists fuel text;
+alter table public.bt_purchase_orders drop constraint if exists bt_purchase_orders_fuel_check;
+alter table public.bt_purchase_orders add constraint bt_purchase_orders_fuel_check check (fuel is null or fuel in ('truck','equipment'));
+drop function if exists public.bt_receipt_po(uuid, text, text, numeric, text, text, text[]);
+create or replace function public.bt_receipt_po(p_person uuid, p_job text, p_vendor text, p_amount numeric, p_reason text, p_kind text default 'material', p_split text[] default null, p_charge boolean default false, p_fuel text default null) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare num text; k text := case when p_kind = 'labor' then 'labor' else 'material' end;
+  f text := case when p_fuel in ('truck','equipment') then p_fuel end; how text;
+begin
+  if not exists (select 1 from public.bt_receipt_links l join public.people p on p.id = l.person_id where l.person_id = p_person and l.active and p.active)
+    then raise exception 'This receipt link is turned off'; end if;
+  if not exists (select 1 from public.jobs where id = p_job) then raise exception 'Pick the home'; end if;
+  num := public.bt_po_number_for(p_job, k);
+  how := case when f = 'truck' then 'Charge account, truck fuel. ' when f = 'equipment' then 'Charge account, equipment fuel. ' when coalesce(p_charge,false) then 'Charge account, job material. ' else '' end;
+  insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, reason, lines, amount, status, requested_by, notes, source, split_job_ids, charge_account, fuel)
+  values (num, p_job, k, coalesce(nullif(trim(p_vendor),''),'To be filled in'), coalesce(nullif(trim(p_reason),''),'Field purchase'),
+    case when coalesce(p_amount,0) > 0 then jsonb_build_array(jsonb_build_object('description', coalesce(nullif(trim(p_reason),''),'Field purchase'), 'amount', p_amount)) else '[]'::jsonb end,
+    greatest(coalesce(p_amount,0),0), 'open', p_person,
+    how || case when coalesce(array_length(p_split,1),0) > 1 then 'Made from a receipt link. Split evenly between ' || (select string_agg(j.name, ', ' order by array_position(p_split, j.id)) from public.jobs j where j.id = any(p_split)) || '.' else 'Made from a receipt link.' end,
+    'receipt_link', case when coalesce(array_length(p_split,1),0) > 1 then p_split end, coalesce(p_charge,false) or f is not null, f);
+  return num;
+end $$;
+revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[], boolean, text) from public, anon, authenticated;
+grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[], boolean, text) to service_role;

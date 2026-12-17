@@ -29,9 +29,9 @@ async function who(sb: Row, t: unknown) {
   return data;
 }
 
-async function homes(sb: Row, personId: string) {
+async function homes(sb: Row, personId: string, withTest = false) {
   const { data } = await sb.from("jobs").select("id,name,subdivision,stage,pm_id,supervisor_id").not("stage", "in", "(closed,archived)");
-  return (data || []).filter((j: Row) => !/\btest\b/i.test(j.name || ""))
+  return (data || []).filter((j: Row) => withTest || !/\btest\b/i.test(j.name || ""))
     .map((j: Row) => ({ id: j.id, name: j.name, sub: j.subdivision || "", mine: j.pm_id === personId || j.supervisor_id === personId }))
     .sort((a: Row, b: Row) => (Number(b.mine) - Number(a.mine)) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
 }
@@ -41,7 +41,7 @@ async function waitingPOs(sb: Row, personId: string) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
   // theirs: assigned to them by the office, or made by them and not handed to someone else
   const { data: pos } = await sb.from("bt_purchase_orders").select("id,po_number,vendor,reason,job_id,split_job_ids,created_at,assigned_to,requested_by")
-    .or(`assigned_to.eq.${personId},and(assigned_to.is.null,requested_by.eq.${personId})`).eq("status", "open").gte("created_at", since)
+    .or(`assigned_to.eq.${personId},and(assigned_to.is.null,requested_by.eq.${personId})`).eq("status", "open").eq("charge_account", false).gte("created_at", since)
     .order("created_at", { ascending: false }).limit(20);
   if (!pos?.length) return [];
   const ids = pos.map((p: Row) => p.id), nums = pos.map((p: Row) => p.po_number);
@@ -128,10 +128,13 @@ Deno.serve(async (req) => {
       return json({ ok: true, home: job.name, amount, date, what, recent: await recent() });
     }
 
-    if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id), pos: await waitingPOs(sb, person.id) });
+    if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id, body.test === true), pos: await waitingPOs(sb, person.id) });
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {
+      // Charge account: job material, or fuel (truck fuel goes to Administrative; equipment fuel to the home).
+      const fuel = body.fuel === "truck" || body.fuel === "equipment" ? body.fuel : null;
+      if (fuel === "truck") { body.job_ids = ["admin"]; body.job_id = "admin"; }
       const ids: string[] = [...new Set((Array.isArray(body.job_ids) && body.job_ids.length ? body.job_ids : [body.job_id]).filter(Boolean).map(String))].slice(0, 20);
       const job = ids[0] || "";
       if (!job) return json({ error: "Pick the home." }, 400);
@@ -141,7 +144,8 @@ Deno.serve(async (req) => {
       if ((count || 0) >= 25) return json({ error: "That's a lot of POs for one day. Call the office." }, 429);
       const amt = money(body.amount);
       const { data: num, error } = await sb.rpc("bt_receipt_po", { p_person: person.id, p_job: job, p_vendor: clip(body.vendor, 120),
-        p_amount: amt && amt > 0 ? amt : 0, p_reason: clip(body.reason, 300), p_kind: body.kind === "labor" ? "labor" : "material", p_split: ids.length > 1 ? ids : null });
+        p_amount: amt && amt > 0 ? amt : 0, p_reason: clip(body.reason, 300), p_kind: body.kind === "labor" ? "labor" : "material", p_split: ids.length > 1 ? ids : null,
+        p_charge: body.charge === true || !!fuel, p_fuel: fuel });
       if (error) throw error;
       const { data: js } = await sb.from("jobs").select("id,name").in("id", ids);
       const names = ids.map((id) => (js || []).find((x: Row) => x.id === id)?.name).filter(Boolean);
