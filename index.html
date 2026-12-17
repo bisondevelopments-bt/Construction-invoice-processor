@@ -403,6 +403,11 @@ const canvasToBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",0.88));
 let DB={projects:[],categories:[],codes:[],loaded:false};
 // Office / overhead invoices that aren't billed to a home go on the "Administrative" bucket (a jobs row with id "admin").
 const ADMIN_JOB="admin",ADMIN_LABEL="Administrative (not a home)";
+// Who sent an invoice or receipt in: the person who uploaded or texted it, or the email sender's name.
+function qSender(q){const p=q.submitted_by&&PEOPLE.get(q.submitted_by);if(p)return{name:p.name};
+  const f=String(q.source?.from||"").trim();if(!f)return{name:""};
+  const m=f.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>/);
+  return (q.channel||q.source?.channel)==="inbox"?{name:(m&&m[1].trim())||(m?m[2]:f),email:true}:{name:(m&&m[1].trim())||f};}
 // Home dropdowns: grouped by subdivision (scattered lots last), and in each group by street, then number.
 function homeOpts(list,sel,withCode){
   const sub=p=>String(p.buyer_name||p.subdivision||"").trim();
@@ -3930,7 +3935,7 @@ function renderQueue(){
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
         ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
         ${qApr?`<td style="white-space:nowrap">${q.invoice_number?esc(q.invoice_number):'<span style="color:var(--text2)">—</span>'}</td>`:`<td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>`}
-        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${q.source?.from?" · "+esc(q.source.from):""}</small>`:""}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
+        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
         <td>${projName(q.project_id)}</td>
         <td>${codeName(q.cost_code_id)}</td>
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}</td>
