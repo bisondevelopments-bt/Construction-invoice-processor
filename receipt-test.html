@@ -79,7 +79,7 @@ let T=DEMO?"demo":(qs.get("t")||"");
 try{if(DEMO){}else if(T)localStorage.setItem("bt-receipt-test-t",T);else T=localStorage.getItem("bt-receipt-test-t")||"";}catch(_){}
 const GP={on:false,flow:"material",step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
 const TEST=true; // test page: shows test homes, marked TEST at the top
-const S={mode:"",rkind:"",me:null,pos:[],posOpen:false,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
+const S={mode:"",rkind:"",truck:"",me:null,pos:[],posOpen:false,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -131,7 +131,7 @@ function render(){
   if(!S.me){a.innerHTML=head()+(S.msg?`<p class="err">${esc(S.msg)}</p>`:`<p class="dim">Loading…</p>`);return;}
   if(S.sent){
     a.innerHTML=head()+`<div class="done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#5DCAA5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
-      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${esc(S.sent.home||"Shop / office")}${S.sent.po?`<br>${S.sent.po_found?"PO "+esc(S.sent.po):"PO "+esc(S.sent.po)+" (the office will check it)"}`:""}<br>Paid by debit card</p></div>
+      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${S.rkind==="Fuel"&&S.truck?"Truck fuel · "+esc(S.truck):esc(S.sent.home||"Shop / office")}${S.sent.po?`<br>${S.sent.po_found?"PO "+esc(S.sent.po):"PO "+esc(S.sent.po)+" (the office will check it)"}`:""}<br>Paid by debit card</p></div>
       <button class="big" onclick="again()">Send another receipt</button><button class="ghost" onclick="again();S.mode='';render()">Done</button>`;return;
   }
   if(!S.file&&S.mode===""){
@@ -174,11 +174,13 @@ function render(){
       <div class="t">${S.reading?`<b>Reading it…</b><br><span class="dim">Pick the home while Claude reads it.</span>`:r?`<b>${esc(r.vendor||"Receipt")}</b><br>${money(r.amount)||"Amount not found"}${r.date?" · "+esc(r.date):""}<br>${r.isReceipt?`<span class="ok">Read by Claude</span>`:`<span class="warn">This may not be a receipt</span>`}`:`<b>Receipt</b><br><span class="dim">Claude will read it when you send.</span>`}
       <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button></div></div>
     ${!S.reading?`<div class="row"><div><label for="v">Store</label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
+    ${S.rkind==="Fuel"?`<div><label for="tk">Which truck?</label><input id="tk" value="${esc(S.truck)}" oninput="S.truck=this.value" placeholder="White F-250" autocomplete="off"></div>`:`
     <div><label>Which home? <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
       <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
       <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
       ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
     <div><label for="n">What was it for? <span style="color:#D5DCE2">${esc(S.rkind)}</span></label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="${S.rkind==="Fuel"?"Truck fuel, white F-250":"Lumber for the porch"}" autocomplete="off"></div>
+`}
     ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
     <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
 }
@@ -256,7 +258,7 @@ function pick(id){
 }
 function num(v){const n=parseFloat(String(v??"").replace(/[$,]/g,""));return isFinite(n)?n:0;}
 function retake(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,vendor:"",amount:"",msg:""});render();}
-function again(){Object.assign(S,{mode:"rkind",rkind:"",file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
+function again(){Object.assign(S,{mode:"rkind",rkind:"",truck:"",file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
 
 async function got(file){
   if(!file)return;
@@ -273,6 +275,7 @@ async function got(file){
 async function send(){
   if(S.reading){S.msg="Still reading the receipt. One second.";render();return;}
   if(!S.vendor.trim()){S.msg="Enter the store.";render();return;}
+  if(S.rkind==="Fuel"){if(S.truck.trim().length<2){S.msg="Say which truck.";render();return;}S.homes_on=["shop"];S.note="Truck fuel: "+S.truck.trim();}
   if(!S.homes_on.length){S.msg="Pick the home it's for (or Shop / office).";render();return;}
   if(S.note.trim().length<3){S.msg="Say what it was for, like \"porch lumber\".";render();return;}
   const ids=S.homes_on.filter(x=>x!=="shop");
