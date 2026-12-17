@@ -214,10 +214,11 @@ Deno.serve(async (req) => {
         const { data } = await sb.from("bt_purchase_orders").select("id,po_number,job_id,cost_code_id,status").ilike("po_number", poRef).maybeSingle();
         po = data && data.status !== "void" ? data : null;
       }
-      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", poRef ? (po ? `PO ${po.po_number}.` : `They gave PO ${poRef}, which doesn't match a PO in BuildTrack.`) : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
+      const what = ["Fuel", "Job material", "Other"].includes(body.what) ? body.what : "";
+      const notes = [`Receipt paid by debit card, sent in by ${person.name}.`, what ? `Type: ${what}.` : "", body.job_id ? "" : "Shop / office (no home).", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", poRef ? (po ? `PO ${po.po_number}.` : `They gave PO ${poRef}, which doesn't match a PO in BuildTrack.`) : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "debit", submitted_by: person.id, received_at: new Date().toISOString(),
-        source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link", ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
+        source: { from: person.name, subject: "Receipt sent from a phone", via: "receipt link", ...(what ? { what } : {}), ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
         file_asset_id: path, file_name: clip(body.name, 120) || `receipt.${ext}`, file_type: f.type,
         vendor, invoice_number: clip(d.number, 60) || null, invoice_date: isoDate(d.date) || new Date().toISOString().slice(0, 10),
         amount, job_id: job?.id || po?.job_id || null, po_ref: poRef, po_id: po?.id || null,
