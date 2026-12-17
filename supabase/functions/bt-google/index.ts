@@ -4,9 +4,39 @@
 //   disconnect  forget the connection
 //   import      copy certificates linked from Drive into BuildTrack (a few at a time; call again while more remain)
 //   backup      copy certificates uploaded to BuildTrack into the vendor's folder in "Vendors & Subs"
+//   read        have Claude read a certificate just attached in BuildTrack (dates, exemption, holder, agent) and save what it finds
 //   send        email a certificate request to the vendor's insurance agent from the connected Bison Gmail
 import { admin, cors, json, requirePerson } from "../_shared/qbo.ts";
 import { driveDownload, driveIdFrom, driveUpload, G_CLIENT_ID, G_REDIRECT, gConnection, vendorFolder } from "../_shared/google.ts";
+
+const MODEL = Deno.env.get("AI_MODEL_DEFAULT") || "claude-sonnet-5-5";
+function b64(u8: Uint8Array) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); }
+async function readCert(bytes: Uint8Array, mime: string) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("No ANTHROPIC_API_KEY on the server.");
+  const t = mime.includes("pdf") ? "application/pdf" : /png/.test(mime) ? "image/png" : /webp/.test(mime) ? "image/webp" : "image/jpeg";
+  const block = t === "application/pdf" ? { type: "document", source: { type: "base64", media_type: t, data: b64(bytes) } }
+    : { type: "image", source: { type: "base64", media_type: t, data: b64(bytes) } };
+  const prompt = `This is an insurance document from a subcontractor of Bison Developments, a home builder. It may be an ACORD certificate of insurance, a workers' comp certificate, or a state workers' compensation EXEMPTION registration (for example Tennessee's Bureau of Workers' Compensation Exemption Registry).
+Return ONLY a JSON object, no markdown:
+{"doc":"coi | wc | wc_exempt | other",
+ "gl_expires":"YYYY-MM-DD: general liability policy expiration, or null",
+ "wc_expires":"YYYY-MM-DD: workers' comp policy expiration, or for an exemption the EXEMPTION's expiration date (not a state license or other date), or null",
+ "wc_exempt":true if this is a workers' comp exemption, else false,
+ "holder":"Bison if the certificate holder is Bison Developments; Blank if the holder box is empty; otherwise the holder's name; null if the document has no certificate holder (like an exemption)",
+ "agency":"insurance agency or producer name, or null","agent":"contact person, or null","phone":"agency phone, or null","email":"agency email, or null",
+ "insured":"the insured / business name"}`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 1000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Claude couldn't read it: " + (j?.error?.message || r.status));
+  let s = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("").replace(/```json|```/g, "").trim();
+  const a = s.indexOf("{"), b = s.lastIndexOf("}"); if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  return JSON.parse(s);
+}
+const isoOk = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
 
 const KINDS = [["coi", "Insurance"], ["wc", "Workers comp"]] as const;
 const extOf = (name: string, mime: string) => (name.match(/\.([a-z0-9]{2,5})$/i)?.[1] || (mime.includes("pdf") ? "pdf" : mime.split("/")[1] || "bin")).toLowerCase();
@@ -87,6 +117,30 @@ Deno.serve(async (req) => {
       return json({ ok: true, copied: done.length, failed, left });
     }
 
+    if (a.action === "read") {
+      const k = a.kind === "wc" ? "wc" : "coi";
+      const { data: c } = await sb.from("bt_vendor_compliance").select("*").eq("vendor_id", String(a.vendor_id)).maybeSingle();
+      const path = c?.[k + "_file"];
+      if (!path) return json({ message: "No file attached." }, 400);
+      const dl = await sb.storage.from("documents").download(path);
+      if (dl.error || !dl.data) throw new Error("Couldn't open the file: " + (dl.error?.message || ""));
+      const bytes = new Uint8Array(await dl.data.arrayBuffer());
+      if (bytes.length > 20_000_000) return json({ message: "That file is too big for Claude to read." }, 400);
+      const name = String(c?.[k + "_file_name"] || path);
+      const mime = dl.data.type || (/\.pdf$/i.test(name) ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : "image/jpeg");
+      if (!/pdf|image/.test(mime)) return json({ message: "Claude can read PDFs and photos." }, 400);
+      if (/heic|heif/i.test(mime) || /\.hei[cf]$/i.test(name)) return json({ message: "iPhone HEIC photos can't be read; attach a PDF or a screenshot instead." }, 400);
+      const r = await readCert(bytes, mime);
+      const upd: Record<string, unknown> = {};
+      const gl = isoOk(r.gl_expires), wc = isoOk(r.wc_expires), exempt = r.wc_exempt === true;
+      if (k === "coi" && gl) upd.coi_expires = gl;
+      if (k === "wc" && wc) { upd.wc_expires = wc; upd.wc_exempt = exempt; }
+      if (k === "coi" && r.holder) upd.coi_holder = /^bison/i.test(r.holder) ? "Bison" : /^blank$/i.test(r.holder) ? "Blank" : String(r.holder).slice(0, 120);
+      const ag = Object.fromEntries(Object.entries({ agency: r.agency, name: r.agent, phone: r.phone, email: r.email }).filter(([, v]) => typeof v === "string" && v.trim()).map(([x, v]) => [x, String(v).trim()]));
+      if (Object.keys(ag).length && !exempt) upd[k + "_agent"] = { ...(c?.[k + "_agent"] || {}), ...Object.fromEntries(Object.entries(ag).filter(([x]) => !(c?.[k + "_agent"] || {})[x])) };
+      if (Object.keys(upd).length) await sb.from("bt_vendor_compliance").update(upd).eq("vendor_id", String(a.vendor_id));
+      return json({ ok: true, read: { doc: r.doc, gl_expires: gl, wc_expires: wc, wc_exempt: exempt, holder: upd.coi_holder || null, insured: r.insured || null }, saved: Object.keys(upd) });
+    }
     if (a.action === "backup") {
       const { data: vs } = await sb.from("vendors").select("id,company");
       const name = new Map((vs || []).map((v: any) => [String(v.id), v.company || ""]));

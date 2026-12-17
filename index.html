@@ -5953,7 +5953,15 @@ async function vnUpload(id,k,file){
     let note="Saved in BuildTrack.";
     if(vnState.gd?.connected){try{const b=await vnGd("backup",{vendor_id:id});if(b.backed_up)note="Saved in BuildTrack and backed up to Google Drive.";else if(b.failed?.length)note+=" Drive backup failed: "+b.failed[0];}catch(e){note+=" Drive backup failed: "+e.message;}
       await vnLoad();}
-    vnState.dedit=true;vnState.dmsg=note+" Enter the new good-through date and click Save.";
+    // Claude reads it: good-through date, workers' comp exemption, who it's made out to, the agent
+    vnState.dmsg=note+" Claude is reading it…";vnPaint();
+    try{const rd=await vnGd("read",{vendor_id:id,kind:k});const x=rd.read||{};await vnLoad();
+      const d=k==="wc"?x.wc_expires:x.gl_expires;
+      const other=k==="coi"&&x.wc_expires?` It also shows workers' comp good through ${qFmtDate(x.wc_expires)}; attach it under Workers' comp too if that's newer.`:k==="wc"&&x.gl_expires?` It also shows insurance good through ${qFmtDate(x.gl_expires)}.`:"";
+      if(d){vnState.dedit=false;note+=` Claude read it: ${k==="wc"?(x.wc_exempt?"workers' comp exemption":"workers' comp"):"insurance"} good through ${qFmtDate(d)}${k==="coi"&&x.holder&&x.holder!=="Bison"?(x.holder==="Blank"?", certificate holder is blank":`, made out to ${x.holder}`):""}.${other} If anything's wrong, click Edit.`;}
+      else{vnState.dedit=true;note+=` Claude couldn't find the ${k==="wc"?"workers' comp":"insurance"} end date on it.${other} Enter the good-through date and click Save.`;}
+    }catch(e){vnState.dedit=true;note+=" Claude couldn't read it ("+e.message+"). Enter the good-through date and click Save.";}
+    vnState.dmsg=note;
   }catch(e){vnState.dmsg="!"+e.message;}
   vnPaint();buildVendors();
 }
