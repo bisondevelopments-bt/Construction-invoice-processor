@@ -5766,6 +5766,22 @@ function vnCompliance(v){
   if(vnActive(v))return{lvl:"bad",t:"Out of compliance",tip:`No current ${miss} on file${bad?` · ${bad} payment${bad===1?"":"s"} in the last 12 months without it`:""}`};
   return{lvl:"warn",t:"Not current",tip:`No current ${miss} on file — not used in the last 6 months`};
 }
+// The box on a sub's page that says, in plain words, why it's out of compliance (or what still needs fixing).
+function vnWhy(v){
+  if(vnKind(v)!=="sub")return"";const c=vnState.comp.get(String(v.id))||{},x=vnCompliance(v);if(!x)return"";
+  const today=new Date().toLocaleDateString("en-CA"),out=[];
+  const doc=(k,label)=>{const e=c[k+"_expires"];if(vnCovers(c,k,today))return;
+    out.push(!e?`No ${label} on file.`:e<today?`${label[0].toUpperCase()+label.slice(1)} expired ${qFmtDate(e)}.`:`${label[0].toUpperCase()+label.slice(1)} on file doesn't start until about ${qFmtDate(new Date(vnDay(e)-365*86400000).toISOString().slice(0,10))}.`);};
+  doc("coi","certificate of insurance");
+  if(c.wc_exempt){if(c.wc_expires&&c.wc_expires<today)out.push(`Workers' comp exemption expired ${qFmtDate(c.wc_expires)}.`);}else doc("wc","workers' comp (or exemption)");
+  const gaps=vnPayments(v.id).filter(p=>vnPayCheck(v,c,p.pay_date)==="gap");
+  if(gaps.length)out.push(`Paid ${gaps.length} time${gaps.length===1?"":"s"} without both on file: ${gaps.slice(0,5).map(p=>`${qFmtDate(p.pay_date)} (${fmt(num(p.amount),2)})`).join(", ")}${gaps.length>5?`, and ${gaps.length-5} more`:""}.`);
+  if(c.coi_holder&&c.coi_holder!=="Bison"&&c.coi_expires)out.push(c.coi_holder==="Blank"?"Certificate holder is blank. It still counts, but ask the agent to reissue it to Bison Developments.":c.coi_holder==="Unknown"?"Can't see who the certificate is made out to. Check that it says Bison Developments.":`Certificate is made out to ${c.coi_holder}, not Bison. Ask the agent to reissue it.`);
+  if(!out.length)return"";
+  const used=x.lvl==="bad"?(vnPayments(v.id).some(p=>p.pay_date>=new Date(Date.now()-182*86400000).toLocaleDateString("en-CA"))?"We've paid them in the last 6 months, so they need both certificates.":"We still owe them on a bill, so they need both certificates."):"";
+  const title=x.lvl==="bad"?"Why they're out of compliance":x.lvl==="warn"?"Why they're not current":"Still to fix";
+  return`<div class="q-why" style="${x.lvl==="bad"?"background:var(--red-bg);border-color:var(--red-text)":""}"><b>${title}</b>${out.map(l=>`<p style="margin-top:4px">• ${esc(l)}</p>`).join("")}${used?`<p style="margin-top:6px;color:var(--text2);font-size:14px">${esc(used)}</p>`:""}</div>`;
+}
 function vnCompPill(v){const x=vnCompliance(v);if(!x)return"";
   return`<span class="pill ${x.lvl==="ok"?"pill-green":x.lvl==="bad"?"pill-red":"pill-amber"}" title="${esc(x.tip)}" style="white-space:nowrap"><i class="ti ti-${x.lvl==="ok"?"circle-check":x.lvl==="bad"?"circle-x":"alert-triangle"}"></i> ${x.t}</span>`;}
 // Contact people live in vendors.extra.people as {id:{name,phone,email,role,order}} — the same list Job Tracker shows.
@@ -5820,6 +5836,7 @@ function vnPaint(){
     ${vnState.dmsg?`<div class="alert ${vnState.dmsg.startsWith("!")?"alert-err":"alert-ok"}"><i class="ti ${vnState.dmsg.startsWith("!")?"ti-circle-x":"ti-circle-check"}"></i><div>${esc(vnState.dmsg.replace(/^!/,""))}</div></div>`:""}
     <div>
       <div style="display:flex;align-items:center;gap:10px">${vnCompPill(v)}<h3>${esc(v.company)}</h3></div>
+      ${!ed&&vnWhy(v)?`<div style="margin-top:10px">${vnWhy(v)}</div>`:""}
       ${ed?`<label style="margin-top:6px">Address<input id="vn-addr" value="${esc(v.extra?.address||"")}" placeholder="Street, city, state ZIP"></label>`
         :`<div style="color:var(--text2);margin-top:2px">${v.extra?.address?esc(v.extra.address):(edit?`<a href="#" style="color:var(--text3)" onclick="event.preventDefault();vnEdit(true)">Add address</a>`:"")}</div>`}
     </div>
