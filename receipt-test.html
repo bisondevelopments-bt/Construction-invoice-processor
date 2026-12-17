@@ -238,7 +238,7 @@ function gpHTML(){
     return top+`<div class="q">${step}<p class="qh">Which home is it for?</p><p class="dim" style="margin-top:-8px">Select all that apply</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
       <div class="homes" style="max-height:none">${bySub(list,h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`)}</div>
       ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The bill will be split evenly between them.</p>`:""}
-      ${err}<div class="sendbar">${nav}</div></div>`;}
+      <div class="sendbar" style="margin-top:auto">${err}${nav}</div></div>`;}
   if(k==="vendor")return GP.flow==="material"?field("Where are you buying it?","Home Depot"):field("Which gas station?","Pilot on Hwy 70");
   if(k==="reason")return field("What's it for?","Porch railing lumber","So the office knows what the PO covers.");
   if(k==="truck")return field("Which truck?","White F-250");
