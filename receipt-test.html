@@ -87,7 +87,7 @@ const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{mi
 // Practice mode (?demo=1): sample homes, nothing is saved or sent anywhere.
 const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
 async function demoCall(b){await new Promise(r=>setTimeout(r,b.action==="read"?1200:400));
-  if(b.action==="me")return{name:"James Webb",goes_by:"James",homes:DEMO_HOMES,pos:[]};
+  if(b.action==="me")return{name:"Practice",goes_by:"there",homes:DEMO_HOMES,pos:[]};
   if(b.action==="po"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,po:b.fuel?"AD01-M014":"AH07-M003",home:b.fuel?"Administrative (not a home)":n.join(", ")};}
   if(b.action==="read")return{read:{isReceipt:true,vendor:S.rkind==="Fuel"?"Pilot":"Home Depot",amount:S.rkind==="Fuel"?84.12:236.48,date:new Date().toISOString().slice(0,10)}};
   if(b.action==="send"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,vendor:b.vendor,amount:num(b.amount),home:n.join(", ")||"Shop / office"};}
