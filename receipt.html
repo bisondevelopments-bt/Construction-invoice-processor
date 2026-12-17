@@ -61,6 +61,8 @@ input,textarea{width:100%;background:#1f252b;border:1px solid #3a434c;border-rad
 .wpo{background:#1f252b;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
 .wpo .n{color:#F5B700;font-size:19px;font-weight:700;letter-spacing:.5px}
 .ponum{font-size:40px;font-weight:800;letter-spacing:1px;color:#F5B700;text-align:center;margin:6px 0;font-variant-numeric:tabular-nums}
+.choice,.ghost{border:1.5px solid #F5B700!important;color:#F5B700!important;background:#1f252b}
+.choice{font-weight:600}.choice small{font-weight:400}
 </style>
 </head>
 <body>
@@ -72,15 +74,26 @@ input,textarea{width:100%;background:#1f252b;border:1px solid #3a434c;border-rad
 const CFG=window.BT_CONFIG||{};
 const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-receipt";
 const qs=new URLSearchParams(location.search);
-let T=qs.get("t")||"";
-try{if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
-const GP={on:false,step:0,homes:[],kind:"",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
-const S={me:null,pos:[],posOpen:false,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
+const DEMO=qs.get("demo")==="1";
+let T=DEMO?"demo":(qs.get("t")||"");
+try{if(DEMO){}else if(T)localStorage.setItem("bt-receipt-t",T);else T=localStorage.getItem("bt-receipt-t")||"";}catch(_){}
+const GP={on:false,flow:"material",step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null};
+const TEST=false; // test page: shows test homes, marked TEST at the top
+const S={mode:"",rkind:"",truck:"",me:null,pos:[],posOpen:false,homes:[],file:null,b64:"",type:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 
+// Practice mode (?demo=1): sample homes, nothing is saved or sent anywhere.
+const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
+async function demoCall(b){await new Promise(r=>setTimeout(r,b.action==="read"?1200:400));
+  if(b.action==="me")return{name:"Practice",goes_by:"there",homes:DEMO_HOMES,pos:[]};
+  if(b.action==="po"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,po:b.fuel?"AD01-M014":"AH07-M003",home:b.fuel?"Administrative (not a home)":n.join(", ")};}
+  if(b.action==="read")return{read:{isReceipt:true,vendor:S.rkind==="Fuel"?"Pilot":"Home Depot",amount:S.rkind==="Fuel"?84.12:236.48,date:new Date().toISOString().slice(0,10)}};
+  if(b.action==="send"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,vendor:b.vendor,amount:num(b.amount),home:n.join(", ")||"Shop / office"};}
+  return{};}
 async function call(body){
+  if(DEMO)return demoCall(body);
   const r=await fetch(FN,{method:"POST",headers:{"content-type":"application/json",apikey:CFG.anon,authorization:"Bearer "+CFG.anon},body:JSON.stringify({t:T,...body})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||j.error)throw new Error(j.error||("Something went wrong ("+r.status+")"));
@@ -109,29 +122,48 @@ async function shrink(file){
 }
 
 // Greets them by name so it's clear this is their own link.
-function head(){const f=S.goesBy||(S.me?String(S.me).trim().split(/\s+/)[0]:"");return f?`<div class="top"><img src="receipt-icon.png" alt=""><div><b style="font-size:22px;display:block;line-height:1.15">Hey ${esc(f)}</b><span class="dim" style="font-size:13px">Your Bison receipt link</span></div></div>`:`<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
+function head(){return (TEST?`<div style="background:#F5B700;color:#1D2733;font-weight:700;border-radius:10px;padding:6px 10px;font-size:13px;text-align:center">${DEMO?"PRACTICE · nothing is saved":"TEST VERSION · only you see this"}</div>`:"")+head0();}
+function head0(){const f=S.goesBy||(S.me?String(S.me).trim().split(/\s+/)[0]:"");return f?`<div class="top"><img src="receipt-icon.png" alt=""><div><b style="font-size:22px;display:block;line-height:1.15">Hey ${esc(f)}</b><span class="dim" style="font-size:13px">Your Bison receipt link</span></div></div>`:`<div class="top"><img src="receipt-icon.png" alt=""><b>Send a receipt</b></div>`;}
 function render(){
   const a=$("app");
   if(!T){a.innerHTML=head()+`<p class="err">This page needs your personal receipt link. Ask the office to text it to you.</p>`;return;}
-  if(S.me&&GP.on){a.innerHTML=gpHTML();const i=a.querySelector("input");if(i&&GP.step!==0)i.focus();return;}
+  if(S.me&&GP.on){a.innerHTML=gpHTML();const i=a.querySelector("input");if(i&&gpSteps()[GP.step]!=="homes")i.focus();return;}
   if(!S.me){a.innerHTML=head()+(S.msg?`<p class="err">${esc(S.msg)}</p>`:`<p class="dim">Loading…</p>`);return;}
   if(S.sent){
     a.innerHTML=head()+`<div class="done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#5DCAA5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
-      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${esc(S.sent.home||"Shop / office")}${S.sent.po?`<br>${S.sent.po_found?"PO "+esc(S.sent.po):"PO "+esc(S.sent.po)+" (the office will check it)"}`:""}<br>Paid by debit card</p></div>
-      <button class="big" onclick="again()">Send another</button>`;return;
+      <b style="font-size:20px">Sent</b><p class="dim">${esc(S.sent.vendor||"Receipt")}${S.sent.amount!=null?" · "+money(S.sent.amount):""}<br>${S.rkind==="Fuel"&&S.truck?"Truck fuel · "+esc(S.truck):esc(S.sent.home||"Shop / office")}${S.sent.po?`<br>${S.sent.po_found?"PO "+esc(S.sent.po):"PO "+esc(S.sent.po)+" (the office will check it)"}`:""}<br>Paid by debit card</p></div>
+      <button class="big" onclick="again()">Send another receipt</button><button class="ghost" onclick="again();S.mode='';render()">Done</button>`;return;
+  }
+  if(!S.file&&S.mode===""){
+    a.innerHTML=head()+`<div class="q"><p class="qh">What are you doing?</p>
+      <button class="choice" onclick="S.mode='charge';render()">Charge account<small>Buying on a Bison account. You'll get a PO number.</small></button>
+      <button class="choice" onclick="S.mode='rkind';render()">Receipt<small>You already paid. Snap the receipt.</small></button></div>
+      ${!installed()&&!hideTip()?`<div style="display:flex;gap:10px;align-items:center;background:#1f252b;border-radius:12px;padding:10px 12px;font-size:14px;color:#D5DCE2"><span style="flex:1">Put this on your home screen so it opens like an app. <a href="receipt-help.html" style="color:#F5B700;font-weight:600">Show me how</a></span><button aria-label="Hide this tip" onclick="try{localStorage.setItem('bt-receipt-tip','1')}catch(_){};render()" style="background:none;border:0;color:#9FB0BE;font-size:20px;padding:4px">×</button></div>`:""}${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}`;return;
+  }
+  if(!S.file&&S.mode==="charge"){
+    a.innerHTML=head()+`<div class="q"><p class="qh">Charge account</p><p class="dim" style="margin-top:-8px">What are you buying?</p>
+      <button class="choice" onclick="gpStart('material')">Job material<small>Lumber, hardware, supplies for a home</small></button>
+      <button class="choice" onclick="S.mode='fuel';render()">Fuel<small>Truck or equipment</small></button>
+      <div class="qnav"><button class="ghost" onclick="S.mode='';render()">Back</button></div></div>`;return;
+  }
+  if(!S.file&&S.mode==="fuel"){
+    a.innerHTML=head()+`<div class="q"><p class="qh">Fuel</p><p class="dim" style="margin-top:-8px">What's it for?</p>
+      <button class="choice" onclick="gpStart('truck')">Truck fuel<small>Your work truck</small></button>
+      <button class="choice" onclick="gpStart('equipment')">Equipment fuel<small>Skid steer, excavator, generator</small></button>
+      <div class="qnav"><button class="ghost" onclick="S.mode='charge';render()">Back</button></div></div>`;return;
+  }
+  if(!S.file&&S.mode==="rkind"){
+    const k=(v,t,sub)=>`<button class="choice" onclick="S.rkind='${v}';S.mode='receipt';render()">${t}<small>${sub}</small></button>`;
+    a.innerHTML=head()+`<div class="q"><p class="qh">Receipt</p><p class="dim" style="margin-top:-8px">What did you buy?</p>
+      ${k("Fuel","Fuel","Truck or equipment")}${k("Job material","Job material","Lumber, hardware, supplies for a home")}${k("Other","Other","Anything else")}
+      <div class="qnav"><button class="ghost" onclick="S.mode='';render()">Back</button></div></div>`;return;
   }
   if(!S.file){
-    const W=S.pos||[];
-    if(W.length&&S.posOpen){a.innerHTML=head()+`<button type="button" class="waitrow" aria-expanded="true" onclick="S.posOpen=false;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▾</span></button>
-      ${W.map((p,i)=>`<div class="wpo"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="n">${esc(p.po)}</span><span class="dim" style="font-size:12px">${esc(whenText(p.created_at))}</span></div>
-        <span style="color:#D5DCE2;font-size:14px">${esc([p.vendor,(p.home_names||[]).join(", ")].filter(Boolean).join(" · "))}${p.reason?` · <b style="color:#fff">${esc(p.reason)}</b>`:""}</span>
-        <button class="big" style="padding:12px;font-size:16px" onclick="usePO(${i})">Take the receipt photo</button></div>`).join("")}`;return;}
-    a.innerHTML=head()+(W.length?`<button type="button" class="waitrow" aria-expanded="false" onclick="S.posOpen=true;render()"><span class="circ">${W.length}</span><b style="font-size:17px;flex:1">PO${W.length>1?"s":""} waiting for a receipt</b><span class="dim">▸</span></button>`:"")+`<p class="dim">Snap the receipt, pick the home, send.</p>
-      <div class="drop" onclick="S.po='';S.homes_on=[];$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
+    a.innerHTML=head()+`<p class="dim">${esc(S.rkind)} receipt · <a href="#" style="color:#F5B700" onclick="S.mode='rkind';render();return false">change</a></p><p class="dim">Snap the receipt, answer a few questions, send.</p>
+      <div class="drop" onclick="S.homes_on=[];$('cam').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h1a2 2 0 0 0 2-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></svg>
       <b style="font-size:18px">Take a photo</b><span class="dim">of the receipt</span></div>
-      <button class="ghost" onclick="S.po='';S.homes_on=[];$('lib').click()">Choose from photos or files</button>
-      <button class="ghost" style="border-color:#F5B700;color:#F5B700" onclick="gpStart()">Get a PO before you buy</button>
-      ${!installed()&&!hideTip()?`<div style="display:flex;gap:10px;align-items:center;background:#1f252b;border-radius:12px;padding:10px 12px;font-size:14px;color:#D5DCE2"><span style="flex:1">Put this on your home screen so it opens like an app. <a href="receipt-help.html" style="color:#F5B700;font-weight:600">Show me how</a></span><button aria-label="Hide this tip" onclick="try{localStorage.setItem('bt-receipt-tip','1')}catch(_){};render()" style="background:none;border:0;color:#9FB0BE;font-size:20px;padding:4px">×</button></div>`:""}${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}`;return;
+      <button class="ghost" onclick="S.homes_on=[];$('lib').click()">Choose from photos or files</button>
+      <button class="ghost" style="border:0;color:#9FB0BE" onclick="S.mode='rkind';render()">Back</button>${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}`;return;
   }
   const r=S.read, f=S.find.trim().toLowerCase();
   const list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
@@ -141,15 +173,15 @@ function render(){
   a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${S.reading?`<b>Reading it…</b><br><span class="dim">Pick the home while Claude reads it.</span>`:r?`<b>${esc(r.vendor||"Receipt")}</b><br>${money(r.amount)||"Amount not found"}${r.date?" · "+esc(r.date):""}<br>${r.isReceipt?`<span class="ok">Read by Claude</span>`:`<span class="warn">This may not be a receipt</span>`}`:`<b>Receipt</b><br><span class="dim">Claude will read it when you send.</span>`}
       <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button></div></div>
-    ${r&&!S.reading?`<div class="row"><div><label for="v">Store</label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
-    <div><label for="po">PO # <span style="color:#D5DCE2">if the office gave you one</span></label><div class="poRow"><input id="po" value="${esc(S.po)}" oninput="S.po=this.value" placeholder="NS01-L001" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" class="genbtn" onclick="gpStart()">Generate PO</button></div></div>
-    <div><label>Which home? <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
+    ${!S.reading?`<div class="row"><div><label for="v">Store<span style="color:#F5B700;font-weight:700"> *</span></label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
+    ${S.rkind==="Fuel"?"":`
+    <div><label>Which home?<span style="color:#F5B700;font-weight:700"> *</span> <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
       <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
       <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
       ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
-    <div><label for="n">What was it for? (optional)</label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>
-    ${S.msg?`<p class="err">${esc(S.msg)}</p>`:""}
-    <div class="sendbar"><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div>`;
+
+`}
+    <div class="sendbar">${S.msg?`<p class="err" style="margin:0 0 8px">${esc(S.msg)}</p>`:""}${S.rkind==="Fuel"?`<div style="margin-bottom:10px"><label for="tk">Which truck?<span style="color:#F5B700;font-weight:700"> *</span></label><input id="tk" value="${esc(S.truck)}" oninput="S.truck=this.value" placeholder="White F-250" autocomplete="off"></div>`:`<div style="margin-bottom:10px"><label for="n">What was it for?<span style="color:#F5B700;font-weight:700"> *</span></label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>`}<div class="qnav"><button class="ghost" ${S.busy?"disabled":""} onclick="retake()">Back</button><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div></div>`;
 }
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
 function installed(){try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;}catch(_){return false;}}
@@ -164,47 +196,54 @@ function bySub(list,row){
 function whenText(t){const d=new Date(t),n=new Date(),day=x=>x.toDateString();if(day(d)===day(n))return "Today "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});const y=new Date(n);y.setDate(n.getDate()-1);if(day(d)===day(y))return "Yesterday";return d.toLocaleDateString([],{month:"short",day:"numeric"});}
 // Send the receipt for one of their waiting POs: the PO and its homes come along, nothing to type.
 function usePO(i){const p=(S.pos||[])[i];if(!p)return;S.po=p.po;S.homes_on=(p.homes||[]).filter(h=>S.homes.some(x=>x.id===h));if(p.vendor)S.vendor=p.vendor;S.posOpen=false;render();$('cam').click();}
-async function refreshMe(){try{const j=await call({action:"me"});S.homes=j.homes||S.homes;S.pos=j.pos||[];if(!S.file&&!GP.on)render();}catch(_){}}
-function gpStart(){Object.assign(GP,{on:true,step:0,homes:S.homes_on.filter(x=>x!=="shop"),kind:"",vendor:S.read?S.vendor:"",reason:S.note||"",amount:S.read&&num(S.amount)>0?String(S.amount):"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
-function gpBack(){GP.msg="";if(GP.step===0||GP.made){GP.on=false;}else GP.step--;render();}
-function gpNext(){GP.msg="";
-  if(GP.step===0&&!GP.homes.length){GP.msg="Pick the home.";return render();}
-  if(GP.step===1&&!GP.kind){GP.msg="Pick one.";return render();}
-  if(GP.step===2&&!GP.vendor.trim()){GP.msg="Enter where you're buying it.";return render();}
-  if(GP.step===3&&GP.reason.trim().length<3){GP.msg="Say what it's for, like \"porch concrete\".";return render();}
-  if(GP.step===4)return gpMake();
+async function refreshMe(){try{const j=await call({action:"me",test:TEST});S.homes=j.homes||S.homes;S.pos=j.pos||[];if(!S.file&&!GP.on)render();}catch(_){}}
+// Charge account questions, one per screen, then the PO number to give at the counter.
+const FLOWS={
+  material:{title:"Job material",steps:["homes","vendor","reason"]},
+  truck:{title:"Truck fuel",steps:["vendor"]},
+  equipment:{title:"Equipment fuel",steps:["vendor"]}};
+function gpSteps(){return FLOWS[GP.flow].steps;}
+function gpStart(flow){Object.assign(GP,{on:true,flow,step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
+function gpBack(){GP.msg="";if(GP.made){GP.on=false;S.mode="";}else if(GP.step===0){GP.on=false;S.mode=GP.flow==="material"?"charge":"fuel";}else GP.step--;render();}
+function gpNext(){GP.msg="";const k=gpSteps()[GP.step];
+  if(k==="homes"&&!GP.homes.length){GP.msg="Pick the home.";return render();}
+  if(k==="vendor"&&!GP.vendor.trim()){GP.msg=GP.flow==="material"?"Enter where you're buying it.":"Enter the gas station.";return render();}
+  if(k==="reason"&&GP.reason.trim().length<3){GP.msg="Say what it's for, like \"porch concrete\".";return render();}
+  if(k==="truck"&&GP.reason.trim().length<2){GP.msg="Say which truck.";return render();}
+  if(k==="equip"&&GP.reason.trim().length<2){GP.msg="Say what equipment.";return render();}
+  if(k==="amount"&&!(num(GP.amount)>0)){GP.msg="Enter about how much.";return render();}
+  if(GP.step===gpSteps().length-1)return gpMake();
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  try{const j=await call({action:"po",job_id:GP.homes[0],job_ids:GP.homes,kind:GP.kind,vendor:GP.vendor,reason:GP.reason,amount:GP.amount});GP.made=j;S.po=j.po;if(Array.isArray(j.homes)&&j.homes.length)S.homes_on=j.homes.slice();refreshMe();}
+  const reason=GP.flow==="truck"?"Truck fuel":GP.flow==="equipment"?"Equipment fuel":GP.reason;
+  try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:"",charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
 }
 function gpHTML(){
-  const top=`<div class="top"><img src="receipt-icon.png" alt=""><b>Get a PO</b></div>`;
+  const F=FLOWS[GP.flow],steps=gpSteps(),k=steps[GP.step];
+  const top=(TEST?`<div style="background:#F5B700;color:#1D2733;font-weight:700;border-radius:10px;padding:6px 10px;font-size:13px;text-align:center">${DEMO?"PRACTICE · nothing is saved":"TEST VERSION · only you see this"}</div>`:"")+`<div class="top"><img src="receipt-icon.png" alt=""><b>${esc(F.title)}</b></div>`;
   const err=GP.msg?`<p class="err">${esc(GP.msg)}</p>`:"";
   if(GP.made)return top+`<div class="q" style="justify-content:center;text-align:center"><p class="dim">Your PO number</p><div class="ponum">${esc(GP.made.po)}</div>
-    <p class="dim">${esc(GP.made.home||"")}<br>Give this number at the register, or write it on the receipt.</p>
+    <p class="dim">${esc(GP.made.home||"")}<br>Give this number at the counter so it goes on the charge ticket.</p>
     <button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(GP.made.po)}');this.textContent='Copied'">Copy the number</button>
-    ${S.file?`<div class="qnav"><button class="big" onclick="GP.on=false;render()">Continue to receipt</button></div>`
-      :`<div class="qnav" style="flex-direction:column"><button class="big" onclick="GP.on=false;render();$('cam').click()">Take a photo of the receipt</button>
-        <button class="ghost" onclick="GP.on=false;render();$('lib').click()">Choose from photos or files</button>
-        <button class="ghost" style="border:0;color:#9FB0BE" onclick="GP.on=false;S.po='';S.homes_on=[];render()">Done, I'll send the receipt later</button>
-        <p class="dim" style="text-align:center">Sending it later? Type the PO number in the PO # box and it links up.</p></div>`}</div>`;
-  const step=`<p class="qstep">Question ${GP.step+1} of 5</p>`;
-  const nav=(next="Next")=>`<div class="qnav"><button class="ghost" onclick="gpBack()">${GP.step===0?"Cancel":"Back"}</button><button class="big" ${GP.busy?"disabled":""} onclick="gpNext()">${GP.busy?"Making it…":next}</button></div>`;
-  if(GP.step===0){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
+    <div class="qnav"><button class="big" onclick="GP.on=false;S.mode='';render()">Done</button></div></div>`;
+  const step=steps.length>1?`<p class="qstep">Question ${GP.step+1} of ${steps.length}</p>`:"";
+  const last=GP.step===steps.length-1;
+  const nav=`<div class="qnav"><button class="ghost" onclick="gpBack()">Back</button><button class="big" ${GP.busy?"disabled":""} onclick="gpNext()">${GP.busy?"Making it…":last?"Get my PO number":"Next"}</button></div>`;
+  const field=(q,ph,hint,mode)=>top+`<div class="q">${step}<p class="qh">${q}</p><input ${mode?`inputmode="${mode}"`:""} value="${esc(k==="vendor"?GP.vendor:k==="amount"?GP.amount:GP.reason)}" oninput="GP.${k==="vendor"?"vendor":k==="amount"?"amount":"reason"}=this.value" placeholder="${ph}" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()">${hint?`<p class="dim">${hint}</p>`:""}${err}${nav}</div>`;
+  if(k==="homes"){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
     const on=id=>GP.homes.includes(id);
     return top+`<div class="q">${step}<p class="qh">Which home is it for?</p><p class="dim" style="margin-top:-8px">Select all that apply</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
       <div class="homes" style="max-height:none">${bySub(list,h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`)}</div>
-      ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The receipt will be split evenly between them.</p>`:""}
-      ${err}<div class="sendbar">${nav()}</div></div>`;}
-  if(GP.step===1)return top+`<div class="q">${step}<p class="qh">Is it material or labor?</p>
-      <button class="choice" style="${GP.kind==="material"?"border:2px solid #F5B700":""}" onclick="GP.kind='material';gpNext()">Material<small>Lumber, hardware, supplies, rentals</small></button>
-      <button class="choice" style="${GP.kind==="labor"?"border:2px solid #F5B700":""}" onclick="GP.kind='labor';gpNext()">Labor<small>A sub or helper doing work</small></button>${err}${nav()}</div>`;
-  if(GP.step===2)return top+`<div class="q">${step}<p class="qh">Where are you buying it?</p><input value="${esc(GP.vendor)}" oninput="GP.vendor=this.value" placeholder="Home Depot" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()">${err}${nav()}</div>`;
-  if(GP.step===3)return top+`<div class="q">${step}<p class="qh">What's it for?</p><input value="${esc(GP.reason)}" oninput="GP.reason=this.value" placeholder="Porch railing lumber" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">So the office knows what the PO covers.</p>${err}${nav()}</div>`;
-  return top+`<div class="q">${step}<p class="qh">About how much?</p><input inputmode="decimal" value="${esc(GP.amount)}" oninput="GP.amount=this.value" placeholder="$ 0.00" autocomplete="off" onkeydown="if(event.key==='Enter')gpNext()"><p class="dim">Your best guess. Leave it blank if you don't know.</p>${err}${nav("Get my PO number")}</div>`;
+      ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The bill will be split evenly between them.</p>`:""}
+      <div class="sendbar" style="margin-top:auto">${err}${nav}</div></div>`;}
+  if(k==="vendor")return GP.flow==="material"?field("Where are you buying it?","Home Depot"):field("Which gas station?","Pilot on Hwy 70");
+  if(k==="reason")return field("What's it for?","Porch railing lumber","So the office knows what the PO covers.");
+  if(k==="truck")return field("Which truck?","White F-250");
+  if(k==="equip")return field("What equipment?","Skid steer");
+  return field("About how much?","$ 0.00","Your best guess.","decimal");
 }
 function gpPick(id){GP.homes=GP.homes.includes(id)?GP.homes.filter(x=>x!==id):GP.homes.concat(id);GP.msg="";render();}
 function gpKeep(el){const p=el.selectionStart;render();const n=$("gpfind");if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}}
@@ -218,7 +257,7 @@ function pick(id){
 }
 function num(v){const n=parseFloat(String(v??"").replace(/[$,]/g,""));return isFinite(n)?n:0;}
 function retake(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,vendor:"",amount:"",msg:""});render();}
-function again(){Object.assign(S,{file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
+function again(){Object.assign(S,{mode:"rkind",rkind:"",truck:"",file:null,b64:"",preview:"",read:null,reading:false,homes_on:[],note:"",po:"",vendor:"",amount:"",find:"",busy:false,msg:"",sent:null});render();}
 
 async function got(file){
   if(!file)return;
@@ -233,18 +272,22 @@ async function got(file){
   S.reading=false;render();
 }
 async function send(){
+  if(S.reading){S.msg="Still reading the receipt. One second.";render();return;}
+  if(!S.vendor.trim()){S.msg="Enter the store.";render();return;}
+  if(S.rkind==="Fuel"){if(S.truck.trim().length<2){S.msg="Say which truck.";render();return;}S.homes_on=["shop"];S.note="Truck fuel: "+S.truck.trim();}
   if(!S.homes_on.length){S.msg="Pick the home it's for (or Shop / office).";render();return;}
+  if(S.note.trim().length<3){S.msg="Say what it was for, like \"porch lumber\".";render();return;}
   const ids=S.homes_on.filter(x=>x!=="shop");
   S.busy=true;S.msg="";render();
   try{
-    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,po:S.po,
-      vendor:S.read?S.vendor:undefined,amount:S.read?S.amount:undefined,read:S.read&&!S.reading?S.read:null});
+    const j=await call({action:"send",file:S.b64,type:S.type,name:S.file?.name||"",job_id:ids[0]||null,job_ids:ids,note:S.note,what:S.rkind,po:"",
+      vendor:S.vendor,amount:S.amount,read:S.read&&!S.reading?S.read:null});
     S.sent=j;S.busy=false;render();refreshMe();
   }catch(e){S.busy=false;S.msg="Didn't send: "+e.message+" Try again.";render();}
 }
 $("cam").onchange=e=>{got(e.target.files[0]);e.target.value="";};
 $("lib").onchange=e=>{got(e.target.files[0]);e.target.value="";};
-(async()=>{render();if(!T)return;try{const j=await call({action:"me"});S.me=j.name;S.goesBy=(j.goes_by||"").trim();S.homes=j.homes||[];S.pos=j.pos||[];}catch(e){S.msg=e.message;}render();})();
+(async()=>{render();if(!T)return;try{const j=await call({action:"me",test:TEST});S.me=j.name;S.goesBy=(j.goes_by||"").trim();S.homes=j.homes||[];S.pos=j.pos||[];}catch(e){S.msg=e.message;}render();})();
 </script>
 </body>
 </html>
