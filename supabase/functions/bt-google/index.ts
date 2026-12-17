@@ -127,7 +127,9 @@ Deno.serve(async (req) => {
       const bytes = new Uint8Array(await dl.data.arrayBuffer());
       if (bytes.length > 20_000_000) return json({ message: "That file is too big for Claude to read." }, 400);
       const name = String(c?.[k + "_file_name"] || path);
-      const mime = dl.data.type || (/\.pdf$/i.test(name) ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : "image/jpeg");
+      const byExt = /\.pdf$/i.test(name) || /\.pdf$/i.test(path) ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : /\.webp$/i.test(name) ? "image/webp" : /\.jpe?g$/i.test(name) ? "image/jpeg" : /\.hei[cf]$/i.test(name) ? "image/heic" : "";
+      const sniff = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 ? "application/pdf" : bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : "";
+      const mime = sniff || (/pdf|image/.test(dl.data.type || "") ? dl.data.type : byExt);
       if (!/pdf|image/.test(mime)) return json({ message: "Claude can read PDFs and photos." }, 400);
       if (/heic|heif/i.test(mime) || /\.hei[cf]$/i.test(name)) return json({ message: "iPhone HEIC photos can't be read; attach a PDF or a screenshot instead." }, 400);
       const r = await readCert(bytes, mime);
@@ -138,7 +140,11 @@ Deno.serve(async (req) => {
       if (k === "coi" && r.holder) upd.coi_holder = /^bison/i.test(r.holder) ? "Bison" : /^blank$/i.test(r.holder) ? "Blank" : String(r.holder).slice(0, 120);
       const ag = Object.fromEntries(Object.entries({ agency: r.agency, name: r.agent, phone: r.phone, email: r.email }).filter(([, v]) => typeof v === "string" && v.trim()).map(([x, v]) => [x, String(v).trim()]));
       if (Object.keys(ag).length && !exempt) upd[k + "_agent"] = { ...(c?.[k + "_agent"] || {}), ...Object.fromEntries(Object.entries(ag).filter(([x]) => !(c?.[k + "_agent"] || {})[x])) };
-      if (Object.keys(upd).length) await sb.from("bt_vendor_compliance").update(upd).eq("vendor_id", String(a.vendor_id));
+      if (Object.keys(upd).length) {
+        const w = await sb.from("bt_vendor_compliance").update(upd).eq("vendor_id", String(a.vendor_id)).select("vendor_id");
+        if (w.error) throw new Error("Couldn't save what Claude read: " + w.error.message);
+        if (!w.data?.length) throw new Error("Couldn't save what Claude read (vendor not found).");
+      }
       return json({ ok: true, read: { doc: r.doc, gl_expires: gl, wc_expires: wc, wc_exempt: exempt, holder: upd.coi_holder || null, insured: r.insured || null }, saved: Object.keys(upd) });
     }
     if (a.action === "backup") {
