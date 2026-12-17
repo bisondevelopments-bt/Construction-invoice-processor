@@ -198,7 +198,7 @@ function usePO(i){const p=(S.pos||[])[i];if(!p)return;S.po=p.po;S.homes_on=(p.ho
 async function refreshMe(){try{const j=await call({action:"me",test:TEST});S.homes=j.homes||S.homes;S.pos=j.pos||[];if(!S.file&&!GP.on)render();}catch(_){}}
 // Charge account questions, one per screen, then the PO number to give at the counter.
 const FLOWS={
-  material:{title:"Job material",steps:["homes","vendor","reason","amount"]},
+  material:{title:"Job material",steps:["homes","vendor","reason"]},
   truck:{title:"Truck fuel",steps:["vendor"]},
   equipment:{title:"Equipment fuel",steps:["vendor"]}};
 function gpSteps(){return FLOWS[GP.flow].steps;}
@@ -216,7 +216,7 @@ function gpNext(){GP.msg="";const k=gpSteps()[GP.step];
 async function gpMake(){
   GP.busy=true;render();
   const reason=GP.flow==="truck"?"Truck fuel":GP.flow==="equipment"?"Equipment fuel":GP.reason;
-  try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:GP.amount,charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
+  try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:"",charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
 }
@@ -273,7 +273,6 @@ async function got(file){
 async function send(){
   if(S.reading){S.msg="Still reading the receipt. One second.";render();return;}
   if(!S.vendor.trim()){S.msg="Enter the store.";render();return;}
-  if(!(num(S.amount)>0)){S.msg="Enter the total.";render();return;}
   if(!S.homes_on.length){S.msg="Pick the home it's for (or Shop / office).";render();return;}
   if(S.note.trim().length<3){S.msg="Say what it was for, like \"porch lumber\".";render();return;}
   const ids=S.homes_on.filter(x=>x!=="shop");
