@@ -5897,14 +5897,31 @@ function vnRequestBtn(v,c){
   return`<div class="vn-req">${vnState.gd?.connected?`<button class="btn btn-sm" onclick="vnRequest('${id}')"><i class="ti ti-inbox"></i> Request certificates</button>`:`<a class="btn btn-sm" href="${mail}"><i class="ti ti-inbox"></i> Request certificates</a>`}
     <small>to ${esc(m.to.join(", "))} (${[m.agents&&"insurance agent",m.vendor&&"vendor"].filter(Boolean).join(" + ")})${t?` · last requested ${qFmtDate(String(t.requested_at).slice(0,10))}`:""}</small></div>`;
 }
+// Request certificates: shows the email first (To, Subject, message, all editable); nothing goes out until Send.
 async function vnRequest(id){
   const v=STORE.vendors.get(id);const m=v&&vnRequestMsg(v,vnState.comp.get(id)||{});if(!m)return;
-  if(!window.confirm(`Send the certificate request to ${m.to.join(", ")} from the Bison Gmail?`))return;
-  vnState.dmsg="Sending…";vnPaint();
-  try{const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===id&&x.status==="open");
-    await vnGd("send",{to:m.to.join(","),subject:m.subject,body:m.body,task_id:t?.id});if(tkState.loaded)await tkLoad();vnState.dmsg=`Request sent to ${m.to.join(", ")}.`;}
-  catch(e){vnState.dmsg="!"+e.message;}
-  vnPaint();
+  let d=document.getElementById("vnReqDlg");
+  if(!d){d=document.createElement("dialog");d.id="vnReqDlg";d.style.cssText="max-width:640px;width:calc(100% - 24px);border:1px solid var(--border);border-radius:12px;padding:20px;background:var(--surface,#fff);color:inherit";document.body.appendChild(d);
+    d.addEventListener("cancel",e=>{e.preventDefault();d.close();});}
+  d.innerHTML=`<h2 style="font-size:22px;margin:0 0 4px">Certificate request</h2>
+    <p style="color:var(--text2);margin:0 0 12px">Check it and make any changes. It sends from the Bison Gmail when you tap Send.</p>
+    <label class="lbl" for="vnr-to">To <small style="color:var(--text2);font-weight:400">(separate addresses with commas)</small></label><input id="vnr-to" value="${esc(m.to.join(", "))}" style="width:100%;margin-bottom:10px">
+    <label class="lbl" for="vnr-sub">Subject</label><input id="vnr-sub" value="${esc(m.subject)}" style="width:100%;margin-bottom:10px">
+    <label class="lbl" for="vnr-body">Message</label><textarea id="vnr-body" rows="14" style="width:100%;font:inherit;line-height:1.45">${esc(m.body)}</textarea>
+    <p id="vnr-err" style="color:var(--red-text);margin:8px 0 0;display:none"></p>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="vnr-x">Cancel</button><button class="btn-primary" id="vnr-send"><i class="ti ti-send"></i> Send</button></div>`;
+  d.showModal();
+  d.querySelector("#vnr-x").onclick=()=>d.close();
+  d.querySelector("#vnr-send").onclick=async()=>{
+    const to=d.querySelector("#vnr-to").value.split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean),subject=d.querySelector("#vnr-sub").value.trim(),body=d.querySelector("#vnr-body").value;
+    const err=d.querySelector("#vnr-err"),bad=to.filter(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+    if(!to.length||bad.length){err.textContent=bad.length?"These don't look like email addresses: "+bad.join(", "):"Add at least one email address.";err.style.display="block";return;}
+    if(!subject||!body.trim()){err.textContent="The subject and message can't be empty.";err.style.display="block";return;}
+    const btn=d.querySelector("#vnr-send");btn.disabled=true;btn.textContent="Sending…";
+    try{const t=(tkState.list||[]).find(x=>x.kind==="certificates"&&String(x.vendor_id)===id&&x.status==="open");
+      await vnGd("send",{to:to.join(","),subject,body,task_id:t?.id});if(tkState.loaded)await tkLoad();d.close();vnState.dmsg=`Request sent to ${to.join(", ")}.`;vnPaint();}
+    catch(e){btn.disabled=false;btn.innerHTML='<i class="ti ti-send"></i> Send';err.textContent=e.message;err.style.display="block";}
+  };
 }
 function vnEdit(on){vnState.dedit=on;vnState.dpeople=null;if(on)vnState.dmsg="";vnPaint();}
 function vnReadPeople(){const ppl=(vnState.dpeople||vnPeople(STORE.vendors.get(vnState.open))).map(p=>({...p}));
