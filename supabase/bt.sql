@@ -1578,3 +1578,265 @@ do $$ begin
     execute 'alter publication supabase_realtime add table public.bt_lien_waivers';
   end if;
 end $$;
+
+-------------------------------------------------------------------------------
+-- Work done → budget → draws. Banks fund each budget line by how much of it is done, so BuildTrack reads the
+-- Job Tracker's checklist straight from the same database (nothing is copied, so the two can't drift apart):
+--   bt_code_tasks     which Job Tracker tasks show each cost code's work is done (a starting map; editable)
+--   bt_work_override  a PM/Operations % for partly-done work (e.g. drywall 50%), used instead of the checklist %
+--   bt_work_progress  live % complete per home and cost code
+--   bt_draw_lines     which lines (and what %) each draw covered, so nothing is drawn twice
+--   bt_draw_ready     what's done but not drawn yet, in dollars, per home and line
+-------------------------------------------------------------------------------
+create table if not exists public.bt_code_tasks (
+  cost_code_id text not null references public.bt_cost_codes (id) on delete cascade,
+  task_key     text not null,                   -- Job Tracker task key, e.g. p3-framing
+  cond         jsonb not null default '{}'::jsonb, -- the task's own "only on homes with…" rule, copied from the build template
+  primary key (cost_code_id, task_key)
+);
+alter table public.bt_code_tasks enable row level security;
+drop policy if exists bt_ct_read on public.bt_code_tasks;
+drop policy if exists bt_ct_write on public.bt_code_tasks;
+create policy bt_ct_read  on public.bt_code_tasks for select to authenticated using (true);
+create policy bt_ct_write on public.bt_code_tasks for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books());
+grant select, insert, update, delete on public.bt_code_tasks to authenticated;
+do $$ begin
+  if not exists (select 1 from public.bt_code_tasks) then
+    insert into public.bt_code_tasks (cost_code_id, task_key, cond)
+    select c.id, m.k, m.cond from (values
+      ('1001','p1-pre-build','{}'::jsonb),
+      ('1101','p1-pre-build','{}'::jsonb),
+      ('1102','p1-pre-build','{}'::jsonb),
+      ('2001','p2-install-footers','{}'::jsonb),
+      ('2002','p2-install-footers','{}'::jsonb),
+      ('2003','p2-install-block','{"foundation":"crawl","homeType":"site"}'::jsonb),
+      ('2004','p2-install-block','{"foundation":"crawl","homeType":"site"}'::jsonb),
+      ('2005','p2-install-block','{"foundation":"crawl","homeType":"site"}'::jsonb),
+      ('2006','p2-install-block','{"foundation":"crawl","homeType":"site"}'::jsonb),
+      ('2006','m3-install-piers','{"homeType":"mfg"}'::jsonb),
+      ('2101','p2-site-prep-excavation','{}'::jsonb),
+      ('2101','m3-bush-hog-site','{"homeType":"mfg"}'::jsonb),
+      ('2102','p2-site-prep-excavation','{}'::jsonb),
+      ('2102','m3-bush-hog-site','{"homeType":"mfg"}'::jsonb),
+      ('2104','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('2104','m5-final-grade','{"homeType":"mfg"}'::jsonb),
+      ('2105','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('2105','m5-final-grade','{"homeType":"mfg"}'::jsonb),
+      ('2107','p2-site-prep-excavation','{}'::jsonb),
+      ('2108','p2-site-prep-excavation','{}'::jsonb),
+      ('2109','p2-site-prep-excavation','{}'::jsonb),
+      ('2110','p2-site-prep-excavation','{}'::jsonb),
+      ('2112','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('2113','p2-site-prep-excavation','{}'::jsonb),
+      ('2115','p2-site-prep-excavation','{}'::jsonb),
+      ('2116','p2-site-prep-excavation','{}'::jsonb),
+      ('2201','p2-pour-slab','{"foundation":"slab","homeType":"site"}'::jsonb),
+      ('2202','p2-pour-slab','{"foundation":"slab","homeType":"site"}'::jsonb),
+      ('2203','p3-additional-concrete','{"homeType":"site"}'::jsonb),
+      ('2204','p3-additional-concrete','{"homeType":"site"}'::jsonb),
+      ('2205','p2-pour-slab','{"foundation":"slab","homeType":"site"}'::jsonb),
+      ('2206','p2-pour-slab','{"foundation":"slab","homeType":"site"}'::jsonb),
+      ('2210','p3-additional-concrete','{"homeType":"site"}'::jsonb),
+      ('2211','p3-additional-concrete','{"homeType":"site"}'::jsonb),
+      ('2301','p1-pre-build','{}'::jsonb),
+      ('2302','p1-pre-build','{}'::jsonb),
+      ('2303','p3-water-line','{"homeType":"site"}'::jsonb),
+      ('2303','m3-run-water-line','{"homeType":"mfg"}'::jsonb),
+      ('2304','p2-install-septic','{"sewer":"septic","homeType":"site"}'::jsonb),
+      ('2304','m3-install-septic-system','{"homeType":"mfg","sewer":"septic"}'::jsonb),
+      ('2304','m4-connect-septic','{"homeType":"mfg","sewer":"septic"}'::jsonb),
+      ('2306','p1-pre-build','{}'::jsonb),
+      ('2307','p2-install-sewer-line','{"sewer":"sewer","homeType":"site"}'::jsonb),
+      ('2307','m4-connect-sewer','{"homeType":"mfg","sewer":"sewer"}'::jsonb),
+      ('2308','p1-pre-build','{}'::jsonb),
+      ('2308','m3-run-electric-line','{"homeType":"mfg"}'::jsonb),
+      ('2309','p3-gas-rough-in','{"homeType":"site","extras":"gas"}'::jsonb),
+      ('3001','p3-framing','{"homeType":"site"}'::jsonb),
+      ('3101','p3-lumber-package','{"homeType":"site"}'::jsonb),
+      ('3101','p3-framing','{"homeType":"site"}'::jsonb),
+      ('3102','p3-framing','{"homeType":"site"}'::jsonb),
+      ('3104','p3-window-package-doors','{"homeType":"site"}'::jsonb),
+      ('3106','p3-window-package-doors','{"homeType":"site"}'::jsonb),
+      ('3106','p4-garage-door','{"homeType":"site"}'::jsonb),
+      ('3110','p3-deck-lumber-package','{"homeType":"site","porch":["wood","both"]}'::jsonb),
+      ('3110','p3-install-decks','{"homeType":"site","porch":["wood","both"]}'::jsonb),
+      ('3110','m4-build-decks','{"homeType":"mfg"}'::jsonb),
+      ('3111','p3-install-decks','{"homeType":"site","porch":["wood","both"]}'::jsonb),
+      ('3111','m4-build-decks','{"homeType":"mfg"}'::jsonb),
+      ('3201','p3-roofing','{"homeType":"site"}'::jsonb),
+      ('3202','p3-roofing','{"homeType":"site"}'::jsonb),
+      ('3301','p2-plumbing-under-slab-rough-in','{"foundation":"slab","homeType":"site"}'::jsonb),
+      ('3301','p3-plumbing-rough-in','{"homeType":"site"}'::jsonb),
+      ('3301','p4-plumbing-trim-out','{"homeType":"site"}'::jsonb),
+      ('3301','m4-connect-plumbing','{"homeType":"mfg"}'::jsonb),
+      ('3302','p3-plumbing-rough-in','{"homeType":"site"}'::jsonb),
+      ('3303','p4-plumbing-trim-out','{"homeType":"site"}'::jsonb),
+      ('3304','p3-plumbing-rough-in','{"homeType":"site"}'::jsonb),
+      ('3304','p4-plumbing-trim-out','{"homeType":"site"}'::jsonb),
+      ('3401','p3-electrical-rough-in','{"homeType":"site"}'::jsonb),
+      ('3401','p4-electrical-trim-out','{"homeType":"site"}'::jsonb),
+      ('3401','p4-electrical-state-final','{"homeType":"site"}'::jsonb),
+      ('3401','m4-connect-electric','{"homeType":"mfg"}'::jsonb),
+      ('3403','p4-electrical-trim-out','{"homeType":"site"}'::jsonb),
+      ('3501','p3-hvac-rough-in','{"homeType":"site"}'::jsonb),
+      ('3501','p4-hvac-trim-out','{"homeType":"site"}'::jsonb),
+      ('3501','m4-install-hvac','{"homeType":"mfg"}'::jsonb),
+      ('3502','p3-hvac-rough-in','{"homeType":"site"}'::jsonb),
+      ('3502','p4-hvac-trim-out','{"homeType":"site"}'::jsonb),
+      ('3502','p4-hvac-state-final','{"homeType":"site"}'::jsonb),
+      ('3502','m4-install-hvac','{"homeType":"mfg"}'::jsonb),
+      ('3601','p4-fireplace','{"homeType":"site","extras":"fireplace"}'::jsonb),
+      ('3602','p4-fireplace','{"homeType":"site","extras":"fireplace"}'::jsonb),
+      ('3604','p3-siding','{"homeType":"site"}'::jsonb),
+      ('3605','p3-siding','{"homeType":"site"}'::jsonb),
+      ('4101','p3-insulation','{"homeType":"site"}'::jsonb),
+      ('4101','p4-insulation-trimout','{"homeType":"site"}'::jsonb),
+      ('4103','p3-insulation','{"homeType":"site"}'::jsonb),
+      ('4103','p4-insulation-trimout','{"homeType":"site"}'::jsonb),
+      ('4201','p4-drywall','{"homeType":"site"}'::jsonb),
+      ('4202','p4-drywall','{"homeType":"site"}'::jsonb),
+      ('4301','p4-paint-rough-in','{"homeType":"site"}'::jsonb),
+      ('4301','p4-paint-trim-out','{"homeType":"site"}'::jsonb),
+      ('4302','p4-paint-rough-in','{"homeType":"site"}'::jsonb),
+      ('4302','p4-paint-trim-out','{"homeType":"site"}'::jsonb),
+      ('4401','p4-cabinets','{"homeType":"site"}'::jsonb),
+      ('4402','p4-cabinets','{"homeType":"site"}'::jsonb),
+      ('4403','p4-cabinets','{"homeType":"site"}'::jsonb),
+      ('4601','p4-door-trim','{"homeType":"site"}'::jsonb),
+      ('4601','m4-interior-trim-out','{"homeType":"mfg"}'::jsonb),
+      ('4602','p4-door-trim','{"homeType":"site"}'::jsonb),
+      ('4602','m4-interior-trim-out','{"homeType":"mfg"}'::jsonb),
+      ('4606','p4-door-trim','{"homeType":"site"}'::jsonb),
+      ('4607','p4-door-trim','{"homeType":"site"}'::jsonb),
+      ('4609','p4-door-trim','{"homeType":"site"}'::jsonb),
+      ('4701','p4-floors','{"homeType":"site"}'::jsonb),
+      ('4702','p4-floors','{"homeType":"site"}'::jsonb),
+      ('4705','p4-floors','{"homeType":"site"}'::jsonb),
+      ('4801','p4-tile','{"homeType":"site","extras":["tileShower","tileFloor","tileBacksplash"]}'::jsonb),
+      ('4802','p4-tile','{"homeType":"site","extras":["tileShower","tileFloor","tileBacksplash"]}'::jsonb),
+      ('4901','p4-punchout','{"homeType":"site"}'::jsonb),
+      ('4911','p4-punchout','{"homeType":"site"}'::jsonb),
+      ('4912','p4-punchout','{"homeType":"site"}'::jsonb),
+      ('4913','p4-punchout','{"homeType":"site"}'::jsonb),
+      ('4921','p4-appliances','{"homeType":"site"}'::jsonb),
+      ('4922','p4-appliances','{"homeType":"site"}'::jsonb),
+      ('5101','p3-siding','{"homeType":"site"}'::jsonb),
+      ('5101','m4-tie-in-siding','{"homeType":"mfg"}'::jsonb),
+      ('5102','p3-siding','{"homeType":"site"}'::jsonb),
+      ('5103','p3-siding','{"homeType":"site"}'::jsonb),
+      ('5106','p3-siding','{"homeType":"site"}'::jsonb),
+      ('5107','p3-gutters','{"homeType":"site"}'::jsonb),
+      ('5107','m4-install-gutters','{"homeType":"mfg"}'::jsonb),
+      ('5201','p4-paint-trim-out','{"homeType":"site"}'::jsonb),
+      ('5202','p4-paint-trim-out','{"homeType":"site"}'::jsonb),
+      ('6101','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('6101','m4-install-landscaping','{"homeType":"mfg"}'::jsonb),
+      ('6102','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('6102','m4-install-landscaping','{"homeType":"mfg"}'::jsonb),
+      ('6103','p5-exterior-final','{"homeType":"site"}'::jsonb),
+      ('6203','p5-final-clean','{"homeType":"site"}'::jsonb),
+      ('6203','m5-final-clean','{"homeType":"mfg"}'::jsonb),
+      ('6301','p5-close-out','{"homeType":"site"}'::jsonb),
+      ('6301','m5-close-out','{"homeType":"mfg"}'::jsonb)
+    ) as m(code, k, cond) join public.bt_cost_codes c on c.code = m.code
+    on conflict do nothing;
+  end if;
+end $$;
+
+-- Does a task apply to a home with these options? Same rule as the Job Tracker: an unanswered option counts as yes.
+create or replace function public.bt_task_applies(p_opts jsonb, p_cond jsonb) returns boolean language plpgsql immutable as $$
+declare k text; v jsonb; a jsonb; want jsonb;
+begin
+  for k, v in select * from jsonb_each(coalesce(p_cond, '{}'::jsonb)) loop
+    a := p_opts -> k;
+    if a is null or a = 'null'::jsonb or a = '""'::jsonb then continue; end if;
+    want := case when jsonb_typeof(v) = 'array' then v else jsonb_build_array(v) end;
+    if jsonb_typeof(a) = 'array' then
+      if not exists (select 1 from jsonb_array_elements(want) w where a @> jsonb_build_array(w)) then return false; end if;
+    elsif not (want @> jsonb_build_array(a)) then return false;
+    end if;
+  end loop;
+  return true;
+end $$;
+
+create table if not exists public.bt_work_override (
+  job_id       text not null references public.jobs (id) on delete cascade,
+  cost_code_id text not null references public.bt_cost_codes (id) on delete cascade,
+  pct          numeric(5,2) not null check (pct >= 0 and pct <= 100),
+  note         text,
+  set_by       uuid default public.hub_person_id(),
+  set_at       timestamptz not null default now(),
+  primary key (job_id, cost_code_id)
+);
+alter table public.bt_work_override enable row level security;
+drop policy if exists bt_wo_read on public.bt_work_override;
+drop policy if exists bt_wo_write on public.bt_work_override;
+create policy bt_wo_read  on public.bt_work_override for select to authenticated using (public.can_see_costs() or public.bt_is_job_pm(job_id));
+create policy bt_wo_write on public.bt_work_override for all to authenticated using (public.bt_can_manage_job(job_id)) with check (public.bt_can_manage_job(job_id));
+grant select, insert, update, delete on public.bt_work_override to authenticated;
+
+create or replace view public.bt_work_progress with (security_invoker = true) as
+  with j as (
+    select jb.id job_id, coalesce(d.data -> 'opts', '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('homeType', jb.home_type)) opts,
+           coalesce(d.data -> 'state', '{}'::jsonb) st
+      from public.jobs jb left join public.jt_job_details d on d.job_id = jb.id),
+  t as (
+    select j.job_id, m.cost_code_id, m.task_key, j.st -> m.task_key x
+      from j join public.bt_code_tasks m on public.bt_task_applies(j.opts, m.cond)),
+  g as (
+    select job_id, cost_code_id,
+           count(*) filter (where coalesce(x ->> 'na', '') <> 'true') tasks_total,
+           count(*) filter (where coalesce(x ->> 'na', '') <> 'true' and x ->> 'done' = 'true') tasks_done,
+           max(nullif(x ->> 'doneOn', '')) filter (where x ->> 'done' = 'true') last_done_on,
+           jsonb_agg(jsonb_build_object('key', task_key, 'done', x ->> 'done' = 'true', 'na', x ->> 'na' = 'true') order by task_key) tasks
+      from t group by 1, 2)
+  select coalesce(g.job_id, o.job_id) job_id, coalesce(g.cost_code_id, o.cost_code_id) cost_code_id,
+         coalesce(g.tasks_total, 0) tasks_total, coalesce(g.tasks_done, 0) tasks_done,
+         case when g.tasks_total > 0 then round(100.0 * g.tasks_done / g.tasks_total, 2) end auto_pct,
+         o.pct override_pct, o.note override_note,
+         coalesce(o.pct, case when g.tasks_total > 0 then round(100.0 * g.tasks_done / g.tasks_total, 2) end) pct,
+         g.last_done_on, coalesce(g.tasks, '[]'::jsonb) tasks
+    from g full join public.bt_work_override o on o.job_id = g.job_id and o.cost_code_id = g.cost_code_id;
+grant select on public.bt_work_progress to authenticated;
+
+create table if not exists public.bt_draw_lines (
+  id           uuid primary key default gen_random_uuid(),
+  draw_id      uuid not null references public.bt_draws (id) on delete cascade,
+  job_id       text not null references public.jobs (id),
+  cost_code_id text not null references public.bt_cost_codes (id),
+  pct          numeric(5,2) not null check (pct > 0 and pct <= 100),  -- share of the line's budget this draw covered
+  amount       numeric(12,2) not null,
+  created_at   timestamptz not null default now()
+);
+create index if not exists bt_dl_job_idx on public.bt_draw_lines (job_id, cost_code_id);
+alter table public.bt_draw_lines enable row level security;
+drop policy if exists bt_dl_read on public.bt_draw_lines;
+drop policy if exists bt_dl_insert on public.bt_draw_lines;
+create policy bt_dl_read   on public.bt_draw_lines for select to authenticated using (public.can_see_costs());
+create policy bt_dl_insert on public.bt_draw_lines for insert to authenticated with check (public.can_edit_books());
+grant select, insert on public.bt_draw_lines to authenticated;
+
+create or replace view public.bt_draw_ready with (security_invoker = true) as
+  with dl as (
+    select l.job_id, l.cost_code_id, sum(l.pct) drawn_pct, sum(l.amount) drawn_amount
+      from public.bt_draw_lines l join public.bt_draws d on d.id = l.draw_id and d.voided_at is null group by 1, 2)
+  select b.job_id, b.cost_code_id, b.budgeted_amount budget, coalesce(w.pct, 0) pct, w.auto_pct, w.override_pct, w.last_done_on,
+         w.tasks_total, w.tasks_done, coalesce(dl.drawn_pct, 0) drawn_pct, coalesce(dl.drawn_amount, 0) drawn_amount,
+         greatest(coalesce(w.pct, 0) - coalesce(dl.drawn_pct, 0), 0) ready_pct,
+         round(b.budgeted_amount * greatest(coalesce(w.pct, 0) - coalesce(dl.drawn_pct, 0), 0) / 100, 2) ready_amount,
+         coalesce(dl.drawn_pct, 0) > coalesce(w.pct, 0) + 0.01 over_drawn
+    from public.bt_budget_lines b
+    left join public.bt_work_progress w on w.job_id = b.job_id and w.cost_code_id = b.cost_code_id
+    left join dl on dl.job_id = b.job_id and dl.cost_code_id = b.cost_code_id
+   where b.budgeted_amount > 0;
+grant select on public.bt_draw_ready to authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['bt_work_override','bt_draw_lines','bt_code_tasks','bt_draws','bt_budget_lines'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

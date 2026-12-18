@@ -2189,11 +2189,19 @@ async function renderProjDetail(){
     const [qb,qbs,qtx]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle(),
       sb.from("bt_qb_txn").select("txn_type,txn_date,doc_num,name,account,class_name,memo,amount,loaded_at").eq("job_id",id).order("txn_date",{ascending:false}).limit(5000)]);
     const dr=await sb.from("bt_draws").select("*").eq("job_id",id).is("voided_at",null).order("draw_date",{ascending:false});
+    const wk=await sb.from("bt_draw_ready").select("*").eq("job_id",id);
     if(PD.id!==id)return;
-    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]),draws:dr.error?[]:(dr.data||[])};
+    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]),draws:dr.error?[]:(dr.data||[]),work:new Map((wk.error?[]:(wk.data||[])).map(r=>[r.cost_code_id,r]))};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
+// "Work done" on a budget line: live from the Job Tracker checklist, or the PM's % for partly-done work. Click to set it by hand.
+function pdWork(k){const w=PD.data?.work?.get(k),can=VIEWER.isOps||(VIEWER.role==="project_manager"&&PD.data?.job?.pm_id===VIEWER.id);
+  const pct=w?num(w.pct):0,lbl=w&&(w.tasks_total||w.override_pct!=null)?wkPct(pct):"—";
+  const sub=w?(w.override_pct!=null?"set by PM":w.tasks_total?`${w.tasks_done}/${w.tasks_total} tasks`:"no tasks linked"):"";
+  const drawn=w&&num(w.drawn_pct)?` · drawn ${wkPct(w.drawn_pct)}`:"";
+  const inner=`<b style="color:${pct>=100?"var(--green-text,#2E7D4F)":"inherit"}">${lbl}</b><small style="display:block;color:var(--text3);font-weight:400;white-space:nowrap">${sub}${drawn}</small>`;
+  return`<td style="padding:6px 10px;text-align:right">${can?`<button class="btn btn-sm" style="min-width:74px;display:inline-block;text-align:right" title="Set % done by hand" onclick="event.stopPropagation();wkSet('${PD.id}','${k}',${w&&w.override_pct!=null?num(w.override_pct):"null"})">${inner}</button>`:inner}</td>`;}
 function buildProjDetail(){
   const m=document.getElementById("main-content"),D=PD.data;if(!D)return;
   const j=D.job||{},pm=PEOPLE.get(j.pm_id);
@@ -2261,17 +2269,17 @@ function buildProjDetail(){
     const bar=r=>{const b=num(r.budgeted),a=num(r.actual);if(b<=0)return a>0?`<span class="pill pill-red">No budget</span>`:"";const over=a>b;
       return`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1">${pdTwin(b,a)}</div><span style="font-size:11px;color:${over?"var(--red-text)":"var(--text2)"};width:34px;text-align:right">${Math.round(a/b*100)}%</span></div>`;};
     body=rows.length||noCode?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Budget",1)}${th("Spent",1)}${th("On open POs",1)}${th("Left",1)}<th style="padding:8px 10px;min-width:130px"></th></tr></thead><tbody>
+      <thead id="pd-codes"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Budget",1)}${th("Spent",1)}${th("On open POs",1)}${th("Left",1)}<th style="padding:8px 10px;min-width:130px"></th>${th("Work done",1)}</tr></thead><tbody>
       ${sorted.map(g=>{const gb=g.rows.reduce((t,r)=>t+num(r.budgeted),0),ga=g.rows.reduce((t,r)=>t+num(r.actual),0),gc=g.rows.reduce((t,r)=>t+num(r.committed),0);
-        return`<tr style="background:var(--bg2)"><td style="padding:7px 10px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em">${esc(g.name)}</td>${td(fmt(gb),1,"font-weight:700")}${td(fmt(ga),1,"font-weight:700")}${td(gc?fmt(gc):"—",1,"font-weight:700")}${td(fmt(gb-ga-gc),1,`font-weight:700;color:${gb-ga-gc<0?"var(--red-text)":"inherit"}`)}<td></td></tr>`
+        return`<tr style="background:var(--bg2)"><td style="padding:7px 10px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em">${esc(g.name)}</td>${td(fmt(gb),1,"font-weight:700")}${td(fmt(ga),1,"font-weight:700")}${td(gc?fmt(gc):"—",1,"font-weight:700")}${td(fmt(gb-ga-gc),1,`font-weight:700;color:${gb-ga-gc<0?"var(--red-text)":"inherit"}`)}<td></td><td></td></tr>`
         +g.rows.sort((a,b)=>String(a.cost_code_name).localeCompare(String(b.cost_code_name))).map(r=>{const l=num(r.budgeted)-num(r.actual)-num(r.committed),k=r.cost_code_id,open=PD.open[k];
           const its=approved.filter(i=>i.cost_code_id===k);
           return`<tr style="border-bottom:1px solid var(--border);${its.length?"cursor:pointer":""}" ${its.length?`onclick="PD.open['${k}']=!PD.open['${k}'];buildProjDetail()"`:""}>
             ${td(`${its.length?`<i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3);margin-right:4px"></i>`:`<span style="display:inline-block;width:18px"></span>`}${esc(r.cost_code_name||codeName(k))}`)}
             ${td(num(r.budgeted)?fmt(r.budgeted):"—",1)}${td(num(r.actual)?fmt(r.actual):"—",1)}${td(num(r.committed)?fmt(r.committed):"—",1,"color:var(--text2)")}
-            ${td(fmt(l),1,`font-weight:600;color:${l<0?"var(--red-text)":"inherit"}`)}<td style="padding:8px 10px">${bar(r)}</td></tr>`
-          +(open?its.map(i=>`<tr style="background:var(--bg)"><td style="padding:5px 10px 5px 40px;font-size:12px;color:var(--text2)" colspan="2">${esc(i.vendor||"—")}${i.invoice_number?` · #${esc(i.invoice_number)}`:""} · ${i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():""}</td>${td(fmt(i.amount,2),1,"font-size:12px")}<td colspan="3" style="padding:5px 10px;font-size:12px">${i.file_asset_id?`<button class="btn btn-sm" onclick="event.stopPropagation();pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join(""):"");}).join("");}).join("")}
-      ${noCode?`<tr style="border-top:2px solid var(--border)">${td("<b>Spent with no cost code</b>")}${td("—",1)}${td(fmt(noCode),1)}<td colspan="3"></td></tr>`:""}
+            ${td(fmt(l),1,`font-weight:600;color:${l<0?"var(--red-text)":"inherit"}`)}<td style="padding:8px 10px">${bar(r)}</td>${pdWork(k)}</tr>`
+          +(open?its.map(i=>`<tr style="background:var(--bg)"><td style="padding:5px 10px 5px 40px;font-size:12px;color:var(--text2)" colspan="2">${esc(i.vendor||"—")}${i.invoice_number?` · #${esc(i.invoice_number)}`:""} · ${i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():""}</td>${td(fmt(i.amount,2),1,"font-size:12px")}<td colspan="4" style="padding:5px 10px;font-size:12px">${i.file_asset_id?`<button class="btn btn-sm" onclick="event.stopPropagation();pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join(""):"");}).join("");}).join("")}
+      ${noCode?`<tr style="border-top:2px solid var(--border)">${td("<b>Spent with no cost code</b>")}${td("—",1)}${td(fmt(noCode),1)}<td colspan="4"></td></tr>`:""}
       </tbody></table></div>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${pdTwinKey()} &nbsp;·&nbsp; Click a cost code to see its invoices.</p>`
       :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Import an estimate with the Budget Importer.</div>`;
@@ -5300,7 +5308,7 @@ const rlUrl=t=>RL_BASE+"?t="+t;
 // DRAWS: loan money drawn for each home. Recorded from a draw link (draw.html, like the receipt link without the
 // camera) or here. Operations turns the draw link on for someone (Allen).
 // ─────────────────────────────────────────────────────────────────────────────
-const DR={rows:null,links:[],home:"",q:"",msg:"",adding:false,showVoid:false,access:false};
+const DR={rows:null,links:[],home:"",q:"",msg:"",adding:false,showVoid:false,access:false,ready:null,pick:{},lines:null,openReady:{}};
 const drUrl=t=>new URL("draw.html",location.href).href.split("?")[0]+"?t="+t;
 async function renderDraws(){
   const m=document.getElementById("main-content");
@@ -5308,6 +5316,7 @@ async function renderDraws(){
   const [d,l]=await Promise.all([
     sb.from("bt_draws").select("*").order("draw_date",{ascending:false}).order("created_at",{ascending:false}).limit(2000),
     VIEWER.isOps?sb.from("bt_receipt_links").select("person_id,token,active,draws,last_used_at"):Promise.resolve({data:[]})]);
+  const rd=await sb.from("bt_draw_ready").select("*").or("ready_amount.gt.0,over_drawn.eq.true");DR.ready=rd.error?null:(rd.data||[]);
   if(d.error){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(d.error.message)}</div>`;return;}
   DR.rows=d.data||[];DR.links=l.data||[];buildDraws();
 }
@@ -5335,6 +5344,7 @@ function buildDraws(){
         <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>p.id!==ADMIN_JOB),DR.home)}</select></div></div>
       <div class="fw"><label class="lbl">Note</label><input id="dr-note" placeholder="Optional"></div>
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="drAdd()">Save draw</button><button class="btn" onclick="DR.adding=false;buildDraws()">Cancel</button></div></div>`:""}
+    ${drReadyHTML()}
     <div class="grid4" style="margin-bottom:14px">
       <div class="metric"><div class="metric-label">Drawn, all time</div><div class="metric-val">${fmt(live.reduce((t,r)=>t+num(r.amount),0))}</div></div>
       <div class="metric"><div class="metric-label">This month</div><div class="metric-val">${fmt(mtot)}</div></div>
@@ -5385,13 +5395,85 @@ async function drAdd(){
   if(v("dr-what").length<2){DR.msg="!Say what was drawn.";return buildDraws();}
   if(!amount){DR.msg="!Enter the amount.";return buildDraws();}
   if(!v("dr-date")||!v("dr-job")){DR.msg="!Pick the day and the home.";return buildDraws();}
-  const {error}=await sb.from("bt_draws").insert({job_id:v("dr-job"),amount,draw_date:v("dr-date"),description:v("dr-what"),note:v("dr-note")||null,channel:"app",submitted_by:VIEWER.id,created_by:VIEWER.id});
+  const {data:dd,error}=await sb.from("bt_draws").insert({job_id:v("dr-job"),amount,draw_date:v("dr-date"),description:v("dr-what"),note:v("dr-note")||null,channel:"app",submitted_by:VIEWER.id,created_by:VIEWER.id}).select("id").single();
   if(error){DR.msg="!"+error.message;return buildDraws();}
-  DR.adding=false;DR.msg="Draw saved.";await renderDraws();}
+  // lines picked from "Ready to draw" are marked as drawn, so they don't show up again
+  let lnote="";const L=DR.lines&&DR.lines.job===v("dr-job")?DR.lines.rows:[];
+  if(L.length){const {error:e2}=await sb.from("bt_draw_lines").insert(L.map(r=>({draw_id:dd.id,job_id:v("dr-job"),cost_code_id:r.cost_code_id,pct:r.pct,amount:r.amount})));
+    if(e2)lnote=" But the lines couldn't be marked as drawn: "+e2.message;}
+  DR.adding=false;DR.lines=null;DR.msg=(lnote?"!":"")+"Draw saved."+lnote;await renderDraws();}
 async function drVoid(id){const r=DR.rows.find(x=>x.id===id);if(!r)return;
   if(!await uiConfirm(`Void the ${fmt(r.amount,2)} draw on ${new Date(r.draw_date+"T12:00").toLocaleDateString()}? It stays on record, crossed out.`))return;
   const {error}=await sb.from("bt_draws").update({voided_at:new Date().toISOString(),voided_by:VIEWER.id}).eq("id",id);
   DR.msg=error?"!"+error.message:"Draw voided.";await renderDraws();}
+
+
+// "Ready to draw": each budget line's % done comes live from the Job Tracker's checklist (or a PM's % for partly-done work);
+// what's done but not drawn yet shows here in dollars. Pick lines and "Start draw" fills in the draw; saving marks them drawn.
+const wkCode=id=>DB.codes.find(c=>c.id===id);
+const wkName=id=>{const c=wkCode(id);return c?`${c.code} ${c.name}`:"No cost code";};
+const wkPct=n=>(Math.round(num(n)*10)/10)+"%";
+function drReadyHTML(){
+  if(!(VIEWER.isOps||VIEWER.role==="accounting"))return"";
+  if(DR.ready===null)return`<div class="card" style="margin-bottom:14px;color:var(--text2);font-size:13px">Ready to draw isn't set up yet.</div>`;
+  const byJob=new Map();DR.ready.forEach(r=>{if(!byJob.has(r.job_id))byJob.set(r.job_id,[]);byJob.get(r.job_id).push(r);});
+  const homes=[...byJob.entries()].map(([id,rows])=>({id,rows,name:DB.projects.find(p=>p.id===id)?.address||id,amt:rows.reduce((t,r)=>t+num(r.ready_amount),0)}))
+    .filter(h=>!DR.home||h.id===DR.home).sort((a,b)=>b.amt-a.amt);
+  const total=homes.reduce((t,h)=>t+h.amt,0);
+  const th=(t,r)=>`<th style="padding:6px 8px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap">${t}</th>`;
+  return`<div class="card" style="margin-bottom:14px;padding:0;overflow:hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+      <div><p class="section-label" style="margin:0">Ready to draw</p><p style="font-size:12px;color:var(--text2);margin:2px 0 0">Work checked off in the Job Tracker that hasn't been drawn yet. Updates live.</p></div>
+      <b style="font-size:18px">${fmt(total,2)}</b></div>
+    ${homes.length?homes.map(h=>{const open=DR.openReady[h.id]!==false,pick=DR.pick[h.id]||(DR.pick[h.id]={});
+      const sel=h.rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);
+      return`<div style="border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap;cursor:pointer" onclick="DR.openReady['${h.id}']=${!open};buildDraws()">
+          <i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3)"></i><b style="flex:1;min-width:160px">${esc(h.name)}</b>
+          <span style="font-size:13px;color:var(--text2)">${h.rows.filter(r=>num(r.ready_amount)>0).length} line${h.rows.length===1?"":"s"}</span><b>${fmt(h.amt,2)}</b>
+          <button class="btn-primary" style="min-height:32px;padding:5px 12px;font-size:13px" ${selAmt>0?"":"disabled"} onclick="event.stopPropagation();drStart('${h.id}')">Start draw · ${fmt(selAmt,2)}</button></div>
+        ${open?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2)"><th style="width:34px"></th>${th("Budget line")}${th("Budget",1)}${th("Done",1)}${th("Drawn",1)}${th("Ready",1)}</tr></thead><tbody>
+          ${h.rows.sort((a,b)=>String(wkCode(a.cost_code_id)?.code).localeCompare(String(wkCode(b.cost_code_id)?.code))).map(r=>`<tr style="border-top:1px solid var(--border)">
+            <td style="padding:6px 8px;text-align:center">${num(r.ready_amount)>0?`<input type="checkbox" ${pick[r.cost_code_id]!==false?"checked":""} onchange="DR.pick['${h.id}']['${r.cost_code_id}']=this.checked;buildDraws()" aria-label="Include ${esc(wkName(r.cost_code_id))}">`:""}</td>
+            <td style="padding:6px 8px">${esc(wkName(r.cost_code_id))}${r.override_pct!=null?` <span class="pill" style="background:var(--yellow-soft);color:var(--amber-text,#8A6400)" title="Set by hand, not from the checklist">set by PM</span>`:""}${r.over_drawn?` <span class="pill pill-red" title="More was drawn than is done now (a task may have been un-checked)">drawn ahead</span>`:""}</td>
+            <td style="padding:6px 8px;text-align:right">${fmt(r.budget)}</td>
+            <td style="padding:6px 8px;text-align:right;font-weight:600">${wkPct(r.pct)}${r.last_done_on?`<small style="display:block;color:var(--text3);font-weight:400">${qFmtDate(r.last_done_on)}</small>`:""}</td>
+            <td style="padding:6px 8px;text-align:right;color:var(--text2)">${wkPct(r.drawn_pct)}</td>
+            <td style="padding:6px 8px;text-align:right;font-weight:700">${num(r.ready_amount)>0?fmt(r.ready_amount,2)+`<small style="display:block;color:var(--text3);font-weight:400">${wkPct(r.ready_pct)}</small>`:"—"}</td></tr>`).join("")}
+          </tbody></table></div>`:""}</div>`;}).join("")
+    :`<p style="padding:14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
+}
+function drStart(jobId){
+  const rows=(DR.ready||[]).filter(r=>r.job_id===jobId&&num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
+  const amt=Math.round(rows.reduce((t,r)=>t+num(r.ready_amount),0)*100)/100,n=DR.rows.filter(r=>r.job_id===jobId&&!r.voided_at).length+1;
+  DR.lines={job:jobId,rows:rows.map(r=>({cost_code_id:r.cost_code_id,pct:Math.round(num(r.ready_pct)*100)/100,amount:num(r.ready_amount)}))};
+  DR.adding=true;DR.msg="";buildDraws();
+  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v;};
+  set("dr-job",jobId);set("dr-amt",amt.toFixed(2));
+  set("dr-what",`Draw #${n} - `+rows.map(r=>`${wkCode(r.cost_code_id)?.name||"line"} ${wkPct(r.ready_pct)}`).join(", ").slice(0,240));
+  document.getElementById("dr-what")?.scrollIntoView({block:"center"});
+}
+// PM / Operations: set a line's % by hand for partly-done work (blank = go back to the checklist)
+async function wkSet(jobId,codeId,cur){
+  const v=prompt(`% done for ${wkName(codeId)}\n\nFor work that's partly done (e.g. drywall 50%). Leave blank to go back to the Job Tracker checklist.`,cur==null?"":String(cur));
+  if(v===null)return;const t=v.trim().replace("%","");
+  const {error}=t===""?await sb.from("bt_work_override").delete().eq("job_id",jobId).eq("cost_code_id",codeId)
+    :(isFinite(+t)&&+t>=0&&+t<=100)?await sb.from("bt_work_override").upsert({job_id:jobId,cost_code_id:codeId,pct:+t,set_by:VIEWER.id,set_at:new Date().toISOString()})
+    :{error:{message:"Enter a number from 0 to 100."}};
+  if(error)return uiAlert(error.message);
+  if(currentTab==="draws")renderDraws();if(PD.id)renderProjDetail();
+}
+// Live: a task checked off in the Job Tracker, a PM's %, or a new draw refreshes these screens within a couple of seconds.
+let wkT=null;
+function wkLive(){
+  if(window._wkCh||typeof sb==="undefined"||!sb.channel)return;
+  const kick=()=>{clearTimeout(wkT);wkT=setTimeout(()=>{if(document.hidden)return;if(currentTab==="draws")renderDraws();else if(PD.id&&PD.tab==="codes"&&document.getElementById("pd-codes"))renderProjDetail();},1200);};
+  window._wkCh=sb.channel("bt-work");
+  ["jt_job_details","bt_work_override","bt_draw_lines","bt_draws","bt_budget_lines"].forEach(t=>window._wkCh.on("postgres_changes",{event:"*",schema:"public",table:t},kick));
+  window._wkCh.subscribe();
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)kick();});
+}
+setTimeout(wkLive,3000);
 
 async function renderReceipts(){
   const m=document.getElementById("main-content");
