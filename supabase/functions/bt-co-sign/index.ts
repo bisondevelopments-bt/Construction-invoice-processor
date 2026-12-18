@@ -20,6 +20,7 @@ const when = (s: string) => new Date(s).toLocaleString("en-US", { timeZone: CT, 
 const COMPANY = "Bison Developments, LLC";
 const SITE = Deno.env.get("BT_CO_SIGN_URL") || "https://bisondevelopments-bt.github.io/Construction-invoice-processor/co-sign.html";
 const COMPANY_LINE = "102 S Hartmann Dr, Suite G329, Lebanon, TN 37087";
+const COMPANY_EMAIL = Deno.env.get("BT_COMPANY_EMAIL") || "bisondevelopments@gmail.com";
 
 async function find(sb: Row, t: unknown) {
   const token = String(t || "");
@@ -102,7 +103,8 @@ async function notify(sb: Row, d: Row, x: Row, opt: { pdf?: Uint8Array; only?: n
       return { sent: true, to: sentTo, missing };
     }
     if (d.status === "approved") {
-      const to = [...custs(d).map((c: Row) => c.email), x.pm?.email].filter(okEmail).map((e: string) => e.trim());
+      // the customer(s), the PM, and the Bison office inbox each get the signed copy
+      const to = [...new Set([...custs(d).map((c: Row) => c.email), x.pm?.email, COMPANY_EMAIL].filter(okEmail).map((e: string) => e.trim().toLowerCase()))];
       if (!to.length) return { sent: false, reason: "No email to send the signed copy to" };
       await send(to, `Signed change order #${d.co_seq} - ${home}`,
         `Hello,\n\nChange order #${d.co_seq} for ${home} has been signed by everyone. A signed copy is attached for your records.\n\nThank you,\nBison Developments`,

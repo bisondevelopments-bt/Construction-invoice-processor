@@ -66,10 +66,12 @@ input:focus,textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 
 <script>
 const CFG=window.BT_CONFIG||{};
 const FN=(CFG.url||"").replace(/\/$/,"")+"/functions/v1/bt-co-sign";
-const Q=new URLSearchParams(location.search),T=Q.get("t")||"",THEN=Q.get("then")||"",FROM=Q.get("from")||"";
+const Q=new URLSearchParams(location.search),T=Q.get("t")||"",THEN=Q.get("then")||"",FROM=Q.get("from")||"",EMBED=Q.get("embed")==="1";
+// Inside the Job Tracker's signing window (?embed=1): no Back button (the window has Close), and the app is told when someone signs.
+const tell=()=>{if(EMBED&&S.co)try{parent.postMessage({type:"bison-co-signed",status:S.co.status,next:!!S.co.next_token,then:THEN},location.origin)}catch(_){}};
 // Back: shown when Bison opened this page from the Job Tracker or BuildTrack (?from=jt|bt), never on a customer's own link.
 const BACK_TO={jt:"https://bisondevelopments-bt.github.io/bison-job-tracker/",bt:"https://bisondevelopments-bt.github.io/Construction-invoice-processor/?view=co"};
-if(BACK_TO[FROM]){const b=document.getElementById("backBtn");if(b)b.hidden=false;}
+if(BACK_TO[FROM]&&!EMBED){const b=document.getElementById("backBtn");if(b)b.hidden=false;}
 function goBack(){if(history.length>1){history.back();setTimeout(()=>{location.href=BACK_TO[FROM];},400);return;}
   try{window.close();}catch(_){}setTimeout(()=>{location.href=BACK_TO[FROM];},300);}
 const S={co:null,msg:"",busy:false,declining:false,ink:false};
@@ -169,7 +171,7 @@ async function sign(){
   const image=sigPNG();if(!image){S.msg="Sign in the box with your finger.";return flash();}
   S.busy=true;document.getElementById("go").disabled=true;document.getElementById("go").textContent="Signing…";
   try{S.co=await call({action:"sign",name,image,agree:true});S.msg="";}catch(e){S.msg=e.message;}
-  S.busy=false;
+  S.busy=false;tell();
   if(THEN==="customer"&&S.co?.next_token)return toCustomer();
   draw();scrollTo(0,0);
 }
@@ -179,7 +181,7 @@ async function decline(){
   try{S.co=await call({action:"decline",note});S.declining=false;S.msg="";}catch(e){S.msg=e.message;}
   S.busy=false;draw();scrollTo(0,0);
 }
-function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token+"&then=customer"+(FROM?"&from="+FROM:"");}
+function toCustomer(){if(S.co?.next_token)location.href=location.pathname+"?t="+S.co.next_token+"&then=customer"+(FROM?"&from="+FROM:"")+(EMBED?"&embed=1":"");}
 async function pdf(){try{const {url}=await call({action:"pdf"});location.href=url;}catch(e){S.msg=e.message;draw();}}
 (async()=>{
   if(!T){S.msg="This link is missing its code. Ask Bison Developments to send it again.";return draw();}
