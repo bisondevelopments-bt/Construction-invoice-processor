@@ -1,3 +1,4 @@
+-- needs-hub-version: 2026121801   (crew and sales_rep roles, hub_log_action; deploy waits for the Job Tracker to deliver it)
 -- BuildTrack tables in the Bison hub (Supabase project grvbeegfftueoyqxitwd).
 -- Runs AFTER the hub's own script (bison-job-tracker/supabase/sql/hub.sql). It only adds bt_ tables,
 -- their rules and helper functions. It never creates or changes people, jobs, vendors or documents.

@@ -37,15 +37,8 @@ jobs:
           test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Add the SUPABASE_ACCESS_TOKEN secret (same one the Job Tracker repo uses)"; exit 1; }
           ref=$(echo "$SUPABASE_URL" | sed -E 's#https://([a-z0-9]+)\.supabase\.co.*#\1#')
           test -n "$ref" || { echo "Set the SUPABASE_URL variable"; exit 1; }
-          # The hub's own tables must already exist (the Job Tracker deploy makes them).
-          jq -n --arg q "select to_regclass('public.people') is not null and to_regclass('public.jobs') is not null as ok" '{query:$q}' > /tmp/c.json
-          curl -sS -f -X POST "https://api.supabase.com/v1/projects/$ref/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/c.json | tee /tmp/c.out
-          grep -q '"ok":true' /tmp/c.out || { echo "The hub's people and jobs tables aren't there yet. Deploy the Job Tracker first."; exit 1; }
-          jq -n --rawfile q supabase/bt.sql '{query:$q}' > /tmp/q.json
-          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$ref/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/q.json)
-          cat /tmp/out.json; echo
-          test "$code" -lt 300
+          # Waits for the hub version bt.sql needs (the Job Tracker deploy delivers it) and retries a deadlock.
+          REF=$ref scripts/run-hub-sql.sh supabase/bt.sql
 
   # 2. The QuickBooks connection (server functions on the hub).
   functions:
