@@ -1514,3 +1514,67 @@ begin
 end $$;
 revoke all on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[], boolean, text) from public, anon, authenticated;
 grant execute on function public.bt_receipt_po(uuid, text, text, numeric, text, text, text[], boolean, text) to service_role;
+
+-------------------------------------------------------------------------------
+-- Lien waivers (Job Tracker: + Add > Lien waiver). The home's PM or Operations fills one in for a sub or supplier;
+-- the sub signs on their phone from a private link (lw-sign.html?t=TOKEN, function bt-lw-sign). The wording is
+-- saved on the row when it's made and can't be changed afterwards. Only the status (void) and email stamps can.
+-------------------------------------------------------------------------------
+create table if not exists public.bt_lien_waivers (
+  id            uuid primary key default gen_random_uuid(),
+  job_id        text not null references public.jobs (id) on delete cascade,
+  vendor_id     text,
+  company       text not null,
+  signer_name   text,
+  signer_email  text,
+  signer_phone  text,
+  kind          text not null check (kind in ('conditional_progress','unconditional_progress','conditional_final','unconditional_final')),
+  amount        numeric(14,2) not null check (amount >= 0),
+  through_date  date,
+  payment_ref   text,
+  exceptions    text,
+  body          text not null,
+  doc_hash      text,
+  token         text unique default public.bt_receipt_token(),
+  status        text not null default 'sent' check (status in ('sent','signed','void')),
+  created_by    uuid default public.hub_person_id(),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  emailed_at    timestamptz,
+  email_note    text,
+  voided_at     timestamptz,
+  signed_at     timestamptz,
+  sig_name      text,
+  sig_title     text,
+  sig_image     text,
+  sig_ip        text,
+  sig_agent     text,
+  pdf_path      text,
+  jt_doc_id     text
+);
+create index if not exists bt_lw_job_idx on public.bt_lien_waivers (job_id);
+alter table public.bt_lien_waivers enable row level security;
+drop policy if exists bt_lw_read on public.bt_lien_waivers;
+drop policy if exists bt_lw_insert on public.bt_lien_waivers;
+drop policy if exists bt_lw_update on public.bt_lien_waivers;
+create policy bt_lw_read   on public.bt_lien_waivers for select to authenticated using (public.can_see_costs() or public.bt_is_job_pm(job_id));
+create policy bt_lw_insert on public.bt_lien_waivers for insert to authenticated with check (public.bt_can_manage_job(job_id) and status = 'sent' and signed_at is null and sig_image is null);
+create policy bt_lw_update on public.bt_lien_waivers for update to authenticated using (public.bt_can_manage_job(job_id) and status = 'sent') with check (public.bt_can_manage_job(job_id) and status in ('sent','void'));
+-- After it's made, people in the app can only void it or stamp that it was emailed; the wording and amounts stay as sent.
+revoke update on public.bt_lien_waivers from authenticated, anon;
+grant select, insert on public.bt_lien_waivers to authenticated;
+grant update (status, voided_at, emailed_at, email_note, updated_at) on public.bt_lien_waivers to authenticated;
+create or replace function public.bt_lw_hash() returns trigger language plpgsql as $$
+begin
+  new.doc_hash := encode(sha256(convert_to(jsonb_build_object('job', new.job_id, 'company', new.company, 'kind', new.kind, 'amount', new.amount,
+    'through', new.through_date, 'ref', coalesce(new.payment_ref,''), 'exceptions', coalesce(new.exceptions,''), 'body', new.body)::text, 'UTF8')), 'hex');
+  return new;
+end $$;
+drop trigger if exists bt_lw_hash on public.bt_lien_waivers;
+create trigger bt_lw_hash before insert on public.bt_lien_waivers for each row execute function public.bt_lw_hash();
+do $$ begin
+  execute 'alter table public.bt_lien_waivers replica identity full';
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'bt_lien_waivers') then
+    execute 'alter publication supabase_realtime add table public.bt_lien_waivers';
+  end if;
+end $$;
