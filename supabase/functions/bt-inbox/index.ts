@@ -165,6 +165,18 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
             const { data: same } = await sb.from("bt_invoices").select("id,invoice_date,amount").ilike("vendor", String(d.vendor)).eq("invoice_number", String(d.invoiceNumber)).limit(1);
             if (same?.length) extra.push(`Possible duplicate: invoice ${d.invoiceNumber} from ${d.vendor} is already in BuildTrack.`);
           }
+          // Old invoice: already a bill in Accounts Payable (QuickBooks bills loaded into Bill pay)
+          if (d.vendor) {
+            const apV = (x: unknown) => String(x || "").toLowerCase().replace(/&/g, "and").replace(/\b(llc|inc|co|company|corp|corporation|the|ltd|lp|pllc)\b/g, "").replace(/[^a-z0-9]/g, "");
+            const apN = (x: unknown) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^0+/, "");
+            const v = apV(d.vendor), n = apN(d.invoiceNumber);
+            const vm = (b: Row) => { const x = apV(b.vendor); return !!x && v.length >= 3 && (x === v || (x.length >= 4 && v.length >= 4 && (x.startsWith(v) || v.startsWith(x)))); };
+            const { data: ap } = await sb.from("bt_ap_bills").select("vendor,num,txn_date,open_balance,status").eq("txn_type", "Bill").limit(5000);
+            const dd = isoDate(d.invoiceDate) ? Date.parse(isoDate(d.invoiceDate) as string) : null;
+            const hit = (ap || []).find((b: Row) => vm(b) && n && apN(b.num) === n)
+              || (amount != null && amount > 0 ? (ap || []).find((b: Row) => vm(b) && Math.abs(Number(b.open_balance) - amount) < 0.005 && (!dd || !b.txn_date || Math.abs(Date.parse(b.txn_date) - dd) < 21 * 86400000)) : null);
+            if (hit) extra.push(`Old invoice: it's already in Accounts Payable as QuickBooks bill${hit.num ? " #" + hit.num : ""} from ${hit.vendor}${hit.txn_date ? ", dated " + hit.txn_date : ""}, ${hit.status === "open" ? "$" + Number(hit.open_balance).toFixed(2) + " still open" : "already paid"}.`);
+          }
           const ins = await sb.from("bt_inbox_queue").insert({
             status: "queued", channel: "inbox", received_at: ((msg as Row).internalDate || new Date()).toISOString?.() || new Date().toISOString(),
             source: { from, subject: email.subject, message_id: email.messageId, mailbox: USER, key, trigger },

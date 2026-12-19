@@ -3861,6 +3861,21 @@ function qDupes(item){
   return inv.filter(i=>(n&&String(i.invoice_number||"").trim().toLowerCase()===n&&normName(i.vendor)===v)
     ||(i.project_id===item.project_id&&normName(i.vendor)===v&&Math.abs(num(i.amount)-num(item.amount))<0.005));
 }
+// Old invoice check: is this invoice already a bill in Accounts Payable (the QuickBooks bills loaded into Bill pay)?
+const QAP={rows:null,loading:false};
+async function qApLoad(){if(QAP.loading||QAP.rows)return;QAP.loading=true;
+  try{const r=await sb.from("bt_ap_bills").select("vendor,num,txn_date,open_balance,status,txn_type,paid_at").eq("txn_type","Bill");QAP.rows=r.data||[];}catch(_){QAP.rows=[];}
+  QAP.loading=false;if(currentTab==="invoice"&&invState.view==="queue"&&QAP.rows.length&&!qState.edit)renderQueue();}
+const apVend=s=>String(s||"").toLowerCase().replace(/&/g,"and").replace(/\b(llc|inc|co|company|corp|corporation|the|ltd|lp|pllc)\b/g,"").replace(/[^a-z0-9]/g,"");
+const apNum=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"").replace(/^0+/,"");
+function qApMatch(item){
+  if(!QAP.rows||!item.vendor)return null;const v=apVend(item.vendor),n=apNum(item.invoice_number),amt=num(item.amount);if(v.length<3)return null;
+  const vm=b=>{const x=apVend(b.vendor);return x&&(x===v||(x.length>=4&&v.length>=4&&(x.startsWith(v)||v.startsWith(x))));};
+  const byNum=n?QAP.rows.find(b=>vm(b)&&apNum(b.num)===n):null;if(byNum)return byNum;
+  const d=item.invoice_date&&Date.parse(item.invoice_date);
+  return amt>0?QAP.rows.find(b=>vm(b)&&Math.abs(num(b.open_balance)-amt)<0.005&&(!d||!b.txn_date||Math.abs(Date.parse(b.txn_date)-d)<21*86400000))||null:null;
+}
+function qApNote(b){return`Old invoice: it's already in Accounts Payable as QuickBooks bill${b.num?" #"+b.num:""} from ${b.vendor}${b.txn_date?", dated "+qFmtDate(b.txn_date):""}, ${b.status==="open"?fmt(num(b.open_balance),2)+" still open":"already paid"}.`;}
 function qUpdateCount(){
   const el=document.getElementById("q-count");if(!el)return;
   const n=qWaiting().length;el.textContent=n?String(n):"";el.hidden=!n;
@@ -3897,6 +3912,7 @@ async function qInboxCheck(){
 function renderQueue(){
   if(VIEWER.isOps&&!FEED.rows&&!FEED.loading)feedLoad().then(()=>{if(currentTab==="invoice"&&invState.view==="queue"&&!qState.edit)renderQueue();});
   if(VIEWER.isOps&&!qInbox)qInboxStatus();
+  if(!QAP.rows)qApLoad();
   const m=document.getElementById("main-content");
   const pm=pmMode();
   const own=q=>STORE.projects.get(q.project_id)?.pm_id===pmId();
@@ -3944,14 +3960,14 @@ function renderQueue(){
       <b style="color:var(--text);font-family:var(--head);font-size:20px">${qState.filter==="waiting"?"Nothing waiting":"Nothing here yet"}</b>
       <p style="margin-top:4px">${qState.filter==="waiting"?"New invoices from the accounting inbox show up here, checked every hour on workdays.":""}</p></div></td></tr>`
     :rows.map(q=>{
-      const dup=q.status==="queued"&&qDupes(q).length;const qpo=q.po_id&&STORE.purchase_orders.get(q.po_id);
+      const dup=q.status==="queued"&&qDupes(q).length;const old=q.status==="queued"&&qApMatch(q);const qpo=q.po_id&&STORE.purchase_orders.get(q.po_id);
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
         ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
         ${qApr?`<td style="white-space:nowrap">${q.invoice_number?esc(q.invoice_number):'<span style="color:var(--text2)">—</span>'}</td>`:`<td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>`}
         <td><b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
         <td>${projName(q.project_id)}</td>
         <td>${codeName(q.cost_code_id)}</td>
-        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}</td>
+        <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}${old?`<small style="display:block;color:var(--red-text);font-weight:600" title="${esc(qApNote(old))}">Old invoice · in A/P</small>`:""}</td>
         ${qApr?"":`<td>${qConf(q.confidence)}</td>`}
         <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.filed_at?`<span class="pill">Filed</span> ${qFmtDate(q.filed_at)}`:q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
         ${qApr&&!qFil?`<td style="text-align:right">${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
@@ -3989,6 +4005,7 @@ function qReviewHTML(q){
   const can=open&&(VIEWER.isOps||((!q.project_id||qCanApprove(q))&&qCanApprove({...q,...e})&&(!e.split||(e.splits||[]).every(r=>!r.project_id||qCanApprove({project_id:r.project_id})))));
   const canAssign=open&&!can&&(VIEWER.role==="project_manager"||VIEWER.isOps)&&e.project_id&&e.project_id!==q.project_id;
   const dupes=open?qDupes({...q,...e}):[];
+  if(open&&!QAP.rows)qApLoad();const oldAp=open?qApMatch({...q,...e}):null;
   const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
   const dis=open?"":" disabled";
   const projOpts=adminOpt(e.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"&&p.id!==ADMIN_JOB),e.project_id);
@@ -4004,6 +4021,7 @@ function qReviewHTML(q){
         <button class="btn btn-sm" onclick="qState.selId=null;qState.edit=null;renderQueue()" aria-label="Close review"><i class="ti ti-x"></i></button></div>
       </div>
       <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>
+      ${oldAp?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Old invoice.</b> ${esc(qApNote(oldAp).replace(/^Old invoice: /,""))} Check before approving so it isn't paid twice.</div></div>`:""}
       ${dupes.length?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Possible duplicate.</b> ${dupes.slice(0,3).map(d=>`${esc(d.vendor)} ${d.invoice_number?"#"+esc(d.invoice_number):""} · ${fmt(num(d.amount),2)} · ${qFmtDate(d.invoice_date)}`).join("<br>")}</div></div>`:""}
       <div class="grid2">
         <div class="fw"><label class="lbl" for="qe-vendor">Vendor</label><input id="qe-vendor" data-vendor value="${esc(e.vendor)}"${dis} oninput="qState.edit.vendor=this.value"></div>
@@ -4184,6 +4202,7 @@ async function qApprove(id){
     if(!VIEWER.isOps&&splits.some(r=>!qCanApprove({project_id:r.project_id}))){qState.msg="!You can only split onto your own homes. Send the others to their PM or Operations.";renderQueue();return;}
   }else if(!e.cost_code_id){qState.msg="!Choose a cost code before approving.";renderQueue();return;}
   if(qDupes({...q,...e}).length&&!await uiConfirm("This looks like an invoice that's already saved. Approve it anyway?"))return;
+  {const old=qApMatch({...q,...e});if(old&&!await uiConfirm(qApNote(old)+" Approve it anyway?"))return;}
   const linkPO=e.po_mode==="link"?STORE.purchase_orders.get(e.po_id):null;
   if(e.po_mode==="link"&&!linkPO){qState.msg="!Choose the PO to link, or pick No PO.";renderQueue();return;}
   if(linkPO&&amount>poRemaining(linkPO)+0.005&&!await uiConfirm(`This invoice is ${fmt(amount-poRemaining(linkPO),2)} more than what's left on ${linkPO.po_number}. Approve it anyway?`))return;
