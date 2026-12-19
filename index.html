@@ -3960,7 +3960,7 @@ function renderQueue(){
       <i class="ti ti-inbox" style="font-size:34px;display:block;margin-bottom:8px"></i>
       <b style="color:var(--text);font-family:var(--head);font-size:20px">${qState.filter==="waiting"?"Nothing waiting":"Nothing here yet"}</b>
       <p style="margin-top:4px">${qState.filter==="waiting"?"New invoices from the accounting inbox show up here, checked every hour on workdays.":""}</p></div></td></tr>`
-    :rows.map(q=>{
+    :(qState.order=rows.map(r=>r.id),rows).map(q=>{
       const dup=q.status==="queued"&&qDupes(q).length;const old=q.status==="queued"&&qApMatch(q);const qpo=q.po_id&&STORE.purchase_orders.get(q.po_id);
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
         ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
@@ -4153,7 +4153,7 @@ async function qAssign(id){
   qState.busy=true;renderQueue();
   try{const {error}=await sb.rpc("bt_queue_assign",{p_id:id,p_job:e.project_id});if(error)throw error;
     await loadTable("inbox_queue");
-    qState.msg=`Sent to ${STORE.projects.get(e.project_id)?.pm_name||"Operations"} for ${STORE.projects.get(e.project_id)?.address||"that home"}.`;qState.selId=null;qState.edit=null;}
+    qGoNext(id,`Sent to ${STORE.projects.get(e.project_id)?.pm_name||"Operations"} for ${STORE.projects.get(e.project_id)?.address||"that home"}.`);}
   catch(err){qState.msg="!Couldn't send it: "+err.message;}
   qState.busy=false;renderQueue();
 }
@@ -4186,6 +4186,13 @@ async function qRenderFile(q){
   }catch(e){box.innerHTML=`<p style="color:var(--text2);text-align:center;padding:2rem">Couldn't show the invoice file. <a href="${url}" target="_blank" rel="noopener">Open it</a></p>`;}
 }
 
+// After approving or rejecting, open the next waiting bill in the list (as shown), instead of going back to the list.
+function qNextAfter(id){const ord=qState.order||[],i=ord.indexOf(id);
+  const ok=x=>{const q=STORE.inbox_queue.get(x);return q&&q.status==="queued"&&x!==id;};
+  return ord.slice(i+1).find(ok)||ord.slice(0,Math.max(0,i)).find(ok)||null;}
+function qGoNext(id,msg){const n=qNextAfter(id);qState.selId=null;qState.edit=null;qState.rejecting=false;
+  if(n){qOpen(n);qState.msg=msg+" Here's the next one.";setTimeout(()=>document.getElementById("q-review")?.scrollIntoView({block:"start",behavior:"smooth"}),50);}
+  else qState.msg=msg+(qState.filter==="waiting"||qState.filter==="mine"?" That was the last one.":"");}
 async function qApprove(id){
   const q=STORE.inbox_queue.get(id);const e=qState.edit;if(!q||!e)return;
   if(!qCanApprove({...q,...e})){qState.msg="!Only "+qWho({...q,...e})+" can approve this one.";renderQueue();return;}
@@ -4241,7 +4248,7 @@ async function qApprove(id){
     const poTxt=newPO?` Created ${newPO.po_number} for it.`:linkPO?` Linked to ${linkPO.po_number}.`:"";
     qState.msg=splits?`Approved ${e.vendor||"invoice"} for ${fmt(amount,2)}, split ${splits.length} ways across ${new Set(splits.map(r=>r.project_id)).size} home${new Set(splits.map(r=>r.project_id)).size>1?"s":""}.${poTxt} It's now in Accounts Payable.`
       :`Approved ${e.vendor||"invoice"} for ${fmt(amount,2)} on ${p?.address||"the home"}.${poTxt} It's now in Accounts Payable.`;
-    qState.selId=null;qState.edit=null;
+    qGoNext(id,qState.msg);
   }catch(err){qState.msg="!Couldn't approve: "+err.message;}
   qState.busy=false;renderQueue();
 }
@@ -4253,7 +4260,7 @@ async function qReject(id){
   qState.busy=true;renderQueue();
   try{
     await btWrite("inbox_queue",{...q,status:"rejected",reject_reason:reason,decided_by:VIEWER.id,decided_at:new Date().toISOString()});
-    qState.msg=`Rejected ${q.vendor||"the invoice"}.`;qState.selId=null;qState.edit=null;qState.rejecting=false;
+    qGoNext(id,`Rejected ${q.vendor||"the invoice"}.`);
   }catch(err){qState.msg="!Couldn't reject: "+err.message;}
   qState.busy=false;renderQueue();
 }
