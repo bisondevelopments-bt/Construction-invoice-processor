@@ -3880,6 +3880,13 @@ function qApMatch(item){
   return amt>0?QAP.rows.find(b=>vm(b)&&Math.abs(num(b.open_balance)-amt)<0.005&&(!d||!b.txn_date||Math.abs(Date.parse(b.txn_date)-d)<21*86400000))||null:null;
 }
 function qApNote(b){return`Old invoice: it's already in Accounts Payable as QuickBooks bill${b.num?" #"+b.num:""} from ${b.vendor}${b.txn_date?", dated "+qFmtDate(b.txn_date):""}, ${b.status==="open"?fmt(num(b.open_balance),2)+" still open":"already paid"}.`;}
+// Searchable cost code box: type part of the name or number ("flo", "3101") and pick from the list.
+const qCodeLabel=c=>c?(c.code?c.code+" ":"")+c.name:"";
+function qCodeFind(v){v=String(v||"").trim().toLowerCase();if(!v)return null;
+  const all=DB.codes,ex=all.find(c=>qCodeLabel(c).toLowerCase()===v||String(c.code).toLowerCase()===v||c.name.toLowerCase()===v);if(ex)return ex;
+  const m=all.filter(c=>qCodeLabel(c).toLowerCase().includes(v));return m.length===1?m[0]:null;}
+function qCodesList(cat){const list=cat?DB.codes.filter(c=>c.category_id===cat):DB.codes;
+  return`<datalist id="qe-codes">${list.map(c=>`<option value="${esc(qCodeLabel(c))}">`).join("")}</datalist>`;}
 function qUpdateCount(){
   const el=document.getElementById("q-count");if(!el)return;
   const n=qWaiting().length;el.textContent=n?String(n):"";el.hidden=!n;
@@ -4024,7 +4031,7 @@ function qReviewHTML(q){
         <div style="display:flex;gap:6px;flex-shrink:0">${q.status==="approved"&&!q.filed_at&&qCanFile()?`<button class="btn btn-sm btn-primary" onclick="qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:q.filed_at&&qCanFile()?`<button class="btn btn-sm" onclick="qFile('${esc(q.id)}',true)">Move back to Approved</button>`:""}
         <button class="btn btn-sm" onclick="qState.selId=null;qState.edit=null;renderQueue()" aria-label="Close review"><i class="ti ti-x"></i></button></div>
       </div>
-      <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>
+      <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>${open?qCodesList(e.split?"":e.cat_id):""}
       ${q.doc_kind==="payment"?`<div class="alert alert-info" style="margin:0"><i class="ti ti-circle-check"></i><div><b>Paid confirmation, not a bill.</b> This confirms a payment on a bill Bison already had${q.invoice_number?` (invoice ${esc(q.invoice_number)})`:""}. Approving it would count the cost twice. Reject it with "Paid confirmation", or keep it only as a record.</div></div>`:""}
       ${oldAp?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Old invoice.</b> ${esc(qApNote(oldAp).replace(/^Old invoice: /,""))} Check before approving so it isn't paid twice.</div></div>`:""}
       ${dupes.length?`<div class="alert alert-err" style="margin:0"><i class="ti ti-alert-triangle"></i><div><b>Possible duplicate.</b> ${dupes.slice(0,3).map(d=>`${esc(d.vendor)} ${d.invoice_number?"#"+esc(d.invoice_number):""} · ${fmt(num(d.amount),2)} · ${qFmtDate(d.invoice_date)}`).join("<br>")}</div></div>`:""}
@@ -4036,7 +4043,7 @@ function qReviewHTML(q){
         <div class="fw"><label class="lbl" for="qe-amt">Amount</label><input id="qe-amt" type="number" step="0.01" inputmode="decimal" value="${esc(e.amount)}"${dis} oninput="qState.edit.amount=this.value"></div>
         ${e.split?"":`<div class="fw"><label class="lbl" for="qe-proj">Home</label><select id="qe-proj"${dis} onchange="qState.edit.project_id=this.value;renderQueue()"><option value="">Choose a home</option>${projOpts}</select></div>`}
         ${e.split?"":`<div class="fw"><label class="lbl" for="qe-cat">Category</label><select id="qe-cat"${dis} onchange="qState.edit.cat_id=this.value;qState.edit.cost_code_id='';renderQueue()"><option value="">All categories</option>${DB.categories.map(c=>`<option value="${esc(c.id)}"${c.id===e.cat_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>`}
-        ${e.split?"":`<div class="fw"><label class="lbl" for="qe-code">Cost code</label><select id="qe-code"${dis} onchange="qState.edit.cost_code_id=this.value;const c=DB.codes.find(x=>x.id===this.value);if(c)qState.edit.cat_id=c.category_id;renderQueue()"><option value="">Choose a cost code</option>${codes.map(c=>`<option value="${esc(c.id)}"${c.id===e.cost_code_id?" selected":""}>${esc(c.code+" "+c.name)}</option>`).join("")}</select></div>`}
+        ${e.split?"":`<div class="fw"><label class="lbl" for="qe-code">Cost code</label><input id="qe-code" list="qe-codes"${dis} autocomplete="off" placeholder="Type to search, like flo or 3101" value="${esc(qCodeLabel(DB.codes.find(x=>x.id===e.cost_code_id)))}" onfocus="this.select()" onchange="const c=qCodeFind(this.value);if(c){qState.edit.cost_code_id=c.id;qState.edit.cat_id=c.category_id;renderQueue();}else{this.style.borderColor=this.value.trim()?'var(--red)':'';if(!this.value.trim()){qState.edit.cost_code_id='';}}"></div>`}
       </div>
       ${qSplitHTML(q,e,open,projOpts)}
       ${qPOSectionHTML(q,e,open)}
@@ -4086,7 +4093,7 @@ function qSplitHTML(q,e,open,projOpts){
           :`<input type="number" step="0.01" inputmode="decimal" value="${esc(r.amount??"")}" placeholder="Amount"${d} oninput="qState.edit.splits[${i}].amount=this.value;qSplitTotals()" style="width:120px;font-weight:600">`}
           ${open&&rows.length>2?`<button class="btn btn-sm" title="Remove this split" aria-label="Remove this split" onclick="qSplitRemove(${i})"><i class="ti ti-x"></i></button>`:""}</div>
         <div style="display:flex;gap:6px"><select${d} onchange="qState.edit.splits[${i}].project_id=this.value;if(${i}===0)qState.edit.project_id=this.value;renderQueue()" style="flex:1"><option value="">Choose a home</option>${homeOpts(r.project_id)}</select>
-          <select${d} onchange="qState.edit.splits[${i}].cost_code_id=this.value" style="flex:1"><option value="">Choose a cost code</option>${codeOpts(r.cost_code_id)}</select></div>
+          <input${d} list="qe-codes" autocomplete="off" placeholder="Type to search cost codes" style="flex:1" value="${esc(qCodeLabel(DB.codes.find(x=>x.id===r.cost_code_id)))}" onfocus="this.select()" onchange="const c=qCodeFind(this.value);if(c){qState.edit.splits[${i}].cost_code_id=c.id;this.value=qCodeLabel(c);this.style.borderColor='';}else{this.style.borderColor=this.value.trim()?'var(--red)':'';if(!this.value.trim())qState.edit.splits[${i}].cost_code_id='';}"></div>
       </div>`).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         ${open?`<button class="btn btn-sm" onclick="qSplitAdd()"><i class="ti ti-plus"></i> ${by==="even"?"Add a home":"Add a split"}</button>`:"<span></span>"}
