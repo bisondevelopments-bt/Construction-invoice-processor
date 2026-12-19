@@ -3994,7 +3994,7 @@ function qOpen(id){
       e.splits=e.splits.map((r,i)=>({...r,amount:amts[i],pct:Math.round(10000/sh.length)/100}));}
   }
   const sug=q.po_id?{po:STORE.purchase_orders.get(q.po_id),why:"Linked earlier."}:qSuggestPO(q);
-  if(sug&&sug.po){qState.edit.po_mode="link";qState.edit.po_id=sug.po.id;qState.edit.po_why=sug.why;}
+  if(sug&&sug.po){qState.edit.po_mode="link";qLinkPO(sug.po.id);qState.edit.po_why=sug.why;}
   renderQueue();
   document.getElementById("q-review")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
@@ -4684,8 +4684,12 @@ function qLinkPO(id){
   const e=qState.edit;if(!e)return;e.po_id=id||null;const po=id&&STORE.purchase_orders.get(id);if(!po)return;
   const homes=po.split_job_ids?.length>1?po.split_job_ids:null;
   if(homes&&!e.split){e.project_id=homes[0];e.split=true;e.split_by="even";e.splits=homes.map(h=>({...qSplitBlank(e),project_id:h,cost_code_id:e.cost_code_id||po.cost_code_id||""}));qSplitEven(homes.length);return;}
-  if(!e.project_id||(e.project_id!==po.project_id&&!e.split))e.project_id=po.project_id;
-  if(!e.cost_code_id&&po.cost_code_id)e.cost_code_id=po.cost_code_id;
+  // the PO says which home (and cost code) it's for, so it wins over Claude's guess
+  if(!e.split&&po.project_id)e.project_id=po.project_id;
+  if(po.cost_code_id){e.cost_code_id=po.cost_code_id;const c=STORE.cost_codes.get(po.cost_code_id);if(c)e.cat_id=c.category_id;}
+  if(e.split&&Array.isArray(e.splits))e.splits.forEach(r=>{if(!r.cost_code_id&&po.cost_code_id)r.cost_code_id=po.cost_code_id;});
+  if(!String(e.notes||"").includes(po.po_number)){const who=po.requested_by&&PEOPLE.get(po.requested_by)?.name;
+    e.notes=[e.notes,`PO ${po.po_number}${po.reason&&po.reason!=="Field purchase"?": "+po.reason:""}${who?` (requested by ${who})`:""}`].filter(Boolean).join(" · ");}
 }
 // Find the PO an incoming invoice most likely belongs to.
 function qSuggestPO(item){
