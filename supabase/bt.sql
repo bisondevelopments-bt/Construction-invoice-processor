@@ -1841,3 +1841,6 @@ begin
     end if;
   end loop;
 end $$;
+
+-- What the billing inbox reader thinks a document is: invoice, receipt, payment (a paid confirmation for a bill we already have), credit.
+alter table public.bt_inbox_queue add column if not exists doc_kind text;

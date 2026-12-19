@@ -54,14 +54,14 @@ File name: ${file.name}
 <email_text>${String(email.text || "").slice(0, 1500)}</email_text>
 
 Return ONLY a JSON object, no markdown:
-{"docType":"invoice | receipt | credit | statement | quote | other",
+{"docType":"invoice | receipt | payment | credit | statement | quote | other",
 "vendor":"the company billing Bison","invoiceNumber":"string or null","poNumber":"the customer PO number printed on it, or null",
 "invoiceDate":"YYYY-MM-DD or null","dueDate":"YYYY-MM-DD or null","totalAmount":number,
 "home":"exactly one of: ${homes.join(" | ")} — or null if it doesn't clearly name one of these (job name, address or lot)",
 "costCode":"exactly one of: ${codes.join(" | ")} — or null",
 "lineItems":[{"description":"string","amount":number}],"confidence":"high | medium | low",
 "reason":"one or two plain sentences: which home and cost code you picked and what on the document made you pick them"}
-An invoice or bill asks Bison to pay; a receipt shows something already paid; a statement only lists other invoices.`;
+An invoice or bill asks Bison to pay; a receipt is a store or point-of-sale receipt for something bought and paid for on the spot; a payment is a confirmation that Bison PAID an invoice or bill it already had (for example "Thank you for your payment", "Payment received", "Payment confirmation", an autopay, ACH, card or check payment notice, or an invoice stamped PAID with nothing due) — call it payment even if it shows an invoice number and amount, and put the paid invoice's number in invoiceNumber and the amount paid in totalAmount; a statement only lists other invoices.`;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
@@ -142,7 +142,7 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
           try { d = await readWithClaude({ type: w.type, bytes, name: name2 }, email, homes, codeLabels); }
           catch (e) { notes.push(`${name}: ${(e as Error).message}`); more = true; break; } // try this email again next run
           const kind = String(d.docType || "").toLowerCase();
-          if (!["invoice", "receipt", "credit"].includes(kind)) { skipped++; notes.push(`Skipped ${name} (${kind || "not an invoice"}) from ${from}`); continue; }
+          if (!["invoice", "receipt", "payment", "credit"].includes(kind)) { skipped++; notes.push(`Skipped ${name} (${kind || "not an invoice"}) from ${from}`); continue; }
           const path = `bt/${crypto.randomUUID()}.${extOf(name2, w.type)}`;
           const up = await sb.storage.from("documents").upload(path, bytes, { contentType: w.type, upsert: false });
           if (up.error) throw up.error;
@@ -161,6 +161,7 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
           const extra: string[] = [];
           if (kind === "receipt") extra.push("This looks like a receipt (already paid).");
           if (kind === "credit") extra.push("This looks like a credit memo.");
+          if (kind === "payment") extra.push("Paid confirmation: this confirms a payment on a bill Bison already had. It isn't a new bill, so don't approve it for payment.");
           if (d.invoiceNumber && d.vendor) {
             const { data: same } = await sb.from("bt_invoices").select("id,invoice_date,amount").ilike("vendor", String(d.vendor)).eq("invoice_number", String(d.invoiceNumber)).limit(1);
             if (same?.length) extra.push(`Possible duplicate: invoice ${d.invoiceNumber} from ${d.vendor} is already in BuildTrack.`);
@@ -185,7 +186,7 @@ async function runLocked(trigger: string, sb: Row, st: Row, save: (o: Row) => Pr
             amount, job_id: job?.id || null, cost_code_id: cc?.id || null, po_id: po?.id || null,
             line_items: Array.isArray(d.lineItems) ? d.lineItems.slice(0, 60).map((l: Row) => ({ description: String(l.description || "").slice(0, 300), amount: money(l.amount) })) : [],
             confidence: ["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium",
-            reason: String(d.reason || "").slice(0, 600) || null, notes: extra.join(" ") || null,
+            reason: String(d.reason || "").slice(0, 600) || null, notes: extra.join(" ") || null, doc_kind: kind,
           });
           if (ins.error) throw ins.error;
           added++;
