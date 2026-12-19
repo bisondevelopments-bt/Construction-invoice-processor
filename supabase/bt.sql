@@ -963,6 +963,9 @@ alter table public.bt_inbox_queue add column if not exists cleared_at timestampt
 -- and accounting approve on it (no PM).
 insert into public.jobs (id, name, stage) values ('admin', 'Administrative (not a home)', 'archived')
 on conflict (id) do nothing;
+-- "Tools (not a home)": tools and equipment bought for the company, not one home. Same rules as Administrative.
+insert into public.jobs (id, name, stage) values ('tools', 'Tools (not a home)', 'archived')
+on conflict (id) do nothing;
 
 -------------------------------------------------------------------------------
 -- Uncategorized bank and card activity: the rows waiting "For review" in QuickBooks' bank feeds.

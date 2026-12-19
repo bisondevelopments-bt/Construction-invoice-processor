@@ -177,7 +177,8 @@ function render(){
     ${S.rkind==="Fuel"?"":`
     <div><label>Which home?<span style="color:#F5B700;font-weight:700"> *</span> <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
       <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
-      <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button></div>
+      <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button>
+      <button type="button" class="home shop ${on("tools")?"on":""}" aria-pressed="${on("tools")}" onclick="pick('tools')"><span class="chk">${on("tools")?"✓":""}</span>Tools (not for one home)</button></div>
       ${S.homes_on.length>1?`<p class="split">Split evenly between ${S.homes_on.length} homes${num(S.amount)?` · about ${money(num(S.amount)/S.homes_on.length)} each`:""}</p>`:""}</div>
 
 `}
@@ -252,7 +253,7 @@ function keep(el){const p=el.selectionStart;render();const n=$("find");if(n){n.f
 function pick(id){
   const h=S.homes_on;
   if(h.includes(id))S.homes_on=h.filter(x=>x!==id);
-  else S.homes_on=id==="shop"?["shop"]:h.filter(x=>x!=="shop").concat(id);
+  else S.homes_on=id==="shop"||id==="tools"?[id]:h.filter(x=>x!=="shop"&&x!=="tools").concat(id);
   S.msg="";const y=window.scrollY,l=document.querySelector(".homes"),ly=l?l.scrollTop:0;render();window.scrollTo(0,y);const n=document.querySelector(".homes");if(n)n.scrollTop=ly;
 }
 function num(v){const n=parseFloat(String(v??"").replace(/[$,]/g,""));return isFinite(n)?n:0;}
@@ -275,7 +276,7 @@ async function send(){
   if(S.reading){S.msg="Still reading the receipt. One second.";render();return;}
   if(!S.vendor.trim()){S.msg="Enter the store.";render();return;}
   if(S.rkind==="Fuel"){if(S.truck.trim().length<2){S.msg="Say which truck.";render();return;}S.homes_on=["shop"];S.note="Truck fuel: "+S.truck.trim();}
-  if(!S.homes_on.length){S.msg="Pick the home it's for (or Shop / office).";render();return;}
+  if(!S.homes_on.length){S.msg="Pick the home it's for (or Administrative or Tools).";render();return;}
   if(S.note.trim().length<3){S.msg="Say what it was for, like \"porch lumber\".";render();return;}
   const ids=S.homes_on.filter(x=>x!=="shop");
   S.busy=true;S.msg="";render();

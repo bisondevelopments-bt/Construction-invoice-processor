@@ -405,6 +405,9 @@ const canvasToBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",0.88));
 let DB={projects:[],categories:[],codes:[],loaded:false};
 // Office / overhead invoices that aren't billed to a home go on the "Administrative" bucket (a jobs row with id "admin").
 const ADMIN_JOB="admin",ADMIN_LABEL="Administrative (not a home)";
+// "Tools" works the same way: tools and equipment that aren't for one home (a jobs row with id "tools").
+const TOOLS_JOB="tools",TOOLS_LABEL="Tools (not a home)";
+const NONHOME=id=>id===ADMIN_JOB||id===TOOLS_JOB;
 // Who sent an invoice or receipt in: the person who uploaded or texted it, or the email sender's name.
 function qSender(q){const p=q.submitted_by&&PEOPLE.get(q.submitted_by);if(p)return{name:p.name};
   const f=String(q.source?.from||"").trim();if(!f)return{name:""};
@@ -415,12 +418,12 @@ function homeOpts(list,sel,withCode){
   const sub=p=>String(p.buyer_name||p.subdivision||"").trim();
   const key=p=>{const a=String(p.address||"");const m=a.match(/^\s*(\d+)\s+(.*)$/);return m?[m[2].toLowerCase(),+m[1]]:[a.toLowerCase(),0];};
   const groups=new Map();
-  for(const p of (list||[]).filter(p=>p&&p.id!==ADMIN_JOB)){const g=sub(p)||"Scattered lots";if(!groups.has(g))groups.set(g,[]);groups.get(g).push(p);}
+  for(const p of (list||[]).filter(p=>p&&!NONHOME(p.id))){const g=sub(p)||"Scattered lots";if(!groups.has(g))groups.set(g,[]);groups.get(g).push(p);}
   const names=[...groups.keys()].sort((a,b)=>(a==="Scattered lots")-(b==="Scattered lots")||a.localeCompare(b));
   return names.map(g=>`<optgroup label="${esc(g)}">${groups.get(g).sort((a,b)=>{const x=key(a),y=key(b);return x[0].localeCompare(y[0])||x[1]-y[1];})
     .map(p=>`<option value="${esc(p.id)}"${p.id===sel?" selected":""}>${withCode&&jobCode(p.id)?esc(jobCode(p.id))+" · ":""}${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("")}</optgroup>`).join("");
 }
-const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option>`;
+const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option><option value="${TOOLS_JOB}"${sel===TOOLS_JOB?" selected":""}>${TOOLS_LABEL}</option>`;
 
 async function loadRef(){
   const[proj,cats,codes]=await Promise.all([
@@ -3156,7 +3159,7 @@ function coGo(n){const e=CO.edit;if(n>e.step){for(let i=e.step;i<n;i++){const m=
 async function coClose(){if(!await uiConfirm("Close without saving? Use Save draft to keep it.",false))return;CO.edit=null;CO.msg="";coRender();}
 function coEditHTML(){
   const e=CO.edit;e.step=e.step||1;
-  const homes=DB.projects.filter(p=>p.id!==ADMIN_JOB&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
+  const homes=DB.projects.filter(p=>!NONHOME(p.id)&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
   const inp=(k,ph,type="text")=>`<input type="${type}" value="${esc(e[k]??"")}" placeholder="${ph}" oninput="CO.edit.${k}=this.value">`;
   const th=t=>`<th style="padding:6px 6px;text-align:left;font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em">${t}</th>`;
   let body="";
@@ -4009,7 +4012,7 @@ function qReviewHTML(q){
   if(open&&!QAP.rows)qApLoad();const oldAp=open?qApMatch({...q,...e}):null;
   const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
   const dis=open?"":" disabled";
-  const projOpts=adminOpt(e.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"&&p.id!==ADMIN_JOB),e.project_id);
+  const projOpts=adminOpt(e.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"&&!NONHOME(p.id)),e.project_id);
   return`
   <div class="q-review card" id="q-review">
     <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(qFileName(q))}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
@@ -4492,7 +4495,7 @@ let JOB_CODES=new Map();
 async function loadJobCodes(){try{const {data}=await sb.from("bt_job_codes").select("job_id,street_code,street_seq");JOB_CODES=new Map((data||[]).map(r=>[String(r.job_id),r.street_code+String(r.street_seq).padStart(2,"0")]));}catch(_){}}
 const jobCode=id=>JOB_CODES.get(String(id))||"";
 function poFormHTML(f,ns){
-  const projOpts=homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"),f.project_id,true);
+  const projOpts=adminOpt(f.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"),f.project_id,true);
   const jc=f.project_id?jobCode(f.project_id):"";
   const total=(f.lines||[]).reduce((s,l)=>s+num(l.amount),0);
   return`
@@ -5374,7 +5377,7 @@ function buildDraws(){
       <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="dr-what" placeholder="e.g. Draw #3 - framing"></div>
         <div class="fw"><label class="lbl">How much *</label><input id="dr-amt" inputmode="decimal" placeholder="0.00"></div>
         <div class="fw"><label class="lbl">What day *</label><input id="dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
-        <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>p.id!==ADMIN_JOB),DR.home)}</select></div></div>
+        <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>!NONHOME(p.id)),DR.home)}</select></div></div>
       <div class="fw"><label class="lbl">Note</label><input id="dr-note" placeholder="Optional"></div>
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="drAdd()">Save draw</button><button class="btn" onclick="DR.adding=false;buildDraws()">Cancel</button></div></div>`:""}
     ${drReadyHTML()}
