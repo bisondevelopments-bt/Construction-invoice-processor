@@ -407,7 +407,9 @@ let DB={projects:[],categories:[],codes:[],loaded:false};
 const ADMIN_JOB="admin",ADMIN_LABEL="Administrative (not a home)";
 // "Tools" works the same way: tools and equipment that aren't for one home (a jobs row with id "tools").
 const TOOLS_JOB="tools",TOOLS_LABEL="Tools (not a home)";
-const NONHOME=id=>id===ADMIN_JOB||id===TOOLS_JOB;
+// "Warranty": warranty work and parts after a home is sold (a jobs row with id "warranty").
+const WARRANTY_JOB="warranty",WARRANTY_LABEL="Warranty (not a home)";
+const NONHOME=id=>id===ADMIN_JOB||id===TOOLS_JOB||id===WARRANTY_JOB;
 // Who sent an invoice or receipt in: the person who uploaded or texted it, or the email sender's name.
 function qSender(q){const p=q.submitted_by&&PEOPLE.get(q.submitted_by);if(p)return{name:p.name};
   const f=String(q.source?.from||"").trim();if(!f)return{name:""};
@@ -423,7 +425,7 @@ function homeOpts(list,sel,withCode){
   return names.map(g=>`<optgroup label="${esc(g)}">${groups.get(g).sort((a,b)=>{const x=key(a),y=key(b);return x[0].localeCompare(y[0])||x[1]-y[1];})
     .map(p=>`<option value="${esc(p.id)}"${p.id===sel?" selected":""}>${withCode&&jobCode(p.id)?esc(jobCode(p.id))+" · ":""}${esc(p.address)}${p.is_test?" (test)":""}</option>`).join("")}</optgroup>`).join("");
 }
-const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option><option value="${TOOLS_JOB}"${sel===TOOLS_JOB?" selected":""}>${TOOLS_LABEL}</option>`;
+const adminOpt=sel=>`<option value="${ADMIN_JOB}"${sel===ADMIN_JOB?" selected":""}>${ADMIN_LABEL}</option><option value="${TOOLS_JOB}"${sel===TOOLS_JOB?" selected":""}>${TOOLS_LABEL}</option><option value="${WARRANTY_JOB}"${sel===WARRANTY_JOB?" selected":""}>${WARRANTY_LABEL}</option>`;
 
 async function loadRef(){
   const[proj,cats,codes]=await Promise.all([
