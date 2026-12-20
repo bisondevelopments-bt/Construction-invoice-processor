@@ -4210,12 +4210,14 @@ async function qApprove(id){
   // split: the homes are picked in the split rows; the first one is the invoice's main home
   if(e.split&&(e.splits||[]).some(r=>r.project_id))e.project_id=(e.splits.find(r=>r.project_id)).project_id;
   if(!e.project_id){qState.msg=e.split?"!Pick a home on each split before approving.":"!Choose a home before approving.";renderQueue();return;}
-  if(!(amount>0)){qState.msg="!Enter the invoice amount before approving.";renderQueue();return;}
-  const splits=e.split?(e.splits||[]).map(r=>({...r,amount:parseFloat(r.amount)})).filter(r=>r.amount>0||r.project_id||r.cost_code_id):null;
+  // Credits (returns, credit memos) are negative amounts; only an empty or zero amount is missing.
+  if(!Number.isFinite(amount)||Math.abs(amount)<0.005){qState.msg="!Enter the invoice amount before approving. For a credit, enter it as a negative number.";renderQueue();return;}
+  if(amount<0&&e.po_mode==="create"){qState.msg="!A credit can't make a new PO. Link the PO it was bought on, or choose No PO.";renderQueue();return;}
+  const splits=e.split?(e.splits||[]).map(r=>({...r,amount:parseFloat(r.amount)})).filter(r=>(Number.isFinite(r.amount)&&r.amount!==0)||r.project_id||r.cost_code_id):null;
   if(splits){
     if(splits.length<2){qState.msg="!Add at least two splits, or turn split off.";renderQueue();return;}
     if(e.split_by==="pct"&&Math.abs(e.splits.reduce((t,r)=>t+(parseFloat(r.pct)||0),0)-100)>0.01){qState.msg="!The percents need to add up to 100%.";renderQueue();return;}
-    if(splits.some(r=>!r.project_id||!r.cost_code_id||!(r.amount>0))){qState.msg="!Each split needs a home, a cost code and an amount.";renderQueue();return;}
+    if(splits.some(r=>!r.project_id||!r.cost_code_id||!Number.isFinite(r.amount)||r.amount===0)){qState.msg="!Each split needs a home, a cost code and an amount.";renderQueue();return;}
     const sum=splits.reduce((t,r)=>t+r.amount,0);
     if(Math.abs(sum-amount)>0.01){qState.msg=`!The splits add up to ${fmt(sum,2)}, but the invoice is ${fmt(amount,2)}. Make them match.`;renderQueue();return;}
     if(!VIEWER.isOps&&splits.some(r=>!qCanApprove({project_id:r.project_id}))){qState.msg="!You can only split onto your own homes. Send the others to their PM or Operations.";renderQueue();return;}
