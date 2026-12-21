@@ -1850,3 +1850,22 @@ end $$;
 
 -- What the billing inbox reader thinks a document is: invoice, receipt, payment (a paid confirmation for a bill we already have), credit.
 alter table public.bt_inbox_queue add column if not exists doc_kind text;
+
+-- ── Lender on each draw ──
+-- The lender is set once per home in the Job Tracker's Setup File (jt_job_details.data.setup.info.lender).
+-- Every new draw fills it in by itself: from the setup file, else from that home's last draw.
+alter table public.bt_draws add column if not exists lender text;
+create or replace function public.bt_job_lender(p_job text) returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+    nullif(trim((select d.data->'setup'->'info'->>'lender' from public.jt_job_details d where d.job_id = p_job)), ''),
+    (select x.lender from public.bt_draws x where x.job_id = p_job and x.lender is not null and x.voided_at is null order by x.draw_date desc, x.created_at desc limit 1));
+$$;
+grant execute on function public.bt_job_lender(text) to authenticated, service_role;
+create or replace function public.bt_draws_fill_lender() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if nullif(trim(coalesce(new.lender, '')), '') is null then new.lender := public.bt_job_lender(new.job_id); end if;
+  return new;
+end $$;
+drop trigger if exists bt_draws_fill_lender on public.bt_draws;
+create trigger bt_draws_fill_lender before insert on public.bt_draws for each row execute function public.bt_draws_fill_lender();
