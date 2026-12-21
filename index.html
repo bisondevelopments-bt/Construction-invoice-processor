@@ -2161,7 +2161,7 @@ async function loadAllProjects(){
 // PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
 // ─────────────────────────────────────────────────────────────────────────────
 const PD={id:null,data:null,tab:"codes",open:{}};
-function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};renderProjDetail();}
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};PD.drawForm=null;renderProjDetail();}
 const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
 // One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
 // Budget on top (yellow), actual right under it (green while under, red once over), both on the same scale.
@@ -2223,7 +2223,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["codes","By cost code"],["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})`]];
+  const tabs=[["codes","By cost code"],["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
@@ -2249,11 +2249,11 @@ function buildProjDetail(){
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every bill, check, card charge and credit QuickBooks has on this home, plus crew payroll (one line per pay date: wages and employer taxes). Month-end entries that only move these costs into the home's account are left out, so nothing is counted twice. Loaded ${all[0]?.loaded_at?new Date(all[0].loaded_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}.</p>`;
   }else if(PD.tab==="draws"){
     const dt=D.draws.reduce((t,r)=>t+num(r.amount),0);
-    body=D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
+    body=pdReadyHTML(D.job?.id||PD.id)+(D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
       ${D.draws.map(r=>`<tr style="border-bottom:1px solid var(--border)">${td(new Date(r.draw_date+"T12:00").toLocaleDateString(),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.description))}${td(esc(r.note||""),"","color:var(--text2)")}${td(fmt(r.amount,2),1,"font-weight:600")}${td(esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—"),"","color:var(--text2)")}</tr>`).join("")}
       <tr style="background:var(--bg2)">${td("<b>Total drawn</b>")}<td></td><td></td>${td(`<b>${fmt(dt,2)}</b>`,1)}<td></td></tr></tbody></table>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Drawn so far vs spent in QuickBooks: <b>${fmt(dt)}</b> drawn · <b>${fmt(qbTotal)}</b> spent.</p>`
-      :`<div style="padding:16px;color:var(--text2);font-size:13px">No draws recorded for this home yet. They're added from the draw link or on the Draws page.</div>`;
+      :`<div style="padding:16px;color:var(--text2);font-size:13px">No draws recorded for this home yet.</div>`);
   }else if(PD.tab==="qb"){
     const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
     const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
@@ -5438,19 +5438,23 @@ async function drCopy(t){try{await navigator.clipboard.writeText(drUrl(t));DR.ms
 function drText(id,t){const p=PEOPLE.get(id);const first=(p?.goes_by||String(p?.name||"").split(/\s+/)[0]);
   const body=`Hey ${first}, here's your Bison draw link. Open it to record a draw (what, how much, what day, which home). Save it to your home screen so it's one tap: ${drUrl(t)}`;
   location.href=`sms:${p?.phone?encodeURIComponent(p.phone):""}${/iPhone|iPad|Mac/.test(navigator.userAgent)?"&":"?"}body=${encodeURIComponent(body)}`;}
+// Save one draw (and mark any "ready to draw" lines it covers as drawn). Returns "" or an error message.
+async function drSave({job,amount,date,what,note,lines}){
+  if(String(what||"").trim().length<2)return"Say what was drawn.";
+  if(!amount)return"Enter the amount.";
+  if(!date||!job)return"Pick the day and the home.";
+  const {data:dd,error}=await sb.from("bt_draws").insert({job_id:job,amount,draw_date:date,description:what.trim(),note:note||null,channel:"app",submitted_by:VIEWER.id,created_by:VIEWER.id}).select("id").single();
+  if(error)return error.message;
+  if(lines&&lines.length){const {error:e2}=await sb.from("bt_draw_lines").insert(lines.map(r=>({draw_id:dd.id,job_id:job,cost_code_id:r.cost_code_id,pct:r.pct,amount:r.amount})));
+    if(e2)return"Draw saved, but the lines couldn't be marked as drawn: "+e2.message;}
+  return"";}
 async function drAdd(){
   const v=id=>document.getElementById(id)?.value.trim()||"";
   const amount=Math.round(Number(v("dr-amt").replace(/[$,\s]/g,""))*100)/100;
-  if(v("dr-what").length<2){DR.msg="!Say what was drawn.";return buildDraws();}
-  if(!amount){DR.msg="!Enter the amount.";return buildDraws();}
-  if(!v("dr-date")||!v("dr-job")){DR.msg="!Pick the day and the home.";return buildDraws();}
-  const {data:dd,error}=await sb.from("bt_draws").insert({job_id:v("dr-job"),amount,draw_date:v("dr-date"),description:v("dr-what"),note:v("dr-note")||null,channel:"app",submitted_by:VIEWER.id,created_by:VIEWER.id}).select("id").single();
-  if(error){DR.msg="!"+error.message;return buildDraws();}
-  // lines picked from "Ready to draw" are marked as drawn, so they don't show up again
-  let lnote="";const L=DR.lines&&DR.lines.job===v("dr-job")?DR.lines.rows:[];
-  if(L.length){const {error:e2}=await sb.from("bt_draw_lines").insert(L.map(r=>({draw_id:dd.id,job_id:v("dr-job"),cost_code_id:r.cost_code_id,pct:r.pct,amount:r.amount})));
-    if(e2)lnote=" But the lines couldn't be marked as drawn: "+e2.message;}
-  DR.adding=false;DR.lines=null;DR.msg=(lnote?"!":"")+"Draw saved."+lnote;await renderDraws();}
+  const L=DR.lines&&DR.lines.job===v("dr-job")?DR.lines.rows:[];
+  const err=await drSave({job:v("dr-job"),amount,date:v("dr-date"),what:v("dr-what"),note:v("dr-note"),lines:L});
+  if(err&&!err.startsWith("Draw saved")){DR.msg="!"+err;return buildDraws();}
+  DR.adding=false;DR.lines=null;DR.msg=err?"!"+err:"Draw saved.";await renderDraws();}
 async function drVoid(id){const r=DR.rows.find(x=>x.id===id);if(!r)return;
   if(!await uiConfirm(`Void the ${fmt(r.amount,2)} draw on ${new Date(r.draw_date+"T12:00").toLocaleDateString()}? It stays on record, crossed out.`))return;
   const {error}=await sb.from("bt_draws").update({voided_at:new Date().toISOString(),voided_by:VIEWER.id}).eq("id",id);
@@ -5465,32 +5469,61 @@ const wkPct=n=>(Math.round(num(n)*10)/10)+"%";
 function drReadyHTML(){
   if(!(VIEWER.isOps||VIEWER.role==="accounting"))return"";
   if(DR.ready===null)return`<div class="card" style="margin-bottom:14px;color:var(--text2);font-size:13px">Ready to draw isn't set up yet.</div>`;
-  const byJob=new Map();DR.ready.forEach(r=>{if(!byJob.has(r.job_id))byJob.set(r.job_id,[]);byJob.get(r.job_id).push(r);});
+  const byJob=new Map();DR.ready.filter(r=>num(r.ready_amount)>0).forEach(r=>{if(!byJob.has(r.job_id))byJob.set(r.job_id,[]);byJob.get(r.job_id).push(r);});
   const homes=[...byJob.entries()].map(([id,rows])=>({id,rows,name:DB.projects.find(p=>p.id===id)?.address||id,amt:rows.reduce((t,r)=>t+num(r.ready_amount),0)}))
     .filter(h=>!DR.home||h.id===DR.home).sort((a,b)=>b.amt-a.amt);
   const total=homes.reduce((t,h)=>t+h.amt,0);
-  const th=(t,r)=>`<th style="padding:6px 8px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap">${t}</th>`;
   return`<div class="card" style="margin-bottom:14px;padding:0;overflow:hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)">
-      <div><p class="section-label" style="margin:0">Ready to draw</p><p style="font-size:12px;color:var(--text2);margin:2px 0 0">Work checked off in the Job Tracker that hasn't been drawn yet. Updates live.</p></div>
+      <div><p class="section-label" style="margin:0">Pending draws</p><p style="font-size:12px;color:var(--text2);margin:2px 0 0">Work checked off in the Job Tracker that hasn't been drawn yet. Click a home to see the lines.</p></div>
       <b style="font-size:18px">${fmt(total,2)}</b></div>
-    ${homes.length?homes.map(h=>{const open=DR.openReady[h.id]!==false,pick=DR.pick[h.id]||(DR.pick[h.id]={});
-      const sel=h.rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);
-      return`<div style="border-bottom:1px solid var(--border)">
-        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap;cursor:pointer" onclick="DR.openReady['${h.id}']=${!open};buildDraws()">
-          <i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3)"></i><b style="flex:1;min-width:160px">${esc(h.name)}</b>
-          <span style="font-size:13px;color:var(--text2)">${h.rows.filter(r=>num(r.ready_amount)>0).length} line${h.rows.length===1?"":"s"}</span><b>${fmt(h.amt,2)}</b>
-          <button class="btn-primary" style="min-height:32px;padding:5px 12px;font-size:13px" ${selAmt>0?"":"disabled"} onclick="event.stopPropagation();drStart('${h.id}')">Start draw · ${fmt(selAmt,2)}</button></div>
-        ${open?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2)"><th style="width:34px"></th>${th("Budget line")}${th("Budget",1)}${th("Done",1)}${th("Drawn",1)}${th("Ready",1)}</tr></thead><tbody>
-          ${h.rows.sort((a,b)=>String(wkCode(a.cost_code_id)?.code).localeCompare(String(wkCode(b.cost_code_id)?.code))).map(r=>`<tr style="border-top:1px solid var(--border)">
-            <td style="padding:6px 8px;text-align:center">${num(r.ready_amount)>0?`<input type="checkbox" ${pick[r.cost_code_id]!==false?"checked":""} onchange="DR.pick['${h.id}']['${r.cost_code_id}']=this.checked;buildDraws()" aria-label="Include ${esc(wkName(r.cost_code_id))}">`:""}</td>
-            <td style="padding:6px 8px">${esc(wkName(r.cost_code_id))}${r.override_pct!=null?` <span class="pill" style="background:var(--yellow-soft);color:var(--amber-text,#8A6400)" title="Set by hand, not from the checklist">set by PM</span>`:""}${r.over_drawn?` <span class="pill pill-red" title="More was drawn than is done now (a task may have been un-checked)">drawn ahead</span>`:""}</td>
-            <td style="padding:6px 8px;text-align:right">${fmt(r.budget)}</td>
-            <td style="padding:6px 8px;text-align:right;font-weight:600">${wkPct(r.pct)}${r.last_done_on?`<small style="display:block;color:var(--text3);font-weight:400">${qFmtDate(r.last_done_on)}</small>`:""}</td>
-            <td style="padding:6px 8px;text-align:right;color:var(--text2)">${wkPct(r.drawn_pct)}</td>
-            <td style="padding:6px 8px;text-align:right;font-weight:700">${num(r.ready_amount)>0?fmt(r.ready_amount,2)+`<small style="display:block;color:var(--text3);font-weight:400">${wkPct(r.ready_pct)}</small>`:"—"}</td></tr>`).join("")}
-          </tbody></table></div>`:""}</div>`;}).join("")
-    :`<p style="padding:14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
+    ${homes.length?homes.map(h=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+        <a href="#" style="flex:1;min-width:160px;font-weight:700;color:inherit" onclick="drOpenHome('${h.id}');return false">${esc(h.name)} <i class="ti ti-chevron-right" style="color:var(--text3)"></i></a>
+        <span style="font-size:13px;color:var(--text2)">${h.rows.length} line${h.rows.length===1?"":"s"}</span><b>${fmt(h.amt,2)}</b>
+        <button class="btn-primary" style="min-height:32px;padding:5px 12px;font-size:13px" onclick="drStart('${h.id}')">Start draw · ${fmt(h.amt,2)}</button></div>`).join("")
+    :`<p style="padding:14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, homes with work to draw show up here.</p>`}</div>`;
+}
+function drOpenHome(id){showTab("projects");setTimeout(()=>{PD.id=id;PD.data=null;PD.tab="draws";PD.open={};renderProjDetail();},0);}
+// On a home's Draws tab: every budget line with work done, what's drawn, what's ready. Pick lines and start the draw right there.
+function pdReadyHTML(jobId){
+  const D=PD.data,rows=[...(D.work?.values()||[])].filter(r=>num(r.ready_amount)>0||r.over_drawn),can=VIEWER.isOps||VIEWER.role==="accounting";
+  const pick=DR.pick[jobId]||(DR.pick[jobId]={}),sel=rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);
+  const th=(t,r)=>`<th style="padding:6px 8px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap">${t}</th>`;
+  const f=PD.drawForm;
+  return`<div style="border-bottom:1px solid var(--border)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap">
+      <div><p class="section-label" style="margin:0">Ready to draw</p><p style="font-size:12px;color:var(--text2);margin:2px 0 0">Work checked off in the Job Tracker that hasn't been drawn yet. Updates live.</p></div>
+      ${can&&rows.length?`<button class="btn-primary" style="min-height:34px;padding:6px 14px;font-size:14px" ${selAmt>0?"":"disabled"} onclick="pdDrawStart('${jobId}')">Start draw · ${fmt(selAmt,2)}</button>`:`<b style="font-size:18px">${fmt(selAmt,2)}</b>`}</div>
+    ${f?`<div style="padding:0 14px 14px"><div class="card" style="margin:0"><p class="section-label">Record this draw</p>
+      <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="pd-dr-what" value="${esc(f.what)}"></div>
+        <div class="fw"><label class="lbl">How much *</label><input id="pd-dr-amt" inputmode="decimal" value="${f.amt.toFixed(2)}"></div>
+        <div class="fw"><label class="lbl">What day *</label><input id="pd-dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
+        <div class="fw"><label class="lbl">Note</label><input id="pd-dr-note" placeholder="Optional"></div></div>
+      ${f.msg?`<p style="color:var(--red-text);font-size:13px;margin:0 0 8px">${esc(f.msg)}</p>`:""}
+      <div style="display:flex;gap:8px"><button class="btn-primary" onclick="pdDrawSave('${jobId}')">Save draw</button><button class="btn" onclick="PD.drawForm=null;buildProjDetail()">Cancel</button></div></div></div>`:""}
+    ${rows.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2)">${can?`<th style="width:34px"></th>`:""}${th("Budget line")}${th("Budget",1)}${th("Done",1)}${th("Drawn",1)}${th("Ready",1)}</tr></thead><tbody>
+      ${rows.sort((a,b)=>String(wkCode(a.cost_code_id)?.code).localeCompare(String(wkCode(b.cost_code_id)?.code))).map(r=>`<tr style="border-top:1px solid var(--border)">
+        ${can?`<td style="padding:6px 8px;text-align:center">${num(r.ready_amount)>0?`<input type="checkbox" ${pick[r.cost_code_id]!==false?"checked":""} onchange="DR.pick['${jobId}']['${r.cost_code_id}']=this.checked;buildProjDetail()" aria-label="Include ${esc(wkName(r.cost_code_id))}">`:""}</td>`:""}
+        <td style="padding:6px 8px">${esc(wkName(r.cost_code_id))}${r.override_pct!=null?` <span class="pill" title="Set by hand, not from the checklist">set by PM</span>`:""}${r.over_drawn?` <span class="pill pill-red">Drawn ahead of the work</span>`:""}</td>
+        <td style="padding:6px 8px;text-align:right">${fmt(r.budget)}</td>
+        <td style="padding:6px 8px;text-align:right;font-weight:600">${wkPct(r.pct)}${r.last_done_on?`<small style="display:block;color:var(--text3);font-weight:400">${qFmtDate(r.last_done_on)}</small>`:""}</td>
+        <td style="padding:6px 8px;text-align:right;color:var(--text2)">${wkPct(r.drawn_pct)}</td>
+        <td style="padding:6px 8px;text-align:right;font-weight:700">${num(r.ready_amount)>0?fmt(r.ready_amount,2)+`<small style="display:block;color:var(--text3);font-weight:400">${wkPct(r.ready_pct)}</small>`:"—"}</td></tr>`).join("")}
+    </tbody></table></div>`:`<p style="padding:0 14px 14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
+}
+function pdDrawStart(jobId){
+  const rows=[...(PD.data.work?.values()||[])].filter(r=>num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
+  const amt=Math.round(rows.reduce((t,r)=>t+num(r.ready_amount),0)*100)/100,n=(PD.data.draws||[]).length+1;
+  PD.drawForm={amt,lines:rows.map(r=>({cost_code_id:r.cost_code_id,pct:Math.round(num(r.ready_pct)*100)/100,amount:num(r.ready_amount)})),
+    what:(`Draw #${n} - `+rows.map(r=>`${wkCode(r.cost_code_id)?.name||"line"} ${wkPct(r.ready_pct)}`).join(", ")).slice(0,240),msg:""};
+  buildProjDetail();document.getElementById("pd-dr-what")?.scrollIntoView({block:"center"});
+}
+async function pdDrawSave(jobId){
+  const v=id=>document.getElementById(id)?.value.trim()||"",f=PD.drawForm;if(!f)return;
+  f.what=v("pd-dr-what");const amount=Math.round(Number(v("pd-dr-amt").replace(/[$,\s]/g,""))*100)/100;
+  const err=await drSave({job:jobId,amount,date:v("pd-dr-date"),what:f.what,note:v("pd-dr-note"),lines:f.lines});
+  if(err&&!err.startsWith("Draw saved")){f.msg=err;return buildProjDetail();}
+  PD.drawForm=null;DR.rows=null;await renderProjDetail();if(err)uiAlert(err);
 }
 function drStart(jobId){
   const rows=(DR.ready||[]).filter(r=>r.job_id===jobId&&num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
@@ -5516,7 +5549,7 @@ async function wkSet(jobId,codeId,cur){
 let wkT=null;
 function wkLive(){
   if(window._wkCh||typeof sb==="undefined"||!sb.channel)return;
-  const kick=()=>{clearTimeout(wkT);wkT=setTimeout(()=>{if(document.hidden)return;if(currentTab==="draws")renderDraws();else if(PD.id&&PD.tab==="codes"&&document.getElementById("pd-codes"))renderProjDetail();},1200);};
+  const kick=()=>{clearTimeout(wkT);wkT=setTimeout(()=>{if(document.hidden)return;if(currentTab==="draws")renderDraws();else if(PD.id&&currentTab==="projects"&&!PD.drawForm&&((PD.tab==="codes"&&document.getElementById("pd-codes"))||PD.tab==="draws"))renderProjDetail();},1200);};
   window._wkCh=sb.channel("bt-work");
   ["jt_job_details","bt_work_override","bt_draw_lines","bt_draws","bt_budget_lines"].forEach(t=>window._wkCh.on("postgres_changes",{event:"*",schema:"public",table:t},kick));
   window._wkCh.subscribe();
