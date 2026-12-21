@@ -3935,7 +3935,9 @@ function renderQueue(){
   // PM view: their homes' invoices plus any with no home yet (shown as "Needs a home" in the row)
   const mine=pm?waiting.filter(q=>own(q)||!q.project_id):waiting.filter(qCanApprove);
   const nohome=waiting.filter(q=>!q.project_id);
-  const lists={waiting,mine,nohome,approved:all.filter(q=>q.status==="approved"&&(pm||!q.filed_at)),filed:all.filter(q=>q.status==="approved"&&q.filed_at),rejected:all.filter(q=>q.status==="rejected"&&!q.cleared_at)};
+  // Filed shows the last 48 hours; older filed invoices stay saved behind "Show older".
+  const allFiled=all.filter(q=>q.status==="approved"&&q.filed_at),oldFiledN=allFiled.filter(q=>Date.now()-Date.parse(q.filed_at)>=48*3600000).length;
+  const lists={waiting,mine,nohome,approved:all.filter(q=>q.status==="approved"&&(pm||!q.filed_at)),filed:allFiled.filter(q=>qState.oldFiled||Date.now()-Date.parse(q.filed_at)<48*3600000),rejected:all.filter(q=>q.status==="rejected"&&!q.cleared_at)};
   const rows=lists[qState.filter]||waiting;
   const sel=qState.selId?STORE.inbox_queue.get(qState.selId):null;
   const projName=id=>{const p=STORE.projects.get(id);return p?esc(p.address)+(p.is_test?' <span class="pill pill-amber">Test</span>':""):'<span class="pill pill-amber">Needs a home</span>';};
@@ -3985,7 +3987,7 @@ function renderQueue(){
         <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.filed_at?`<span class="pill">Filed</span> ${qFmtDate(q.filed_at)}`:q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
         ${qApr&&!qFil?`<td style="text-align:right">${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
       </tr>`;}).join("")}
-    </tbody></table>
+    </tbody></table>${qState.filter==="filed"&&oldFiledN?`<p style="margin:10px 0 0;font-size:14px;color:var(--text2)">${qState.oldFiled?"Showing everything filed.":"Showing what was filed in the last 48 hours."} <a href="#" onclick="qState.oldFiled=!qState.oldFiled;renderQueue();return false">${qState.oldFiled?"Show only the last 48 hours":`Show ${oldFiledN} filed earlier`}</a></p>`:""}
   </div>`;
   if(sel)qRenderFile(sel);
 }
