@@ -4243,8 +4243,9 @@ function qOpen(id){
       const amts=qSpread(parseFloat(e.amount)||0,sh.map(()=>1/sh.length));
       e.splits=e.splits.map((r,i)=>({...r,amount:amts[i],pct:Math.round(10000/sh.length)/100}));}
   }
-  const sug=q.po_id?{po:STORE.purchase_orders.get(q.po_id),why:"Linked earlier."}:qSuggestPO(q);
-  if(sug&&sug.po){qState.edit.po_mode="link";qLinkPO(sug.po.id);qState.edit.po_why=sug.why;}
+  const sug=q.po_id?{po:STORE.purchase_orders.get(q.po_id),why:"Linked earlier.",sure:true}:qSuggestPO(q);
+  // only a sure match (PO number on the invoice, or linked earlier) replaces Claude's cost code; a guess keeps it
+  if(sug&&sug.po){qState.edit.po_mode="link";qLinkPO(sug.po.id,!!sug.sure);qState.edit.po_why=sug.why;}
   renderQueue();
   document.getElementById("q-review")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
@@ -4931,14 +4932,16 @@ function qPOSectionHTML(q,e,open){
   </div>`;
 }
 
-// Link a PO: it brings its home (or its homes, split evenly) and cost code when those aren't picked yet.
-function qLinkPO(id){
+// Link a PO: it brings its home (or its homes, split evenly) and its cost code.
+// takeCode=false (BuildTrack only guessed the PO): the PO's cost code fills in only when the invoice has none,
+// so a guessed PO never replaces the cost code Claude read off the invoice.
+function qLinkPO(id,takeCode=true){
   const e=qState.edit;if(!e)return;e.po_id=id||null;const po=id&&STORE.purchase_orders.get(id);if(!po)return;
   const homes=po.split_job_ids?.length>1?po.split_job_ids:null;
   if(homes&&!e.split){e.project_id=homes[0];e.split=true;e.split_by="even";e.splits=homes.map(h=>({...qSplitBlank(e),project_id:h,cost_code_id:e.cost_code_id||po.cost_code_id||""}));qSplitEven(homes.length);return;}
   // the PO says which home (and cost code) it's for, so it wins over Claude's guess
   if(!e.split&&po.project_id)e.project_id=po.project_id;
-  if(po.cost_code_id){e.cost_code_id=po.cost_code_id;const c=STORE.cost_codes.get(po.cost_code_id);if(c)e.cat_id=c.category_id;}
+  if(po.cost_code_id&&(takeCode||!e.cost_code_id)){e.cost_code_id=po.cost_code_id;const c=STORE.cost_codes.get(po.cost_code_id);if(c)e.cat_id=c.category_id;}
   if(e.split&&Array.isArray(e.splits))e.splits.forEach(r=>{if(!r.cost_code_id&&po.cost_code_id)r.cost_code_id=po.cost_code_id;});
   if(!String(e.notes||"").includes(po.po_number)){const who=po.requested_by&&PEOPLE.get(po.requested_by)?.name;
     e.notes=[e.notes,`PO ${po.po_number}${po.reason&&po.reason!=="Field purchase"?": "+po.reason:""}${who?` (requested by ${who})`:""}`].filter(Boolean).join(" · ");}
@@ -4949,10 +4952,11 @@ function qSuggestPO(item){
   const ref=String(item.po_ref||"").trim().toUpperCase().replace(/^PO\s*#?\s*/,"");
   if(ref){
     const hit=open.find(o=>String(o.po_number).toUpperCase()===ref)||poAll().find(o=>String(o.po_number).toUpperCase()===ref);
-    if(hit)return{po:hit,why:`The invoice lists PO ${hit.po_number}.`};
+    if(hit)return{po:hit,why:`The invoice lists PO ${hit.po_number}.`,sure:true};
   }
   const v=normName(item.vendor),amt=num(item.amount);
-  const same=open.filter(o=>o.project_id===item.project_id&&v&&(normName(o.vendor)===v||normName(o.vendor).includes(v)||v.includes(normName(o.vendor))));
+  // a guess: same vendor on this home, with money still left on the PO
+  const same=open.filter(o=>o.project_id===item.project_id&&v&&(normName(o.vendor)===v||normName(o.vendor).includes(v)||v.includes(normName(o.vendor)))&&poRemaining(o)>0.005);
   if(!same.length)return null;
   same.sort((a,b)=>Math.abs(poRemaining(a)-amt)-Math.abs(poRemaining(b)-amt));
   const po=same[0];
