@@ -2240,7 +2240,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["qb","Overview"],["costs",D.bill&&!D.bill.error&&D.bill.custom?"Billing":"Expenses"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
+  const tabs=[["qb","Overview"],...(D.bill&&!D.bill.error&&D.bill.custom?[["costs","Billing"]]:[]),["all",`Expense Detail${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
   // (Hours tab removed: hours still feed customer billing.)
   if(D.bill&&(D.bill.custom||D.bill.invs?.length))tabs.push(["bill","Customer invoices"]);
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
