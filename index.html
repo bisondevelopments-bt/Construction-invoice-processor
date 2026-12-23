@@ -2249,7 +2249,7 @@ function buildProjDetail(){
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every bill, check, card charge and credit QuickBooks has on this home, plus crew payroll (one line per pay date: wages and employer taxes). Month-end entries that only move these costs into the home's account are left out, so nothing is counted twice. Loaded ${all[0]?.loaded_at?new Date(all[0].loaded_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}.</p>`;
   }else if(PD.tab==="draws"){
     const dt=D.draws.reduce((t,r)=>t+num(r.amount),0);
-    body=pdReadyHTML(D.job?.id||PD.id)+(D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Lender")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
+    body=pdReadyHTML(D.job?.id||PD.id)+(D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Bank")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
       ${D.draws.map(r=>`<tr style="border-bottom:1px solid var(--border)">${td(new Date(r.draw_date+"T12:00").toLocaleDateString(),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.description))}${td(esc(r.lender||"—"),"","color:var(--text2)")}${td(esc(r.note||""),"","color:var(--text2)")}${td(fmt(r.amount,2),1,"font-weight:600")}${td(esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—"),"","color:var(--text2)")}</tr>`).join("")}
       <tr style="background:var(--bg2)">${td("<b>Total drawn</b>")}<td></td><td></td><td></td>${td(`<b>${fmt(dt,2)}</b>`,1)}<td></td></tr></tbody></table>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Drawn so far vs spent in QuickBooks: <b>${fmt(dt)}</b> drawn · <b>${fmt(qbTotal)}</b> spent.</p>`
@@ -5391,7 +5391,7 @@ function buildDraws(){
         <div class="fw"><label class="lbl">How much *</label><input id="dr-amt" inputmode="decimal" placeholder="0.00"></div>
         <div class="fw"><label class="lbl">What day *</label><input id="dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
         <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job" onchange="drFillLender(this.value,'dr-lender')"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>!NONHOME(p.id)),DR.home)}</select></div></div>
-      <div class="grid2"><div class="fw"><label class="lbl">Lender</label><input id="dr-lender" placeholder="Fills in from the home's setup file" oninput="this.dataset.typed=1"></div>
+      <div class="grid2"><div class="fw"><label class="lbl">Bank / lender</label><input id="dr-lender" placeholder="Fills in from the home's setup file. Type to change." oninput="this.dataset.typed=1"></div>
       <div class="fw"><label class="lbl">Note</label><input id="dr-note" placeholder="Optional"></div></div>
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="drAdd()">Save draw</button><button class="btn" onclick="DR.adding=false;buildDraws()">Cancel</button></div></div>`:""}
     ${drReadyHTML()}
@@ -5405,7 +5405,7 @@ function buildDraws(){
       <input id="dr-q" placeholder="Search what, note, amount…" value="${esc(DR.q)}" style="max-width:280px" oninput="DR.q=this.value;clearTimeout(DR.t);DR.t=setTimeout(()=>{buildDraws();const e=document.getElementById('dr-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},250)">
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text2)"><input type="checkbox" ${DR.showVoid?"checked":""} onchange="DR.showVoid=this.checked;buildDraws()"> Show voided</label></div>
     ${list.length?`<div class="card" style="padding:0;overflow:hidden"><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Home")}${th("What was drawn")}${th("Lender")}${th("Note")}${th("Amount",1)}${th("Recorded by")}<th></th></tr></thead><tbody>
+      <thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Home")}${th("What was drawn")}${th("Bank")}${th("Note")}${th("Amount",1)}${th("Recorded by")}<th></th></tr></thead><tbody>
       ${list.map(r=>`<tr style="border-bottom:1px solid var(--border)${r.voided_at?";opacity:.5;text-decoration:line-through":""}">
         <td style="padding:8px 10px;white-space:nowrap;color:var(--text2)">${new Date(r.draw_date+"T12:00").toLocaleDateString()}</td>
         <td style="padding:8px 10px;white-space:nowrap;font-weight:600">${esc(home(r.job_id))}</td>
@@ -5504,7 +5504,7 @@ function pdReadyHTML(jobId){
       <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="pd-dr-what" value="${esc(f.what)}"></div>
         <div class="fw"><label class="lbl">How much *</label><input id="pd-dr-amt" inputmode="decimal" value="${f.amt.toFixed(2)}"></div>
         <div class="fw"><label class="lbl">What day *</label><input id="pd-dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
-        <div class="fw"><label class="lbl">Lender</label><input id="pd-dr-lender" value="${esc(f.lender||"")}" placeholder="${f.lender===""?"No lender in the setup file yet":""}" oninput="PD.drawForm.lender=this.value"></div>
+        <div class="fw"><label class="lbl">Bank / lender</label><input id="pd-dr-lender" value="${esc(f.lender||"")}" placeholder="${f.lender===""?"No lender in the setup file yet":""}" oninput="PD.drawForm.lender=this.value"></div>
         <div class="fw"><label class="lbl">Note</label><input id="pd-dr-note" placeholder="Optional"></div></div>
       ${f.msg?`<p style="color:var(--red-text);font-size:13px;margin:0 0 8px">${esc(f.msg)}</p>`:""}
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="pdDrawSave('${jobId}')">Save draw</button><button class="btn" onclick="PD.drawForm=null;buildProjDetail()">Cancel</button></div></div></div>`:""}
