@@ -2341,7 +2341,9 @@ function buildProjDetail(){
     ${tile("Left",fmt(left),"budget − spent − POs",left<0?"var(--red-bg)":"")}
   </div>
   ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}</div>`:""}
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}
+    ${D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartInvoice()"><i class="ti ti-file-invoice"></i> Start invoice</button>`
+      :`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartDraw()"><i class="ti ti-cash"></i> Start draw</button>`):""}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
 }
 // ── Customer billing (custom homes) and hours ────────────────────────────────
@@ -5754,6 +5756,14 @@ function pdReadyHTML(jobId){
         <td style="padding:6px 8px;text-align:right;font-weight:700">${num(r.ready_amount)>0?fmt(r.ready_amount,2)+`<small style="display:block;color:var(--text3);font-weight:400">${wkPct(r.ready_pct)}</small>`:"—"}</td></tr>`).join("")}
     </tbody></table></div>`:`<p style="padding:0 14px 14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
 }
+// The button by the tabs: spec homes start a draw, custom homes start a customer invoice.
+function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
+  const ready=[...(PD.data.work?.values()||[])].some(r=>num(r.ready_amount)>0&&(DR.pick[id]||{})[r.cost_code_id]!==false);
+  if(ready)return pdDrawStart(id);
+  PD.drawForm={amt:0,lines:[],what:`Draw #${(PD.data.draws||[]).length+1}`,msg:"",lender:null};buildProjDetail();
+  drLender(id).then(l=>{if(PD.drawForm&&PD.drawForm.lender==null){PD.drawForm.lender=l;const el=document.getElementById("pd-dr-lender");if(el){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}}});
+  setTimeout(()=>document.getElementById("pd-dr-amt")?.focus(),50);}
+function pdStartInvoice(){PD.tab="bill";BL.view="tobill";BL.msg="";buildProjDetail();setTimeout(()=>document.getElementById("bl-make")?.scrollIntoView({block:"center",behavior:"smooth"}),80);}
 function pdDrawStart(jobId){
   const rows=[...(PD.data.work?.values()||[])].filter(r=>num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
   const amt=Math.round(rows.reduce((t,r)=>t+num(r.ready_amount),0)*100)/100,n=(PD.data.draws||[]).length+1;
