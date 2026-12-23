@@ -2342,8 +2342,8 @@ function buildProjDetail(){
   </div>
   ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}</div>`:""}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}
-    ${D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartInvoice()"><i class="ti ti-file-invoice"></i> Start invoice</button>`
-      :`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartDraw()"><i class="ti ti-cash"></i> Start draw</button>`):""}</div>
+    ${D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartInvoice()">Start invoice</button>`
+      :`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartDraw()">Start draw${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?" · "+fmt(r,2):"";})()}</button>`):""}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
 }
 // ── Customer billing (custom homes) and hours ────────────────────────────────
