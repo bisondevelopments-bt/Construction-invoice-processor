@@ -2531,7 +2531,7 @@ function blBillHTML(){
   }else if(BL.view==="setup"){
     h+=`<div class="grid2" style="padding:16px 12px 4px"><div class="fw"><label class="lbl" for="bl-pct">Builder fee %</label><input id="bl-pct" inputmode="decimal" placeholder="e.g. 20" value="${f.pct==null?"":f.pct}" onchange="blSavePct(this.value)"></div>
       <div class="fw"><label class="lbl" for="bl-cn">Customer name on the invoice</label><input id="bl-cn" value="${esc(B.home.customer_name||"")}" onchange="blHome({customer_name:this.value.trim()||null})"></div>
-      <div class="fw"><label class="lbl" for="bl-qc">QuickBooks customer or project</label><select id="bl-qc" onchange="blHome({qb_customer_id:this.value||null}).then(blSync)" ${BL.custs?"":"disabled"}><option value="">${BL.custs?"Match by address":"Loading…"}</option>${(BL.custs||[]).map(c=>`<option value="${esc(c.id)}"${c.id===B.home.qb_customer_id?" selected":""}>${esc(c.name)}</option>`).join("")}</select><small style="color:var(--text2)">Only pick one if QuickBooks has this home under a different address.</small></div></div>
+      <div class="fw"><label class="lbl" for="bl-qc">QuickBooks customer or project</label><select id="bl-qc" data-cs onchange="blHome({qb_customer_id:this.value||null}).then(blSync)" ${BL.custs?"":"disabled"}><option value="">${BL.custs?"Match by address":"Loading…"}</option>${(BL.custs||[]).map(c=>`<option value="${esc(c.id)}"${c.id===B.home.qb_customer_id?" selected":""}>${esc(c.name)}</option>`).join("")}</select><small style="color:var(--text2)">Only pick one if QuickBooks has this home under a different address.</small></div></div>
       <label style="display:flex;gap:8px;align-items:center;padding:4px 12px 18px;font-size:15px"><input type="checkbox" ${f.hours?"checked":""} onchange="blHome({fee_on_hours:this.checked})"> Add the builder fee on hours too</label>`;
   }else{
     // Hours
@@ -5673,7 +5673,7 @@ function drAccessHTML(){
       <b style="flex:1;min-width:140px">${esc(p?.name||"Someone")}</b><span style="font-size:12px;color:var(--text2)">${x.last_used_at?`Last used ${new Date(x.last_used_at).toLocaleDateString()}`:"Not used yet"}</span>
       <button class="btn btn-sm" onclick="drText('${x.person_id}','${x.token}')">Text it</button><button class="btn btn-sm" onclick="drCopy('${x.token}')">Copy link</button>
       <button class="btn btn-sm" style="color:var(--red-text)" onclick="drAccess('${x.person_id}',false)">Turn off</button></div>`;}).join(""):`<p style="font-size:13px;color:var(--text3)">Nobody yet.</p>`}
-    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><select id="dr-person" style="max-width:260px"><option value="">— Give someone the draw link —</option>${people.filter(p=>!on.some(x=>x.person_id===p.id)).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><select id="dr-person" data-cs style="max-width:260px"><option value="">— Give someone the draw link —</option>${people.filter(p=>!on.some(x=>x.person_id===p.id)).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
       <button class="btn btn-sm" onclick="drAccess(document.getElementById('dr-person').value,true)">Turn on</button>
       <span style="font-size:12px;color:var(--text3)">Not in the list (Allen, for example)? Add him first on <a href="#" onclick="showTab('receipts');return false">Receipt links → Add a person</a>.</span></div></div>`;
 }
