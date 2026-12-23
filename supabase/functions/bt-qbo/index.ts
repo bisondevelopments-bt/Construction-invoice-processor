@@ -1,13 +1,15 @@
-// BuildTrack ↔ QuickBooks (read-only), for Operations and accounting:
+// BuildTrack ↔ QuickBooks, for Operations and accounting (read-only except invoice_send):
 //   status      is QuickBooks connected, and to which company
 //   connect     a link to QuickBooks' approval page
 //   sync        refresh Bill pay with every open bill and vendor credit (and its job) from QuickBooks
 //   costs       refresh customer billing: custom homes' costs and every home's hours
 //   customers   QuickBooks customer names, to link a home by hand
+//   invoice_check, invoice_send   an approved customer invoice: who it goes to, then create it in QuickBooks
 //   disconnect  forget the connection (and tell QuickBooks)
 import { admin, CLIENT_ID, cors, json, REDIRECT, requirePerson } from "../_shared/qbo.ts";
 import { syncBills } from "../_shared/billsync.ts";
 import { customers, syncCosts } from "../_shared/jobcosts.ts";
+import { checkInvoice, pushInvoice, syncPaid } from "../_shared/invoicepush.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -38,8 +40,17 @@ Deno.serve(async (req) => {
     }
 
     if (a.action === "costs" || a.action === "customers") {
-      try { return json(a.action === "costs" ? await syncCosts() : { customers: await customers() }); }
+      try { 
+        if (a.action === "customers") return json({ customers: await customers() });
+        await syncPaid().catch((e) => console.error("paid", e));
+        return json(await syncCosts());
+      }
       catch (e) { const err = e as any; return json({ code: err.code, message: String(err.message || e) }, err.code === "not_connected" ? 400 : 500); }
+    }
+
+    if (a.action === "invoice_check" || a.action === "invoice_send") {
+      try { return json(a.action === "invoice_check" ? await checkInvoice(String(a.id)) : await pushInvoice(String(a.id), me.id)); }
+      catch (e) { return json({ message: String((e as any).message || e) }, 400); }
     }
 
     if (a.action === "disconnect") {

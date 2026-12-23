@@ -2391,7 +2391,7 @@ const blSaveMode=(k,v)=>blDo(async()=>blOk(v==="set"?await sb.from("bt_bill_code
 const blSavePrice=(k,v)=>blDo(async()=>{const n=blMoney(v);blOk(n==null?await sb.from("bt_bill_prices").delete().eq("job_id",PD.id).eq("cost_code_id",k):await sb.from("bt_bill_prices").upsert({job_id:PD.id,cost_code_id:k,price:n}));});
 const blSavePct=v=>blDo(async()=>{await blOkPct(blMoney(v,100));});
 async function blOkPct(n){blOk(await sb.from("bt_bill_homes").upsert({job_id:PD.id,fee_pct:n,updated_at:new Date().toISOString()}));}
-async function blFn(action){const r=await sb.functions.invoke("bt-qbo",{body:{action}});if(r.error){let m=r.error.message;try{m=(await r.error.context.json()).message||m;}catch(_){}throw new Error(m);}return r.data;}
+async function blFn(action,more={}){const r=await sb.functions.invoke("bt-qbo",{body:{action,...more}});if(r.error){let m=r.error.message;try{m=(await r.error.context.json()).message||m;}catch(_){}throw new Error(m);}return r.data;}
 async function blSync(){
   if(BL.busy)return;BL.busy=true;BL.msg="Reading QuickBooks… this can take a minute.";buildProjDetail();
   try{BL.msg=(await blFn("costs")).message;}catch(e){BL.msg="Couldn't refresh: "+e.message;}
@@ -2406,13 +2406,34 @@ async function blMake(){
     cost_ids:B.costs.filter(c=>BL.pick.has(c.id)&&!blHold(c,bd)).map(c=>c.id),set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:BL.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
   BL.busy=true;
-  try{const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made. Print it or save it as a PDF, then mark it sent.";}
+  try{const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
   catch(e){uiAlert(e.message);}
   BL.busy=false;await blReload();
 }
 async function blStatus(id,s){
-  if(s==="void"&&!await uiConfirm("Void this invoice? Its costs and hours go back on the Not invoiced list."))return buildProjDetail();
+  const i=PD.data.bill.invs.find(x=>x.id===id);
+  if(s==="void"&&!await uiConfirm("Void this invoice? Its costs and hours go back on the Not invoiced list."+(i.qb_invoice_id?" It's also in QuickBooks: void it there too.":"")))return buildProjDetail();
+  if(s==="approved"&&!await uiConfirm(`Approve invoice ${i.number} for ${fmt(i.total,2)}?`,false))return;
   blDo(async()=>blOk(await sb.rpc("bt_cust_invoice_status",{p_id:id,p_status:s})));
+}
+// Create an approved invoice in QuickBooks: say who it goes to, wait for a yes, then send it once.
+async function blToQb(id){
+  if(BL.busy)return;BL.busy=true;BL.msg="Checking QuickBooks…";buildProjDetail();
+  try{
+    const c=await blFn("invoice_check",{id});
+    BL.msg="";if(!await uiConfirm(`Create invoice ${c.number} for ${fmt(c.total,2)} in QuickBooks, under "${c.customer}"?\n\nQuickBooks won't email it to the customer. You do that from QuickBooks.`,false)){BL.busy=false;return buildProjDetail();}
+    BL.msg="Sending to QuickBooks…";buildProjDetail();BL.msg=(await blFn("invoice_send",{id})).message;
+  }catch(e){BL.msg="Not sent. "+e.message;}
+  BL.busy=false;await blReload();
+}
+function blInvAct(i){
+  if(i.status==="void")return`<span class="pill pill-red">Void</span>`;
+  const b=(l,f,p)=>`<button class="btn btn-sm" ${BL.busy?"disabled":""} style="${p?"background:var(--yellow);border-color:var(--yellow);color:#1D2733":""}" onclick="${f}">${l}</button>`,st=(l,s,p)=>b(l,`blStatus('${i.id}','${s}')`,p);
+  const row=(...x)=>`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.filter(Boolean).join("")}</div>`,qb=i.qb_invoice_id?`<span class="pill pill-blue">In QuickBooks</span>`:b("Send to QuickBooks",`blToQb('${i.id}')`,1);
+  if(i.status==="draft")return row(`<span class="pill pill-amber">Draft</span>`,VIEWER.role==="admin"?st("Approve","approved",1):`<small style="color:var(--text2)">Waiting for Operations to approve</small>`,st("Void","void"));
+  const who=PEOPLE.get(i.approved_by)?.name,ok=`<small style="color:var(--text2)">Approved${who?" by "+esc(who):""}</small>`;
+  if(i.status==="approved")return row(`<span class="pill pill-green">Approved</span>`,qb,st("Mark sent","sent"),st("Mark paid","paid"),i.qb_invoice_id?"":st("Back to draft","draft"),st("Void","void"))+ok;
+  return row(`<span class="pill pill-green">${i.status==="paid"?"Paid":"Sent"}</span>`,qb,i.status==="sent"?st("Mark paid","paid"):st("Not paid","sent"),st("Void","void"))+ok;
 }
 // Invoice lines as the customer sees them: hours add up to one line per person.
 function blInvLines(id){
@@ -2426,7 +2447,7 @@ function blPrint(id){
   const i=PD.data.bill.invs.find(x=>x.id===id),j=PD.data.job||{},w=window.open("","_blank");if(!w)return uiAlert("Allow pop-ups for this site to print the invoice.");
   const addr=[j.street||j.name,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(", "),m=n=>fmt(n,2);
   w.document.write(`<!doctype html><meta charset="utf-8"><title>Invoice ${esc(i.number)}</title><style>body{font:14px/1.45 Arial,sans-serif;color:#1D2733;max-width:760px;margin:32px auto;padding:0 20px}h1{font-size:26px;margin:0}table{width:100%;border-collapse:collapse;margin:22px 0 10px}th{text-align:left;border-bottom:2px solid #1D2733;padding:7px 6px;font-size:12px}td{border-bottom:1px solid #D2D8D5;padding:7px 6px;vertical-align:top}.r{text-align:right;white-space:nowrap}tr{break-inside:avoid}.t{margin-left:auto;width:300px}.t div{display:flex;justify-content:space-between;padding:4px 6px}.t .b{border-top:2px solid #1D2733;font-size:18px;font-weight:700;margin-top:4px;padding-top:8px}.h{display:flex;justify-content:space-between;gap:20px}button{padding:8px 16px;margin-bottom:20px}@media print{button{display:none}body{margin:0 auto}}</style>
-  <button onclick="print()">Print or save as PDF</button>${i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':""}
+  <button onclick="print()">Print or save as PDF</button>${i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':i.approved_at?"":'<p style="color:#B83227;font-weight:700">DRAFT, not approved</p>'}
   <div class="h"><div><b style="font-size:18px">Bison Developments, LLC</b></div><div class="r"><h1>Invoice</h1>No. ${esc(i.number)}<br>Date ${blDate(i.inv_date)}${i.due_date?`<br>Due ${blDate(i.due_date)}`:""}</div></div>
   <p style="margin-top:20px"><b>Bill to</b><br>${esc(i.customer_name||"")}</p><p><b>Progress billing</b><br>${esc(addr)}</p>
   <table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>
@@ -2460,7 +2481,7 @@ function blBillHTML(){
     <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px;border-bottom:1px solid var(--border)">${[["tobill","Make an invoice"],["invs",`Invoices (${B.invs.length})`],["rates","Hourly rates"],["codes","Cost code rules"],["setup","Fee and customer"]].map(([k,l])=>`<button class="btn btn-sm" style="${BL.view===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="blView('${k}')">${l}</button>`).join("")}</div>`+blMsg();
   if(BL.view==="invs"){
     h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" aria-expanded="${o}" onclick="BL.open=${o?"null":`'${i.id}'`};buildProjDetail()"><i class="ti ti-chevron-${o?"down":"right"}" style="margin-right:4px"></i>${esc(i.number)}</button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
-      ${blTd(v?`<span class="pill pill-red">Void</span>`:`<select aria-label="Status" style="padding:4px 6px;font-size:13px" onchange="blStatus('${i.id}',this.value)">${[["draft","Draft"],["sent","Sent"],["paid","Paid"],["void","Void…"]].map(([k,l])=>`<option value="${k}"${i.status===k?" selected":""}>${l}</option>`).join("")}</select>`)}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
+      ${blTd(blInvAct(i))}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
       +(o?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
       :`<div style="padding:16px;color:var(--text2);font-size:13px">No invoices made here yet.</div>`;
   }else if(BL.view==="rates"){
@@ -2493,7 +2514,7 @@ function blBillHTML(){
     // Other lines + the invoice
     h+=blSec("Other lines",`<button class="btn btn-sm" onclick="BL.other.push({description:'',amount:'',fee:false});buildProjDetail()">Add a line</button>`)
       +(BL.other.length?BL.other.map((o,i)=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 12px 8px"><input aria-label="Description" placeholder="e.g. Less deposit received" style="flex:1;min-width:200px" value="${esc(o.description)}" oninput="BL.other[${i}].description=this.value"><input aria-label="Amount" inputmode="decimal" placeholder="Amount (minus to take off)" style="width:200px;text-align:right" value="${esc(o.amount)}" oninput="BL.other[${i}].amount=this.value.replace(/[$,]/g,'');blSum()"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" ${o.fee?"checked":""} onchange="BL.other[${i}].fee=this.checked;blSum()">Add fee</label><button class="btn btn-sm" aria-label="Remove line" onclick="BL.other.splice(${i},1);buildProjDetail()"><i class="ti ti-x"></i></button></div>`).join(""):blEmpty("For anything QuickBooks doesn't have, like a deposit to take off."));
-    const t=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),F=BL.form=BL.form||{date:t,due:new Date(Date.parse(t+"T12:00")+864e6).toLocaleDateString("en-CA"),num:"",note:"",cust:null},s=blSums();
+    const t=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),F=BL.form=BL.form||{date:t,due:new Date(Date.parse(t+"T12:00")+2592e6).toLocaleDateString("en-CA"),num:"",note:"",cust:null},s=blSums();
     const fi=(id,k,l,ty,ph="")=>`<div class="fw"><label class="lbl" for="${id}">${l}</label><input id="${id}" type="${ty}" placeholder="${ph}" value="${esc(k==="cust"?(F.cust??B.home.customer_name??""):F[k])}" oninput="BL.form.${k}=this.value"></div>`;
     h+=`<div style="border-top:2px solid var(--border);padding:16px 12px;display:flex;gap:28px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><div class="grid2">${fi("bl-date","date","Invoice date","date")}${fi("bl-due","due","Due date","date")}${fi("bl-cust","cust","Customer","text")}${fi("bl-num","num","Invoice number","text","Fills in by itself")}</div><div class="fw"><label class="lbl" for="bl-note">Note to the customer</label><input id="bl-note" value="${esc(F.note)}" oninput="BL.form.note=this.value"></div></div>
       <div style="flex:1;min-width:250px;font-size:14px"><div id="bl-sum" aria-live="polite">${blSumHTML()}</div><button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.cost||s.hrs||s.set||s.other?"":"disabled"} onclick="blMake()">Make invoice</button></div></div>`;
@@ -5158,7 +5179,7 @@ function buildBillPay(){
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div><h1>Bill pay</h1>
       <p style="color:var(--text2);margin-top:4px">Open bills from QuickBooks${set.refreshed_at?` · refreshed ${new Date(set.refreshed_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${set.report_source==="quickbooks"?" from QuickBooks":" from an upload"}`:set.report_date?` · report from ${apDate(set.report_date)}`:""}. ${apCanMark()?"Check the bills to pay this week.":"Operations checks the bills to pay; you pay them in QuickBooks and mark them paid."}</p>
-      ${apState.qbo?.connected?`<p style="color:var(--text2);font-size:13px;margin-top:2px"><i class="ti ti-circle-check" style="color:var(--green)"></i> Connected to QuickBooks${apState.qbo.company_name?` (${esc(apState.qbo.company_name)})`:""}, read-only · <a href="#" onclick="apQboDisconnect();return false">Disconnect</a></p>`:""}</div>
+      ${apState.qbo?.connected?`<p style="color:var(--text2);font-size:13px;margin-top:2px"><i class="ti ti-circle-check" style="color:var(--green)"></i> Connected to QuickBooks${apState.qbo.company_name?` (${esc(apState.qbo.company_name)})`:""} · <a href="#" onclick="apQboDisconnect();return false">Disconnect</a></p>`:""}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" onclick="apState.view='invoices';renderAP()">BuildTrack invoices</button>
       ${apVendorsToAdd().length?`<button class="btn" onclick="apState.addVendors=apState.addVendors?null:apVendorPicks();buildBillPay()"><i class="ti ti-plus"></i> Vendors to the master list (${apVendorsToAdd().length})</button>`:""}

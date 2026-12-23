@@ -2019,7 +2019,7 @@ begin
   elsif exists (select 1 from public.bt_cust_invoices i where i.status <> 'void' and i.number = v_num) then raise exception 'Invoice number % is already used.', v_num;
   end if;
   insert into public.bt_cust_invoices (job_id, number, inv_date, due_date, customer_name, note, fee_pct, subtotal, fee, total, created_by)
-  values (v_job, v_num, v_date, coalesce((p->>'due_date')::date, v_date + 10), nullif(btrim(p->>'customer_name'), ''), nullif(btrim(p->>'note'), ''), v_pct, 0, 0, 0, public.hub_person_id())
+  values (v_job, v_num, v_date, coalesce((p->>'due_date')::date, v_date + 30), nullif(btrim(p->>'customer_name'), ''), nullif(btrim(p->>'note'), ''), v_pct, 0, 0, 0, public.hub_person_id())
   returning id into v_id;
 
   select count(distinct e) into v_want from jsonb_array_elements_text(coalesce(p->'cost_ids', '[]'::jsonb)) e;
@@ -2086,3 +2086,34 @@ begin
 end $$;
 revoke all on function public.bt_cust_invoice_status(uuid, text) from public;
 grant execute on function public.bt_cust_invoice_status(uuid, text) to authenticated;
+
+-- Customer invoices need Operations' approval before they can be marked sent or created in QuickBooks (functions/_shared/invoicepush.ts).
+-- An invoice's lines never change after it's made, so what was approved is what goes out.
+alter table public.bt_cust_invoices drop constraint if exists bt_cust_invoices_status_check;
+alter table public.bt_cust_invoices add constraint bt_cust_invoices_status_check check (status in ('draft','approved','sent','paid','void'));
+alter table public.bt_cust_invoices add column if not exists approved_at   timestamptz;
+alter table public.bt_cust_invoices add column if not exists approved_by   uuid;
+alter table public.bt_cust_invoices add column if not exists qb_invoice_id text;          -- the invoice it became in QuickBooks
+alter table public.bt_cust_invoices add column if not exists qb_sending_at timestamptz;   -- being sent right now
+alter table public.bt_cust_invoices add column if not exists qb_sent_at    timestamptz;
+alter table public.bt_cust_invoices add column if not exists qb_sent_by    uuid;
+create or replace function public.bt_cust_invoice_status(p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+declare i public.bt_cust_invoices;
+begin
+  if not public.can_edit_books() then raise exception 'Only Operations and accounting can change customer invoices.'; end if;
+  if p_status is null or p_status not in ('draft','approved','sent','paid','void') then raise exception 'Unknown status.'; end if;
+  select * into i from public.bt_cust_invoices where id = p_id for update;
+  if i.id is null then raise exception 'That invoice is gone. Refresh the page.'; end if;
+  if i.status = 'void' then raise exception 'That invoice is voided. Make a new one.'; end if;
+  if i.qb_invoice_id is null and i.qb_sending_at > now() - interval '3 minutes' then raise exception 'It''s being sent to QuickBooks right now. Try again in a few minutes.'; end if;
+  if p_status = 'approved' and coalesce(public.my_role(), '') <> 'admin' then raise exception 'Only Operations can approve a customer invoice.'; end if;
+  if p_status in ('sent','paid') and i.approved_at is null then raise exception 'Operations has to approve this invoice first.'; end if;
+  if p_status = 'draft' and i.qb_invoice_id is not null then raise exception 'It''s already in QuickBooks, so it can''t go back to a draft. Void it instead.'; end if;
+  update public.bt_cust_invoices set status = p_status,
+         approved_at = case when p_status = 'draft' then null when p_status = 'approved' then coalesce(approved_at, now()) else approved_at end,
+         approved_by = case when p_status = 'draft' then null when p_status = 'approved' then coalesce(approved_by, public.hub_person_id()) else approved_by end,
+         voided_at = case when p_status = 'void' then now() end, voided_by = case when p_status = 'void' then public.hub_person_id() end
+   where id = p_id;
+  if p_status = 'void' then update public.bt_cust_invoice_lines set live = false where invoice_id = p_id; end if;
+end $$;
