@@ -2171,7 +2171,10 @@ function pdTwin(budget,actual,h=7){const b=Math.max(0,num(budget)),a=Math.max(0,
   return`<div style="display:grid;gap:3px;min-width:90px">${bar(b,"var(--yellow)","Budget "+fmt(b))}${bar(a,over?"var(--red)":"var(--green)","Actual "+fmt(a))}</div>`;}
 function pdTwinKey(){return`<span style="display:inline-block;width:12px;height:6px;background:var(--yellow);border-radius:3px;vertical-align:middle"></span> budget &nbsp;<span style="display:inline-block;width:12px;height:6px;background:var(--green);border-radius:3px;vertical-align:middle"></span> actual, under &nbsp;<span style="display:inline-block;width:12px;height:6px;background:var(--red);border-radius:3px;vertical-align:middle"></span> actual, over`;}
 function pdBvsLine(budget,spentAmt,label){
-  if(!(budget>0))return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font-size:14px"><b>${fmt(spentAmt)}</b> <span style="color:var(--text2)">${label.toLowerCase()}</span></div><span style="font-size:12px;color:var(--amber-text)">No budget loaded for this home. Import its estimate with the Budget Importer to compare.</span></div>`;
+  if(!(budget>0))return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font-size:14px"><b>${fmt(spentAmt)}</b> <span style="color:var(--text2)">${label.toLowerCase()}</span></div></div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px;padding:12px 14px;border:1.5px solid var(--yellow);background:var(--yellow-soft);border-radius:10px">
+      <i class="ti ti-table-import" style="font-size:22px"></i><div style="flex:1;min-width:200px"><b>No budget for this home yet</b><div style="font-size:13px;color:var(--text2)">Upload its estimate so spending can be compared against it.</div></div>
+      <button class="btn-primary" onclick="pdUploadBudget()"><i class="ti ti-upload"></i> Upload budget</button></div>`;
   const pct=spentAmt/budget*100,over=spentAmt>budget,left=budget-spentAmt;
   return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px">
     <div style="font-size:14px"><span style="color:var(--text2)">Budgeted</span> <b>${fmt(budget)}</b> &nbsp;·&nbsp; <span style="color:var(--text2)">${label}</span> <b>${fmt(spentAmt)}</b></div>
@@ -2628,7 +2631,7 @@ function buildProjects(){
           <td style="font-weight:600"><span style="border-bottom:1px dashed var(--border2)">${esc(p.address)}</span>${p.is_test?' <span class="pill pill-amber">Test</span>':""} <i class="ti ti-chevron-right" style="color:var(--text3);font-size:13px"></i></td>
           <td style="color:var(--text2)">${p.buyer_name||"—"}</td>
           ${(()=>{const f=(projState.fin||{})[p.id]||{},b=f.budget||0,q=f.qb;const pc=b>0&&q!=null?q/b*100:null;
-            return`<td style="text-align:right;white-space:nowrap;color:${b?"inherit":"var(--text3)"}">${b?fmt(b):"—"}</td>
+            return`<td style="text-align:right;white-space:nowrap;color:${b?"inherit":"var(--text3)"}">${b?fmt(b):`<button class="btn btn-sm" style="border-color:var(--yellow);background:var(--yellow-soft)" onclick="event.stopPropagation();PD.id='${p.id}';pdUploadBudget()"><i class="ti ti-upload"></i> Upload budget</button>`}</td>
               <td style="text-align:right;white-space:nowrap;color:${q==null?"var(--text3)":"inherit"}">${q==null?"—":fmt(q)}</td>
               <td>${pc==null?"":`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1">${pdTwin(b,q,5)}</div><span style="font-size:11px;color:${pc>100?"var(--red-text)":"var(--text2)"}">${Math.round(pc)}%</span></div>`}</td>`;})()}
           <td><span class="pill ${st.cls}">${st.l}</span></td>
@@ -5814,6 +5817,7 @@ function pdReadyHTML(jobId){
     </tbody></table></div>`:`<p style="padding:0 14px 14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
 }
 // The button by the tabs: spec homes start a draw, custom homes start a customer invoice.
+function pdUploadBudget(){const id=PD.id;showTab("budget");budState.selProjId=id;renderBudget();window.scrollTo(0,0);}
 function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
   const ready=[...(PD.data.work?.values()||[])].some(r=>num(r.ready_amount)>0&&(DR.pick[id]||{})[r.cost_code_id]!==false);
   if(ready)return pdDrawStart(id);
