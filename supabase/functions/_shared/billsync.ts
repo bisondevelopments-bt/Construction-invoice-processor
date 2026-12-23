@@ -6,7 +6,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 const fmt = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-async function all(c: any, entity: string, where: string) {
+export async function all(c: any, entity: string, where: string) {
   const out: any[] = [];
   for (let start = 1; ; start += 1000) {
     const q = `select * from ${entity}${where ? " where " + where : ""} startposition ${start} maxresults 1000`;

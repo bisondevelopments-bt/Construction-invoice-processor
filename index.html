@@ -2196,8 +2196,9 @@ async function renderProjDetail(){
       sb.from("bt_qb_txn").select("txn_type,txn_date,doc_num,name,account,class_name,memo,amount,loaded_at").eq("job_id",id).order("txn_date",{ascending:false}).limit(5000)]);
     const dr=await sb.from("bt_draws").select("*").eq("job_id",id).is("voided_at",null).order("draw_date",{ascending:false});
     const wk=await sb.from("bt_draw_ready").select("*").eq("job_id",id);
+    const bill=await blLoad(id);
     if(PD.id!==id)return;
-    PD.data={job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]),draws:dr.error?[]:(dr.data||[]),work:new Map((wk.error?[]:(wk.data||[])).map(r=>[r.cost_code_id,r]))};
+    PD.data={bill,job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]).filter(r=>!/\bincome\b/i.test(r.account||"")),draws:dr.error?[]:(dr.data||[]),work:new Map((wk.error?[]:(wk.data||[])).map(r=>[r.cost_code_id,r]))};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
@@ -2224,10 +2225,14 @@ function buildProjDetail(){
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
   const tabs=[["codes","By cost code"],["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
+  if(D.bill&&!D.bill.error){const h=D.bill.costs.filter(c=>c.kind==="hours"&&!c.gone).reduce((t,c)=>t+num(c.hours),0);tabs.push(["hours",`Hours${h?` (${blHrs(h)})`:""}`]);}
+  if(D.bill&&(D.bill.custom||D.bill.invs?.length))tabs.push(["bill","Customer billing"]);
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
   const td=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   let body="";
-  if(PD.tab==="all"){
+  if(PD.tab==="hours"&&D.bill)body=blHoursHTML();
+  else if(PD.tab==="bill"&&D.bill)body=blBillHTML();
+  else if(PD.tab==="all"){
     const all=D.tx||[],q=(PD.q||"").toLowerCase(),kind=PD.kind||"all";
     const isLabor=r=>r.txn_type==="Payroll"||/labor/i.test(r.class_name||"");
     const K=[["all","All",()=>true],["labor","Labor",isLabor],["bills","Bills & checks",r=>!isLabor(r)&&!/credit/i.test(r.txn_type||"")],["credits","Credits & refunds",r=>/credit|refund/i.test(r.txn_type||"")||num(r.amount)<0]];
@@ -2322,6 +2327,177 @@ function buildProjDetail(){
   ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}</div>`:""}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
+}
+// ── Customer billing (custom homes) and hours ────────────────────────────────
+// Costs and hours come from QuickBooks; what's been invoiced is kept here. Operations and accounting only.
+const BL={job:null,view:"tobill",pick:new Set(),set:{},other:[],form:null,show:"open",msg:"",busy:false,custs:null,known:null};
+const blDate=d=>d?new Date(d+"T12:00").toLocaleDateString():"";
+const blHrs=n=>(Math.round(num(n)*100)/100).toLocaleString("en-US");
+const blR2=n=>Math.round((num(n)+Number.EPSILON)*100)/100;
+async function blAll(q){const out=[];for(let i=0;;i+=1000){const r=await q().range(i,i+999);if(r.error)throw new Error(r.error.message);out.push(...r.data);if(r.data.length<1000)return out;}}
+async function blLoad(id){
+  if(!VIEWER.isOps)return null;
+  try{
+    const one=async q=>{const r=await q;if(r.error)throw new Error(r.error.message);return r.data;};
+    const [costs,people,custom,home,rules,prices,invs,lines,set]=await Promise.all([
+      blAll(()=>sb.from("bt_bill_costs").select("*").eq("job_id",id).order("txn_date",{ascending:false}).order("id")),
+      one(sb.from("bt_bill_people").select("*").order("name")),one(sb.rpc("bt_custom_jobs")),
+      one(sb.from("bt_bill_homes").select("*").eq("job_id",id).maybeSingle()),one(sb.from("bt_bill_code_rules").select("*")),
+      one(sb.from("bt_bill_prices").select("*").eq("job_id",id)),one(sb.from("bt_cust_invoices").select("*").eq("job_id",id).order("inv_date",{ascending:false}).order("number",{ascending:false})),
+      blAll(()=>sb.from("bt_cust_invoice_lines").select("*").eq("job_id",id).order("sort").order("id")),one(sb.from("bt_ap_settings").select("bill_costs_at").eq("id","main").maybeSingle())]);
+    if(BL.job!==id)Object.assign(BL,{job:id,view:"tobill",pick:new Set(),set:{},other:[],form:null,show:"open",msg:""});
+    return{costs,people,custom:(custom||[]).map(x=>typeof x==="string"?x:x.bt_custom_jobs).includes(id),home:home||{},rules:new Map(rules.map(r=>[r.cost_code_id,r.mode])),
+      prices:new Map(prices.map(r=>[r.cost_code_id,num(r.price)])),invs,lines,at:set?.bill_costs_at};
+  }catch(e){console.error("billing",e);return{error:e.message};}
+}
+async function blReload(){const id=PD.id;const b=await blLoad(id);if(PD.id!==id||!PD.data)return;PD.data.bill=b;buildProjDetail();}
+function blBilled(){return new Map(PD.data.bill.lines.filter(l=>l.live&&l.cost_id).map(l=>[l.cost_id,l]));}
+const blCode=id=>{const c=DB.codes.find(x=>x.id===id);return c?`${c.code} ${c.name}`:"";};
+const blRate=name=>{const p=PD.data.bill.people.find(x=>x.person_key===String(name||"").trim().toLowerCase());return p&&p.rate!=null?num(p.rate):null;};
+const blMode=c=>PD.data.bill.rules.get(c.cost_code_id)||"cost";
+// Why a line can't go on an invoice right now ("" = it can)
+function blHold(c,bd){if(bd.has(c.id))return"billed";if(c.gone)return"gone";if(c.skip)return"skip";if(c.kind==="hours")return blRate(c.name)==null?"rate":"";return blMode(c)==="set"?"set":"";}
+function blSetRows(){const B=PD.data.bill;return[...B.rules].filter(([,m])=>m==="set").map(([k])=>{const price=B.prices.get(k),done=blR2(B.lines.filter(l=>l.live&&l.cost_code_id===k&&(l.kind==="set"||l.kind==="cost")).reduce((t,l)=>t+num(l.amount),0));
+  const cost=B.costs.filter(c=>c.kind==="cost"&&!c.gone&&!c.skip&&c.cost_code_id===k).reduce((t,c)=>t+num(c.amount),0);return{k,price,done,cost,left:price==null?0:Math.max(0,blR2(price-done))};}).filter(r=>r.price!=null||r.cost).sort((a,b)=>blCode(a.k).localeCompare(blCode(b.k)));}
+function blFee(){const h=PD.data.bill.home;return{pct:h.fee_pct==null?null:num(h.fee_pct),hours:h.fee_on_hours!==false};}
+function blSums(){
+  const B=PD.data.bill,bd=blBilled(),f=blFee();let cost=0,hrs=0,h=0,set=0,other=0,base=0;
+  B.costs.forEach(c=>{if(!BL.pick.has(c.id)||blHold(c,bd))return;if(c.kind==="hours"){const a=blR2(num(c.hours)*blRate(c.name));hrs+=a;h+=num(c.hours);if(f.hours)base+=a;}else{cost+=num(c.amount);base+=num(c.amount);}});
+  blSetRows().forEach(r=>{const a=Math.min(r.left,num(BL.set[r.k]));if(a>0){set+=a;base+=a;}});
+  BL.other.forEach(o=>{const a=num(o.amount);other+=a;if(o.fee)base+=a;});
+  const sub=blR2(cost+hrs+set+other),fee=blR2(base*(f.pct||0)/100);
+  return{cost,hrs,h,set,other,sub,fee,total:blR2(sub+fee)};
+}
+function blSumHTML(){
+  const s=blSums(),f=blFee(),row=(l,v)=>`<div style="display:flex;justify-content:space-between;gap:20px;padding:3px 0"><span style="color:var(--text2)">${l}</span><b>${fmt(v,2)}</b></div>`;
+  return row("Costs",s.cost)+(s.hrs?row(`Hours (${blHrs(s.h)})`,s.hrs):"")+(s.set?row("Set prices",s.set):"")+(s.other?row("Other lines",s.other):"")
+    +row(`Builder fee${f.pct==null?"":` ${f.pct}%`}`,s.fee)+`<div style="display:flex;justify-content:space-between;gap:20px;padding:8px 0 0;margin-top:5px;border-top:2px solid var(--border);font-size:17px"><span>Invoice total</span><b>${fmt(s.total,2)}</b></div>
+    ${f.pct==null?`<p style="font-size:12px;color:var(--amber-text);margin-top:6px">No fee % set for this home yet. <a href="#" onclick="event.preventDefault();blView('setup')">Set it</a></p>`:""}`;
+}
+function blSum(){const e=document.getElementById("bl-sum");if(e)e.innerHTML=blSumHTML();const s=blSums(),b=document.getElementById("bl-make");if(b)b.disabled=!(s.cost||s.hrs||s.set||s.other);}
+function blView(v){BL.view=v;BL.msg="";buildProjDetail();if(v==="setup"&&!BL.custs)blCusts();}
+function blTick(id,on){on?BL.pick.add(id):BL.pick.delete(id);blSum();}
+function blTickAll(on,kind){const bd=blBilled();PD.data.bill.costs.forEach(c=>{if(c.kind===kind&&!blHold(c,bd))on?BL.pick.add(c.id):BL.pick.delete(c.id);});buildProjDetail();}
+function blTickPerson(key,on){const bd=blBilled();PD.data.bill.costs.forEach(c=>{if(c.kind==="hours"&&c.name.trim().toLowerCase()===key&&!blHold(c,bd))on?BL.pick.add(c.id):BL.pick.delete(c.id);});buildProjDetail();}
+const blOk=r=>{if(r.error)throw new Error(r.error.message);return r;};
+async function blDo(fn){try{await fn();await blReload();}catch(e){uiAlert(e.message);await blReload();}}
+const blSetCode=(id,v)=>blDo(async()=>blOk(await sb.from("bt_bill_costs").update({cost_code_id:v||null,code_set:true}).eq("id",id)));
+const blSkip=(id,on)=>blDo(async()=>{BL.pick.delete(id);blOk(await sb.from("bt_bill_costs").update({skip:on,skip_set:true,skip_why:on?"Left off by hand":null}).eq("id",id));});
+const blHome=o=>blDo(async()=>blOk(await sb.from("bt_bill_homes").upsert({job_id:PD.id,...o,updated_at:new Date().toISOString()})));
+function blMoney(v,max){const t=String(v).replace(/[$,%\s]/g,"");if(t==="")return null;const n=Number(t);if(!isFinite(n)||n<0||(max&&n>max))throw new Error(max?`Enter a number from 0 to ${max}.`:"Enter a dollar amount.");return n;}
+const blSaveRate=(key,v)=>blDo(async()=>blOk(await sb.from("bt_bill_people").update({rate:blMoney(v),updated_at:new Date().toISOString()}).eq("person_key",key)));
+const blSaveMode=(k,v)=>blDo(async()=>blOk(v==="set"?await sb.from("bt_bill_code_rules").upsert({cost_code_id:k,mode:"set"}):await sb.from("bt_bill_code_rules").delete().eq("cost_code_id",k)));
+const blSavePrice=(k,v)=>blDo(async()=>{const n=blMoney(v);blOk(n==null?await sb.from("bt_bill_prices").delete().eq("job_id",PD.id).eq("cost_code_id",k):await sb.from("bt_bill_prices").upsert({job_id:PD.id,cost_code_id:k,price:n}));});
+const blSavePct=v=>blDo(async()=>{await blOkPct(blMoney(v,100));});
+async function blOkPct(n){blOk(await sb.from("bt_bill_homes").upsert({job_id:PD.id,fee_pct:n,updated_at:new Date().toISOString()}));}
+async function blFn(action){const r=await sb.functions.invoke("bt-qbo",{body:{action}});if(r.error){let m=r.error.message;try{m=(await r.error.context.json()).message||m;}catch(_){}throw new Error(m);}return r.data;}
+async function blSync(){
+  if(BL.busy)return;BL.busy=true;BL.msg="Reading QuickBooks… this can take a minute.";buildProjDetail();
+  try{BL.msg=(await blFn("costs")).message;}catch(e){BL.msg="Couldn't refresh: "+e.message;}
+  BL.busy=false;await blReload();
+}
+async function blCusts(){try{BL.custs=(await blFn("customers")).customers;}catch(e){BL.custs=[];}if(PD.tab==="bill"&&BL.view==="setup"&&PD.data)buildProjDetail();}
+async function blMake(){
+  if(BL.busy)return;
+  const B=PD.data.bill,f=blFee(),bd=blBilled(),v=id=>document.getElementById(id)?.value.trim()||"";
+  if(f.pct==null&&!await uiConfirm("No builder fee % is set for this home. Make the invoice with no fee?",false))return;
+  const p={job_id:PD.id,number:v("bl-num"),inv_date:v("bl-date"),due_date:v("bl-due")||null,customer_name:v("bl-cust"),note:v("bl-note"),fee_pct:f.pct||0,fee_on_hours:f.hours,
+    cost_ids:B.costs.filter(c=>BL.pick.has(c.id)&&!blHold(c,bd)).map(c=>c.id),set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:BL.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
+  if(!p.inv_date)return uiAlert("Pick the invoice date.");
+  BL.busy=true;
+  try{const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made. Print it or save it as a PDF, then mark it sent.";}
+  catch(e){uiAlert(e.message);}
+  BL.busy=false;await blReload();
+}
+async function blStatus(id,s){
+  if(s==="void"&&!await uiConfirm("Void this invoice? Its costs and hours go back on the Not invoiced list."))return buildProjDetail();
+  blDo(async()=>blOk(await sb.rpc("bt_cust_invoice_status",{p_id:id,p_status:s})));
+}
+// Invoice lines as the customer sees them: hours add up to one line per person.
+function blInvLines(id){
+  const out=[],per=new Map();
+  PD.data.bill.lines.filter(l=>l.invoice_id===id).forEach(l=>{
+    if(l.kind!=="hours")return out.push({d:l.description,h:null,r:null,a:num(l.amount)});
+    const k=l.person+"|"+l.rate;let g=per.get(k);if(!g){g={d:l.description,h:0,r:num(l.rate),a:0};per.set(k,g);out.push(g);}g.h+=num(l.hours);g.a+=num(l.amount);});
+  return out;
+}
+function blPrint(id){
+  const i=PD.data.bill.invs.find(x=>x.id===id),j=PD.data.job||{},w=window.open("","_blank");if(!w)return uiAlert("Allow pop-ups for this site to print the invoice.");
+  const addr=[j.street||j.name,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(", "),m=n=>fmt(n,2);
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Invoice ${esc(i.number)}</title><style>body{font:14px/1.45 Arial,sans-serif;color:#1D2733;max-width:760px;margin:32px auto;padding:0 20px}h1{font-size:26px;margin:0}table{width:100%;border-collapse:collapse;margin:22px 0 10px}th{text-align:left;border-bottom:2px solid #1D2733;padding:7px 6px;font-size:12px}td{border-bottom:1px solid #D2D8D5;padding:7px 6px;vertical-align:top}.r{text-align:right;white-space:nowrap}tr{break-inside:avoid}.t{margin-left:auto;width:300px}.t div{display:flex;justify-content:space-between;padding:4px 6px}.t .b{border-top:2px solid #1D2733;font-size:18px;font-weight:700;margin-top:4px;padding-top:8px}.h{display:flex;justify-content:space-between;gap:20px}button{padding:8px 16px;margin-bottom:20px}@media print{button{display:none}body{margin:0 auto}}</style>
+  <button onclick="print()">Print or save as PDF</button>${i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':""}
+  <div class="h"><div><b style="font-size:18px">Bison Developments, LLC</b></div><div class="r"><h1>Invoice</h1>No. ${esc(i.number)}<br>Date ${blDate(i.inv_date)}${i.due_date?`<br>Due ${blDate(i.due_date)}`:""}</div></div>
+  <p style="margin-top:20px"><b>Bill to</b><br>${esc(i.customer_name||"")}</p><p><b>Progress billing</b><br>${esc(addr)}</p>
+  <table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>
+  <div class="t"><div class="b"><span>Total due</span><span>${m(i.total)}</span></div></div>${i.note?`<p style="white-space:pre-wrap">${esc(i.note)}</p>`:""}`);w.document.close();
+}
+const blTh=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
+const blTd=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
+const blHead=(...c)=>`<thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${c.join("")}</tr></thead>`;
+const blSec=(t,s="")=>`<div style="padding:16px 12px 8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${t}</b>${s}</div>`;
+const blTable=x=>`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">${x}</table></div>`;
+const blEmpty=t=>`<div style="padding:4px 12px 16px;color:var(--text2);font-size:13px">${t}</div>`;
+function blFoot(){const B=PD.data.bill;return`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--border);background:var(--bg2);font-size:12px;color:var(--text2)"><span>${B.at?`From QuickBooks ${new Date(B.at).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · refreshes every weekday morning`:"Not loaded from QuickBooks yet"}</span><button class="btn btn-sm" ${BL.busy?"disabled":""} onclick="blSync()"><i class="ti ti-refresh" style="margin-right:4px"></i>${BL.busy?"Refreshing…":"Refresh from QuickBooks"}</button></div>`;}
+const blMsg=()=>BL.msg?`<div class="alert" style="background:var(--yellow-soft);margin:12px">${esc(BL.msg)}</div>`:"";
+// Hours tab, on every home: who worked how long, from QuickBooks time entries.
+function blHoursHTML(){
+  const B=PD.data.bill;if(B.error)return blEmpty(esc(B.error));
+  const list=B.costs.filter(c=>c.kind==="hours"&&!c.gone),by=new Map();list.forEach(c=>by.set(c.name,(by.get(c.name)||0)+num(c.hours)));
+  return blMsg()+(list.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;padding:12px">${[...by].sort((a,b)=>b[1]-a[1]).map(([n,h])=>`<span class="pill" style="background:var(--bg2);color:var(--text)">${esc(n)} <b style="margin-left:4px">${blHrs(h)} hrs</b></span>`).join("")}</div>
+    ${blTable(blHead(blTh("Date"),blTh("Person"),blTh("Work"),blTh("Hours",1))+`<tbody>${list.map(c=>`<tr style="border-bottom:1px solid var(--border)">${blTd(blDate(c.txn_date),0,"white-space:nowrap;color:var(--text2)")}${blTd(esc(c.name))}${blTd(esc([c.item,c.memo].filter(Boolean).join(" · ")),0,"color:var(--text2)")}${blTd(blHrs(c.hours),1,"font-weight:600")}</tr>`).join("")}
+    <tr style="background:var(--bg2)">${blTd("<b>Total</b>")}<td></td><td></td>${blTd(`<b>${blHrs(list.reduce((t,c)=>t+num(c.hours),0))}</b>`,1)}</tr></tbody>`)}`
+    :`<div style="padding:16px;color:var(--text2);font-size:13px">No hours for this home in QuickBooks yet. When the crew clocks in, each entry has to be on this home's customer or project to show up here.</div>`)+blFoot();
+}
+function blCodeSel(c){return`<select style="min-width:150px;padding:4px 6px;font-size:13px" aria-label="Cost code" onchange="blSetCode('${esc(c.id)}',this.value)"><option value="">No cost code</option>${DB.codes.map(x=>`<option value="${x.id}"${x.id===c.cost_code_id?" selected":""}>${esc(x.code+" "+x.name)}</option>`).join("")}</select>`;}
+function blBillHTML(){
+  const B=PD.data.bill;if(B.error)return blEmpty(esc(B.error));
+  const bd=blBilled(),f=blFee(),costs=B.costs.filter(c=>c.kind==="cost"),hrs=B.costs.filter(c=>c.kind==="hours");
+  const live=B.invs.filter(i=>i.status!=="void"),inv=live.reduce((t,i)=>t+num(i.total),0),paid=live.filter(i=>i.status==="paid").reduce((t,i)=>t+num(i.total),0);
+  const open=costs.filter(c=>!blHold(c,bd)),openH=hrs.filter(c=>["","rate"].includes(blHold(c,bd)));
+  const tile=(l,v,s)=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-val">${v}</div><div style="font-size:12px;color:var(--text2);margin-top:2px">${s}</div></div>`;
+  let h=`<div class="grid4" style="padding:12px">${tile("Costs not invoiced",fmt(open.reduce((t,c)=>t+num(c.amount),0)),`${open.length} cost${open.length===1?"":"s"}, before the fee`)}${tile("Hours not invoiced",blHrs(openH.reduce((t,c)=>t+num(c.hours),0)),"from QuickBooks time")}${tile("Invoiced",fmt(inv),`${live.length} invoice${live.length===1?"":"s"}`)}${tile("Paid",fmt(paid),`${fmt(inv-paid)} still owed`)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px;border-bottom:1px solid var(--border)">${[["tobill","Make an invoice"],["invs",`Invoices (${B.invs.length})`],["rates","Hourly rates"],["codes","Cost code rules"],["setup","Fee and customer"]].map(([k,l])=>`<button class="btn btn-sm" style="${BL.view===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="blView('${k}')">${l}</button>`).join("")}</div>`+blMsg();
+  if(BL.view==="invs"){
+    h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" aria-expanded="${o}" onclick="BL.open=${o?"null":`'${i.id}'`};buildProjDetail()"><i class="ti ti-chevron-${o?"down":"right"}" style="margin-right:4px"></i>${esc(i.number)}</button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
+      ${blTd(v?`<span class="pill pill-red">Void</span>`:`<select aria-label="Status" style="padding:4px 6px;font-size:13px" onchange="blStatus('${i.id}',this.value)">${[["draft","Draft"],["sent","Sent"],["paid","Paid"],["void","Void…"]].map(([k,l])=>`<option value="${k}"${i.status===k?" selected":""}>${l}</option>`).join("")}</select>`)}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
+      +(o?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
+      :`<div style="padding:16px;color:var(--text2);font-size:13px">No invoices made here yet.</div>`;
+  }else if(BL.view==="rates"){
+    h+=`<p style="padding:12px;font-size:13px;color:var(--text2);margin:0">What the customer is charged per hour for each person. Used on every custom home. Invoices already made keep the rate they were made with.</p>`
+      +(B.people.length?blTable(blHead(blTh("Person"),blTh("Charge per hour",1))+`<tbody>${B.people.map(p=>`<tr style="border-bottom:1px solid var(--border)">${blTd(esc(p.name))}${blTd(`<input aria-label="Rate for ${esc(p.name)}" inputmode="decimal" style="width:110px;text-align:right" placeholder="Not set" value="${p.rate==null?"":num(p.rate)}" data-k="${esc(p.person_key)}" onchange="blSaveRate(this.dataset.k,this.value)">`,1)}</tr>`).join("")}</tbody>`):blEmpty("Names load with the QuickBooks refresh below."));
+  }else if(BL.view==="codes"){
+    h+=`<p style="padding:12px;font-size:13px;color:var(--text2);margin:0"><b>At cost</b> bills what QuickBooks shows. <b>Set price</b> bills a price you choose. The builder fee goes on top of both. The choice applies to every custom home; the price is for this home only.</p>`
+      +blTable(blHead(blTh("Cost code"),blTh("How it's billed"),blTh("Price for this home",1))+`<tbody>${DB.codes.map(c=>{const s=B.rules.get(c.id)==="set";return`<tr style="border-bottom:1px solid var(--border);${s?"background:var(--yellow-soft)":""}">${blTd(esc(c.code+" "+c.name))}${blTd(`<select aria-label="Billing for ${esc(c.name)}" style="padding:4px 6px;font-size:13px" onchange="blSaveMode('${c.id}',this.value)"><option value="cost">At cost</option><option value="set"${s?" selected":""}>Set price</option></select>`)}${blTd(s?`<input aria-label="Price for ${esc(c.name)}" inputmode="decimal" style="width:130px;text-align:right" placeholder="Not set" value="${B.prices.has(c.id)?B.prices.get(c.id):""}" onchange="blSavePrice('${c.id}',this.value)">`:"",1)}</tr>`;}).join("")}</tbody>`);
+  }else if(BL.view==="setup"){
+    h+=`<div class="grid2" style="padding:16px 12px 4px"><div class="fw"><label class="lbl" for="bl-pct">Builder fee %</label><input id="bl-pct" inputmode="decimal" placeholder="e.g. 20" value="${f.pct==null?"":f.pct}" onchange="blSavePct(this.value)"></div>
+      <div class="fw"><label class="lbl" for="bl-cn">Customer name on the invoice</label><input id="bl-cn" value="${esc(B.home.customer_name||"")}" onchange="blHome({customer_name:this.value.trim()||null})"></div>
+      <div class="fw"><label class="lbl" for="bl-qc">QuickBooks customer or project</label><select id="bl-qc" onchange="blHome({qb_customer_id:this.value||null}).then(blSync)" ${BL.custs?"":"disabled"}><option value="">${BL.custs?"Match by address":"Loading…"}</option>${(BL.custs||[]).map(c=>`<option value="${esc(c.id)}"${c.id===B.home.qb_customer_id?" selected":""}>${esc(c.name)}</option>`).join("")}</select><small style="color:var(--text2)">Only pick one if QuickBooks has this home under a different address.</small></div></div>
+      <label style="display:flex;gap:8px;align-items:center;padding:4px 12px 18px;font-size:15px"><input type="checkbox" ${f.hours?"checked":""} onchange="blHome({fee_on_hours:this.checked})"> Add the builder fee on hours too</label>`;
+  }else{
+    // Hours
+    if(hrs.some(c=>!bd.has(c.id)&&!c.gone&&!c.skip)){
+      const by=new Map();hrs.forEach(c=>{const w=blHold(c,bd);if(w!==""&&w!=="rate")return;const k=c.name.trim().toLowerCase();if(!by.has(k))by.set(k,{k,n:c.name,h:0,on:0,c:0,a:c.txn_date,b:c.txn_date});const g=by.get(k);g.h+=num(c.hours);g.c++;if(BL.pick.has(c.id))g.on++;if(c.txn_date<g.a)g.a=c.txn_date;if(c.txn_date>g.b)g.b=c.txn_date;});
+      h+=blSec("Hours")+blTable(blHead(blTh(""),blTh("Person"),blTh("Dates"),blTh("Hours",1),blTh("Rate",1),blTh("Amount",1))+`<tbody>${[...by.values()].map(g=>{const r=blRate(g.n);return`<tr style="border-bottom:1px solid var(--border)">${blTd(`<input type="checkbox" aria-label="Bill hours for ${esc(g.n)}" ${r==null?"disabled":""} ${g.on===g.c&&r!=null?"checked":""} data-k="${esc(g.k)}" onchange="blTickPerson(this.dataset.k,this.checked)">`)}${blTd(esc(g.n))}${blTd(g.a===g.b?blDate(g.a):`${blDate(g.a)} to ${blDate(g.b)}`,0,"color:var(--text2)")}${blTd(blHrs(g.h),1)}${blTd(r==null?`<button class="btn btn-sm" onclick="blView('rates')">Set rate</button>`:fmt(r,2),1)}${blTd(r==null?"—":fmt(g.h*r,2),1,"font-weight:600")}</tr>`;}).join("")}</tbody>`);
+    }
+    const sets=blSetRows();
+    if(sets.length)h+=blSec("Set prices")+blTable(blHead(blTh("Cost code"),blTh("Price",1),blTh("Invoiced",1),blTh("Left",1),blTh("Our cost",1),blTh("Bill now",1))+`<tbody>${sets.map(r=>`<tr style="border-bottom:1px solid var(--border)">${blTd(esc(blCode(r.k)))}${blTd(r.price==null?`<button class="btn btn-sm" onclick="blView('codes')">Set price</button>`:fmt(r.price,2),1)}${blTd(fmt(r.done,2),1)}${blTd(r.price==null?"—":fmt(r.left,2),1)}${blTd(fmt(r.cost,2),1,"color:var(--text2)")}${blTd(r.left>0?`<input aria-label="Bill now for ${esc(blCode(r.k))}" inputmode="decimal" style="width:110px;text-align:right" value="${BL.set[r.k]??""}" placeholder="0" oninput="BL.set['${r.k}']=this.value.replace(/[$,]/g,'');blSum()"> <button class="btn btn-sm" onclick="BL.set['${r.k}']=${r.left};buildProjDetail()">All</button>`:"",1)}</tr>`).join("")}</tbody>`);
+    // Costs
+    const G=[["open","Not invoiced",c=>blHold(c,bd)===""],["billed","Invoiced",c=>bd.has(c.id)],["set","Set price",c=>blHold(c,bd)==="set"],["skip","Left off",c=>["skip","gone"].includes(blHold(c,bd))]];
+    const list=costs.filter((G.find(g=>g[0]===BL.show)||G[0])[2]),all=BL.show==="open"&&list.length&&list.every(c=>BL.pick.has(c.id));
+    const num2=new Map(B.invs.map(i=>[i.id,i.number]));
+    h+=blSec("Costs",`<span style="display:flex;gap:6px;flex-wrap:wrap">${G.map(([k,l,fn])=>`<button class="btn btn-sm" style="${BL.show===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="BL.show='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${costs.filter(fn).length}</b></button>`).join("")}</span>`)
+      +(list.length?`<div style="max-height:60vh;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">`+blHead(BL.show==="open"?`<th style="padding:8px 10px"><input type="checkbox" aria-label="Pick all costs" ${all?"checked":""} onchange="blTickAll(this.checked,'cost')"></th>`:blTh(""),blTh("Date"),blTh("Vendor"),blTh("Cost code"),blTh("Memo"),blTh("Amount",1),blTh(""))+`<tbody>${list.map(c=>{const w=blHold(c,bd),l=bd.get(c.id);
+        return`<tr style="border-bottom:1px solid var(--border)">${blTd(w===""?`<input type="checkbox" aria-label="Bill ${esc(c.name||"cost")} ${fmt(c.amount,2)}" ${BL.pick.has(c.id)?"checked":""} data-k="${esc(c.id)}" onchange="blTick(this.dataset.k,this.checked)">`:"")}${blTd(blDate(c.txn_date),0,"white-space:nowrap;color:var(--text2)")}${blTd(esc(c.name||"—")+(c.doc_num?`<small style="display:block;color:var(--text3)">#${esc(c.doc_num)}</small>`:""))}${blTd(w==="billed"?esc(blCode(l.cost_code_id)||l.description):blCodeSel(c))}${blTd(esc(c.memo||c.account||""),0,"color:var(--text2);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")}${blTd(fmt(c.amount,2),1,"font-weight:600")}
+        ${blTd(w==="billed"?`<span class="pill pill-green">${esc(num2.get(l.invoice_id)||"Invoiced")}</span>${c.gone?` <span class="pill pill-red">No longer in QuickBooks</span>`:blR2(c.amount)!==blR2(l.amount)?` <span class="pill pill-amber">Billed ${fmt(l.amount,2)}</span>`:""}`:c.gone?`<span class="pill">No longer in QuickBooks</span>`:c.skip?`<small style="color:var(--text2)">${esc(c.skip_why||"")}</small> <button class="btn btn-sm" onclick="blSkip('${esc(c.id)}',false)">Put back</button>`:`<button class="btn btn-sm" onclick="blSkip('${esc(c.id)}',true)">Leave off</button>`,1)}</tr>`;}).join("")}</tbody></table></div>`:blEmpty(costs.length?"Nothing here.":"No costs loaded for this home yet. Refresh from QuickBooks below. If it's still empty, link the QuickBooks customer under Fee and customer."));
+    // Other lines + the invoice
+    h+=blSec("Other lines",`<button class="btn btn-sm" onclick="BL.other.push({description:'',amount:'',fee:false});buildProjDetail()">Add a line</button>`)
+      +(BL.other.length?BL.other.map((o,i)=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 12px 8px"><input aria-label="Description" placeholder="e.g. Less deposit received" style="flex:1;min-width:200px" value="${esc(o.description)}" oninput="BL.other[${i}].description=this.value"><input aria-label="Amount" inputmode="decimal" placeholder="Amount (minus to take off)" style="width:200px;text-align:right" value="${esc(o.amount)}" oninput="BL.other[${i}].amount=this.value.replace(/[$,]/g,'');blSum()"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" ${o.fee?"checked":""} onchange="BL.other[${i}].fee=this.checked;blSum()">Add fee</label><button class="btn btn-sm" aria-label="Remove line" onclick="BL.other.splice(${i},1);buildProjDetail()"><i class="ti ti-x"></i></button></div>`).join(""):blEmpty("For anything QuickBooks doesn't have, like a deposit to take off."));
+    const t=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),F=BL.form=BL.form||{date:t,due:new Date(Date.parse(t+"T12:00")+864e6).toLocaleDateString("en-CA"),num:"",note:"",cust:null},s=blSums();
+    const fi=(id,k,l,ty,ph="")=>`<div class="fw"><label class="lbl" for="${id}">${l}</label><input id="${id}" type="${ty}" placeholder="${ph}" value="${esc(k==="cust"?(F.cust??B.home.customer_name??""):F[k])}" oninput="BL.form.${k}=this.value"></div>`;
+    h+=`<div style="border-top:2px solid var(--border);padding:16px 12px;display:flex;gap:28px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><div class="grid2">${fi("bl-date","date","Invoice date","date")}${fi("bl-due","due","Due date","date")}${fi("bl-cust","cust","Customer","text")}${fi("bl-num","num","Invoice number","text","Fills in by itself")}</div><div class="fw"><label class="lbl" for="bl-note">Note to the customer</label><input id="bl-note" value="${esc(F.note)}" oninput="BL.form.note=this.value"></div></div>
+      <div style="flex:1;min-width:250px;font-size:14px"><div id="bl-sum" aria-live="polite">${blSumHTML()}</div><button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.cost||s.hrs||s.set||s.other?"":"disabled"} onclick="blMake()">Make invoice</button></div></div>`;
+  }
+  return h+blFoot();
 }
 function pdCsv(){const D=PD.data;if(!D?.tx)return;const c=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   const lines=[["Date","Type","Vendor / payee","Num","Account","Class","Memo","Amount"].join(","),...D.tx.map(r=>[r.txn_date,r.txn_type,r.name,r.doc_num,r.account,r.class_name,r.memo,num(r.amount).toFixed(2)].map(c).join(","))];

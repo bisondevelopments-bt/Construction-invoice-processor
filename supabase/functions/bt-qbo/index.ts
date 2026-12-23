@@ -2,9 +2,12 @@
 //   status      is QuickBooks connected, and to which company
 //   connect     a link to QuickBooks' approval page
 //   sync        refresh Bill pay with every open bill and vendor credit (and its job) from QuickBooks
+//   costs       refresh customer billing: custom homes' costs and every home's hours
+//   customers   QuickBooks customer names, to link a home by hand
 //   disconnect  forget the connection (and tell QuickBooks)
 import { admin, CLIENT_ID, cors, json, REDIRECT, requirePerson } from "../_shared/qbo.ts";
 import { syncBills } from "../_shared/billsync.ts";
+import { customers, syncCosts } from "../_shared/jobcosts.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -31,6 +34,11 @@ Deno.serve(async (req) => {
 
     if (a.action === "sync") {
       try { return json(await syncBills(me.id, "quickbooks")); }
+      catch (e) { const err = e as any; return json({ code: err.code, message: String(err.message || e) }, err.code === "not_connected" ? 400 : 500); }
+    }
+
+    if (a.action === "costs" || a.action === "customers") {
+      try { return json(a.action === "costs" ? await syncCosts() : { customers: await customers() }); }
       catch (e) { const err = e as any; return json({ code: err.code, message: String(err.message || e) }, err.code === "not_connected" ? 400 : 500); }
     }
 

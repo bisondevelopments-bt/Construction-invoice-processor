@@ -1889,3 +1889,200 @@ begin
   if new.draw_fee is null then new.draw_fee := public.bt_lender_fee(new.lender, new.amount); end if;
   return new;
 end $$;
+
+-------------------------------------------------------------------------------
+-- Customer billing (custom homes). Costs and hours come from QuickBooks (read-only: functions/_shared/jobcosts.ts),
+-- BuildTrack adds the billing rules, keeps track of what has been invoiced, and makes the invoice.
+-- Billing rates and customer invoices are for Operations and accounting only.
+-------------------------------------------------------------------------------
+-- The homes marked Custom in the Job Tracker (Setup File: "Is this a spec home or a custom?").
+create or replace function public.bt_custom_jobs() returns setof text
+language sql stable security definer set search_path = public as $$
+  select d.job_id from public.jt_job_details d where d.data->'opts'->>'saleType' = 'custom'
+$$;
+revoke all on function public.bt_custom_jobs() from public;
+grant execute on function public.bt_custom_jobs() to authenticated, service_role;
+
+create table if not exists public.bt_bill_homes (          -- billing setup, one row per custom home
+  job_id          text primary key references public.jobs (id) on delete cascade,
+  fee_pct         numeric(5,2) check (fee_pct >= 0 and fee_pct <= 100),
+  fee_on_hours    boolean not null default true,
+  customer_name   text,
+  qb_customer_id  text,                                    -- set by hand when the QuickBooks name doesn't match the home
+  updated_at      timestamptz not null default now()
+);
+create table if not exists public.bt_bill_people (         -- what the customer is charged per hour (never what the person is paid)
+  person_key  text primary key,                            -- lower-case name as QuickBooks has it
+  name        text not null,
+  rate        numeric(8,2) check (rate >= 0),
+  updated_at  timestamptz not null default now()
+);
+create table if not exists public.bt_bill_code_rules (     -- how each cost code is billed, on every custom home (no row = at cost)
+  cost_code_id text primary key references public.bt_cost_codes (id) on delete cascade,
+  mode         text not null default 'cost' check (mode in ('cost','set'))
+);
+create table if not exists public.bt_bill_prices (         -- the set price for a code on one home
+  job_id       text not null references public.jobs (id) on delete cascade,
+  cost_code_id text not null references public.bt_cost_codes (id) on delete cascade,
+  price        numeric(12,2) not null check (price >= 0),
+  primary key (job_id, cost_code_id)
+);
+-- One row per QuickBooks cost line (custom homes) or time entry (every home). Rows are updated in place, never replaced,
+-- so an invoice line always points at the cost it billed. gone = no longer in QuickBooks.
+create table if not exists public.bt_bill_costs (
+  id            text primary key,                          -- <txn type>:<txn id>:<line id>
+  job_id        text not null references public.jobs (id) on delete cascade,
+  kind          text not null default 'cost' check (kind in ('cost','hours')),
+  txn_type      text, txn_id text, txn_date date, doc_num text,
+  name          text, item text, account text, memo text,
+  amount        numeric(14,2) not null default 0,
+  hours         numeric(8,2),
+  cost_code_id  text references public.bt_cost_codes (id) on delete set null,
+  code_set      boolean not null default false,            -- code picked by hand: the refresh leaves it alone
+  skip          boolean not null default false,            -- left off invoices
+  skip_set      boolean not null default false,            -- left off / put back by hand
+  skip_why      text,
+  gone          boolean not null default false,
+  synced_at     timestamptz not null default now()
+);
+create index if not exists bt_bc_job_idx on public.bt_bill_costs (job_id, txn_date desc);
+create table if not exists public.bt_cust_invoices (
+  id            uuid primary key default gen_random_uuid(),
+  job_id        text not null references public.jobs (id),
+  number        text not null,
+  inv_date      date not null,
+  due_date      date,
+  customer_name text,
+  note          text,
+  fee_pct       numeric(5,2) not null default 0,
+  subtotal      numeric(12,2) not null,
+  fee           numeric(12,2) not null,
+  total         numeric(12,2) not null,
+  status        text not null default 'draft' check (status in ('draft','sent','paid','void')),
+  created_at    timestamptz not null default now(), created_by uuid,
+  voided_at     timestamptz, voided_by uuid
+);
+create unique index if not exists bt_ci_num_idx on public.bt_cust_invoices (number) where status <> 'void';
+create index if not exists bt_ci_job_idx on public.bt_cust_invoices (job_id, inv_date desc);
+create table if not exists public.bt_cust_invoice_lines (
+  id            uuid primary key default gen_random_uuid(),
+  invoice_id    uuid not null references public.bt_cust_invoices (id) on delete cascade,
+  job_id        text not null references public.jobs (id),
+  sort          integer not null default 0,
+  kind          text not null check (kind in ('cost','hours','set','other')),
+  cost_id       text references public.bt_bill_costs (id) on delete set null,
+  cost_code_id  text references public.bt_cost_codes (id) on delete set null,
+  person        text,
+  description   text not null,
+  hours         numeric(8,2), rate numeric(8,2),
+  amount        numeric(12,2) not null,
+  live          boolean not null default true              -- false once the invoice is voided
+);
+create unique index if not exists bt_cil_once_idx on public.bt_cust_invoice_lines (cost_id) where live and cost_id is not null; -- a cost is billed once
+create index if not exists bt_cil_job_idx on public.bt_cust_invoice_lines (job_id);
+alter table public.bt_ap_settings add column if not exists bill_costs_at timestamptz;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['bt_bill_homes','bt_bill_people','bt_bill_code_rules','bt_bill_prices','bt_bill_costs'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_books', t);
+    execute format('create policy %I on public.%I for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books())', t || '_books', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+  end loop;
+  -- Invoices are only made and voided through the functions below.
+  foreach t in array array['bt_cust_invoices','bt_cust_invoice_lines'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_read', t);
+    execute format('create policy %I on public.%I for select to authenticated using (public.can_edit_books())', t || '_read', t);
+    execute format('revoke insert, update, delete on public.%I from authenticated, anon', t);
+    execute format('grant select on public.%I to authenticated', t);
+  end loop;
+end $$;
+
+-- Make an invoice. p = {job_id, number?, inv_date, due_date?, customer_name?, note?, fee_pct, fee_on_hours,
+--   cost_ids:[…], set:[{cost_code_id, amount}], other:[{description, amount, fee}]}. Amounts come from the saved costs and rates.
+create or replace function public.bt_cust_invoice_make(p jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_job text := p->>'job_id'; v_date date := coalesce((p->>'inv_date')::date, current_date); v_pct numeric := coalesce((p->>'fee_pct')::numeric, 0);
+        v_id uuid; v_num text := nullif(btrim(p->>'number'), ''); v_sort int := 0; v_sub numeric := 0; v_base numeric := 0; v_rate numeric; v_amt numeric;
+        v_price numeric; v_done numeric; v_code text; v_want int; v_got int := 0; r record; x jsonb;
+begin
+  if not public.can_edit_books() then raise exception 'Only Operations and accounting can make customer invoices.'; end if;
+  if v_job is null or v_job not in (select public.bt_custom_jobs()) then raise exception 'This home isn''t marked Custom in the Job Tracker.'; end if;
+  if v_pct < 0 or v_pct > 100 then raise exception 'The fee has to be between 0 and 100%%.'; end if;
+  perform pg_advisory_xact_lock(hashtext('bt_cust_invoice'));
+  if v_num is null then
+    select to_char(v_date, 'MMDDYY') || lpad((n)::text, 2, '0') into v_num from generate_series(1, 99) n
+     where not exists (select 1 from public.bt_cust_invoices i where i.status <> 'void' and i.number = to_char(v_date, 'MMDDYY') || lpad(n::text, 2, '0')) order by n limit 1;
+  elsif exists (select 1 from public.bt_cust_invoices i where i.status <> 'void' and i.number = v_num) then raise exception 'Invoice number % is already used.', v_num;
+  end if;
+  insert into public.bt_cust_invoices (job_id, number, inv_date, due_date, customer_name, note, fee_pct, subtotal, fee, total, created_by)
+  values (v_job, v_num, v_date, coalesce((p->>'due_date')::date, v_date + 10), nullif(btrim(p->>'customer_name'), ''), nullif(btrim(p->>'note'), ''), v_pct, 0, 0, 0, public.hub_person_id())
+  returning id into v_id;
+
+  select count(distinct e) into v_want from jsonb_array_elements_text(coalesce(p->'cost_ids', '[]'::jsonb)) e;
+  for r in select c.*, cc.name code_name, coalesce(ru.mode, 'cost') mode from public.bt_bill_costs c
+             left join public.bt_cost_codes cc on cc.id = c.cost_code_id left join public.bt_bill_code_rules ru on ru.cost_code_id = c.cost_code_id
+            where c.job_id = v_job and c.id in (select jsonb_array_elements_text(coalesce(p->'cost_ids', '[]'::jsonb)))
+            order by c.kind, cc.code nulls last, c.txn_date, c.id for update of c loop
+    v_got := v_got + 1; v_sort := v_sort + 1;
+    if r.gone or r.skip then raise exception '"%" on % is left off invoices. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
+    if exists (select 1 from public.bt_cust_invoice_lines l where l.live and l.cost_id = r.id) then raise exception '"%" on % is already on an invoice. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
+    if r.kind = 'hours' then
+      select rate into v_rate from public.bt_bill_people where person_key = lower(btrim(r.name));
+      if v_rate is null then raise exception 'Set a billing rate for % first.', r.name; end if;
+      v_amt := round(coalesce(r.hours, 0) * v_rate, 2);
+      if coalesce((p->>'fee_on_hours')::boolean, true) then v_base := v_base + v_amt; end if;
+      insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, person, description, hours, rate, amount)
+      values (v_id, v_job, v_sort, 'hours', r.id, r.cost_code_id, r.name, 'Labor - ' || r.name, r.hours, v_rate, v_amt);
+    else
+      if r.mode = 'set' then raise exception '% is billed at a set price, so its costs can''t go on at cost.', r.code_name; end if;
+      v_amt := r.amount; v_base := v_base + v_amt;
+      insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, description, amount)
+      values (v_id, v_job, v_sort, 'cost', r.id, r.cost_code_id, coalesce(r.code_name, nullif(btrim(r.memo), ''), r.account, 'Cost'), v_amt);
+    end if;
+    v_sub := v_sub + v_amt;
+  end loop;
+  if v_got <> v_want then raise exception 'Some of those costs changed. Refresh the page and try again.'; end if;
+
+  for x in select * from jsonb_array_elements(coalesce(p->'set', '[]'::jsonb)) loop
+    v_code := x->>'cost_code_id'; v_amt := round((x->>'amount')::numeric, 2);
+    if coalesce(v_amt, 0) = 0 then continue; end if;
+    if not exists (select 1 from public.bt_bill_code_rules where cost_code_id = v_code and mode = 'set') then raise exception 'That cost code isn''t billed at a set price.'; end if;
+    select price into v_price from public.bt_bill_prices where job_id = v_job and cost_code_id = v_code;
+    select coalesce(sum(amount), 0) into v_done from public.bt_cust_invoice_lines where live and job_id = v_job and cost_code_id = v_code and kind in ('cost','set');
+    if v_price is null or v_amt < 0 or v_done + v_amt > v_price + 0.005 then raise exception 'That is more than what''s left of the set price for %.', (select name from public.bt_cost_codes where id = v_code); end if;
+    v_sort := v_sort + 1; v_sub := v_sub + v_amt; v_base := v_base + v_amt;
+    insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_code_id, description, amount)
+    values (v_id, v_job, v_sort, 'set', v_code, (select name from public.bt_cost_codes where id = v_code), v_amt);
+  end loop;
+
+  for x in select * from jsonb_array_elements(coalesce(p->'other', '[]'::jsonb)) loop
+    v_amt := round((x->>'amount')::numeric, 2);
+    if coalesce(v_amt, 0) = 0 then continue; end if;
+    v_sort := v_sort + 1; v_sub := v_sub + v_amt; if coalesce((x->>'fee')::boolean, false) then v_base := v_base + v_amt; end if;
+    insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, description, amount)
+    values (v_id, v_job, v_sort, 'other', coalesce(nullif(btrim(x->>'description'), ''), 'Other'), v_amt);
+  end loop;
+  if v_sort = 0 then raise exception 'Pick something to put on the invoice first.'; end if;
+  update public.bt_cust_invoices set subtotal = v_sub, fee = round(v_base * v_pct / 100, 2), total = v_sub + round(v_base * v_pct / 100, 2) where id = v_id;
+  return v_id;
+end $$;
+revoke all on function public.bt_cust_invoice_make(jsonb) from public;
+grant execute on function public.bt_cust_invoice_make(jsonb) to authenticated;
+
+-- Mark an invoice draft, sent, paid or void. Voiding puts its costs and hours back on the "not invoiced" list.
+create or replace function public.bt_cust_invoice_status(p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_edit_books() then raise exception 'Only Operations and accounting can change customer invoices.'; end if;
+  if p_status not in ('draft','sent','paid','void') then raise exception 'Unknown status.'; end if;
+  update public.bt_cust_invoices set status = p_status, voided_at = case when p_status = 'void' then now() end, voided_by = case when p_status = 'void' then public.hub_person_id() end
+   where id = p_id and status <> 'void';
+  if not found then raise exception 'That invoice is voided. Make a new one.'; end if;
+  if p_status = 'void' then update public.bt_cust_invoice_lines set live = false where invoice_id = p_id; end if;
+end $$;
+revoke all on function public.bt_cust_invoice_status(uuid, text) from public;
+grant execute on function public.bt_cust_invoice_status(uuid, text) to authenticated;
