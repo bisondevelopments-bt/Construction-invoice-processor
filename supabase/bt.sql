@@ -2117,3 +2117,67 @@ begin
    where id = p_id;
   if p_status = 'void' then update public.bt_cust_invoice_lines set live = false where invoice_id = p_id; end if;
 end $$;
+
+-- ── Every QuickBooks expense gets a cost code ──
+-- QuickBooks has no BuildTrack cost codes, so each QuickBooks expense on a home (bt_qb_txn) is matched to its approved
+-- BuildTrack invoice (same home, same amount, same vendor or invoice #, within 45 days) and takes that invoice's code.
+-- Anything that doesn't match is coded by hand. Codes live in bt_qb_codes, keyed on the transaction itself,
+-- so they survive the daily QuickBooks reload (which replaces bt_qb_txn rows).
+create table if not exists public.bt_qb_codes (
+  key          text primary key,
+  job_id       text references public.jobs (id) on delete cascade,
+  cost_code_id text,
+  set_by       uuid,
+  set_at       timestamptz not null default now()
+);
+alter table public.bt_qb_codes enable row level security;
+drop policy if exists bt_qb_codes_read on public.bt_qb_codes;
+create policy bt_qb_codes_read on public.bt_qb_codes for select using (public.can_see_costs() or public.bt_is_job_pm(job_id));
+
+create or replace function public.bt_qb_key(p_type text, p_txn text, p_date date, p_amount numeric, p_name text) returns text
+language sql immutable as $$
+  select case when lower(coalesce(p_type,'')) = 'payroll' then 'payroll|' || coalesce(p_date::text,'')
+    else md5(concat_ws('|', lower(coalesce(p_type,'')), coalesce(p_txn,''), coalesce(p_date::text,''), round(coalesce(p_amount,0),2)::text, lower(coalesce(p_name,'')))) end;
+$$;
+create or replace function public.bt_vnorm(p text) returns text language sql immutable as $$
+  select regexp_replace(regexp_replace(lower(coalesce(p,'')), '\m(llc|inc|co|company|corp|corporation|the|ltd|lp|pllc)\M', '', 'g'), '[^a-z0-9]', '', 'g');
+$$;
+
+-- One home's QuickBooks expenses with their cost code: set by hand, else matched to an approved BuildTrack invoice.
+create or replace function public.bt_qb_coded(p_job text)
+returns table (id text, key text, txn_type text, txn_date date, doc_num text, name text, account text, class_name text, memo text, amount numeric,
+               cost_code_id text, code_source text, invoice_id uuid)
+language sql stable security invoker set search_path = public as $$
+  select t.id, k.key, t.txn_type, t.txn_date, t.doc_num, t.name, t.account, t.class_name, t.memo, t.amount,
+    coalesce(c.cost_code_id, m.cost_code_id) as cost_code_id,
+    case when c.cost_code_id is not null then 'manual' when m.cost_code_id is not null then 'invoice' end as code_source,
+    m.id as invoice_id
+  from public.bt_qb_txn t
+  cross join lateral (select public.bt_qb_key(t.txn_type, t.txn_id, t.txn_date, t.amount, t.name) as key) k
+  left join public.bt_qb_codes c on c.key = k.key
+  left join lateral (
+    select i.id, i.cost_code_id from public.bt_invoices i
+    where i.job_id = t.job_id and i.status = 'approved' and i.cost_code_id is not null
+      and abs(abs(i.amount) - abs(t.amount)) < 0.005
+      and ( (nullif(i.invoice_number,'') is not null and lower(i.invoice_number) = lower(coalesce(t.doc_num,'')))
+            or (length(public.bt_vnorm(i.vendor)) >= 4 and left(public.bt_vnorm(i.vendor), 6) = left(public.bt_vnorm(t.name), 6)) )
+      and (i.invoice_date is null or t.txn_date is null or abs(i.invoice_date - t.txn_date) <= 45)
+    order by (lower(coalesce(i.invoice_number,'')) = lower(coalesce(t.doc_num,''))) desc, abs(coalesce(i.invoice_date - t.txn_date, 0))
+    limit 1) m on c.cost_code_id is null
+  where t.job_id = p_job
+  order by t.txn_date desc nulls last, t.id;
+$$;
+grant execute on function public.bt_qb_coded(text) to authenticated;
+
+-- Set (or clear) the cost code on one QuickBooks expense.
+create or replace function public.bt_qb_set_code(p_job text, p_key text, p_code text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (public.can_edit_books() or public.bt_can_manage_job(p_job)) then raise exception 'Only Operations, accounting or the home''s PM can code expenses'; end if;
+  if nullif(p_code,'') is null then delete from public.bt_qb_codes where key = p_key; return; end if;
+  if not exists (select 1 from public.bt_cost_codes where id = p_code) then raise exception 'Pick a cost code'; end if;
+  insert into public.bt_qb_codes (key, job_id, cost_code_id, set_by) values (p_key, p_job, p_code, auth.uid())
+  on conflict (key) do update set cost_code_id = excluded.cost_code_id, set_by = excluded.set_by, set_at = now();
+end $$;
+revoke all on function public.bt_qb_set_code(text, text, text) from public, anon;
+grant execute on function public.bt_qb_set_code(text, text, text) to authenticated;

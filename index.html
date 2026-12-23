@@ -2195,11 +2195,12 @@ async function renderProjDetail(){
     for(const r of [job,bva,inv,pos,cos,q])if(r.error)throw new Error(r.error.message);
     const [qb,qbs,qtx]=await Promise.all([sb.from("bt_qb_jobcost").select("*").eq("job_id",id),sb.from("bt_ap_settings").select("qb_jobcost_at").eq("id","main").maybeSingle(),
       sb.from("bt_qb_txn").select("txn_type,txn_date,doc_num,name,account,class_name,memo,amount,loaded_at").eq("job_id",id).order("txn_date",{ascending:false}).limit(5000)]);
+    const coded=await sb.rpc("bt_qb_coded",{p_job:id});
     const dr=await sb.from("bt_draws").select("*").eq("job_id",id).is("voided_at",null).order("draw_date",{ascending:false});
     const wk=await sb.from("bt_draw_ready").select("*").eq("job_id",id);
     const bill=await blLoad(id);
     if(PD.id!==id)return;
-    PD.data={bill,job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:(qtx.data||[]).filter(r=>!/\bincome\b/i.test(r.account||"")),draws:dr.error?[]:(dr.data||[]),work:new Map((wk.error?[]:(wk.data||[])).map(r=>[r.cost_code_id,r]))};
+    PD.data={bill,job:job.data,bva:bva.data||[],inv:inv.data||[],pos:pos.data||[],cos:cos.data||[],q:q.data||[],qb:qb.error?null:(qb.data||[]),qbAt:qbs.data?.qb_jobcost_at||null,tx:qtx.error?null:((coded.error?qtx.data:coded.data)||[]).filter(r=>!/\bincome\b/i.test(r.account||"")),coded:!coded.error,draws:dr.error?[]:(dr.data||[]),work:new Map((wk.error?[]:(wk.data||[])).map(r=>[r.cost_code_id,r]))};
     buildProjDetail();
   }catch(e){m.innerHTML=`<button class="btn btn-sm" onclick="projBack()" style="margin-bottom:12px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button><div class="alert alert-err"><i class="ti ti-circle-x"></i>${esc(e.message)}</div>`;}
 }
@@ -2216,11 +2217,22 @@ function buildProjDetail(){
   const codeName=id=>DB.codes.find(c=>c.id===id)?.name||"No cost code";
   const catOf=id=>{const c=DB.codes.find(x=>x.id===id);return DB.categories.find(k=>k.id===c?.category_id);};
   const approved=D.inv.filter(i=>i.status==="approved");
+  // The standard: spent = every QuickBooks expense on the home, by its cost code, plus approved BuildTrack invoices
+  // QuickBooks doesn't have yet. Each cost counts once (an invoice matched to a QuickBooks expense isn't added again).
+  const useQb=!!(D.coded&&D.tx&&D.tx.length);
+  const matchedInv=new Set(useQb?D.tx.map(r=>r.invoice_id).filter(Boolean):[]);
+  const newInv=approved.filter(i=>!matchedInv.has(i.id));
+  const spentBy=new Map();
+  if(useQb){D.tx.forEach(r=>{if(r.cost_code_id)spentBy.set(r.cost_code_id,(spentBy.get(r.cost_code_id)||0)+num(r.amount));});
+    newInv.forEach(i=>{if(i.cost_code_id)spentBy.set(i.cost_code_id,(spentBy.get(i.cost_code_id)||0)+num(i.amount));});}
+  const bvaS=!useQb?D.bva:[...D.bva.map(r=>({...r,actual:spentBy.get(r.cost_code_id)||0})),
+    ...[...spentBy.keys()].filter(k=>!D.bva.some(r=>r.cost_code_id===k)).map(k=>({cost_code_id:k,cost_code_name:codeName(k),budgeted:0,actual:spentBy.get(k),committed:0}))];
   const budget=D.bva.reduce((t,r)=>t+num(r.budgeted),0);
-  const spent=approved.reduce((t,i)=>t+num(i.amount),0);
+  const spent=useQb?D.tx.reduce((t,r)=>t+num(r.amount),0)+newInv.reduce((t,i)=>t+num(i.amount),0):approved.reduce((t,i)=>t+num(i.amount),0);
   const committed=D.bva.reduce((t,r)=>t+num(r.committed),0);
   const coSigned=D.cos.filter(c=>c.status==="approved").reduce((t,c)=>t+num(c.total_price),0);
-  const noCode=approved.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0);
+  const noCode=useQb?D.tx.filter(r=>!r.cost_code_id).reduce((t,r)=>t+num(r.amount),0)+newInv.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0)
+    :approved.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0);
   const left=budget-spent-committed;
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
@@ -2236,9 +2248,10 @@ function buildProjDetail(){
   else if(PD.tab==="all"){
     const all=D.tx||[],q=(PD.q||"").toLowerCase(),kind=PD.kind||"all";
     const isLabor=r=>r.txn_type==="Payroll"||/labor/i.test(r.class_name||"");
-    const K=[["all","All",()=>true],["labor","Labor",isLabor],["bills","Bills & checks",r=>!isLabor(r)&&!/credit/i.test(r.txn_type||"")],["credits","Credits & refunds",r=>/credit|refund/i.test(r.txn_type||"")||num(r.amount)<0]];
+    const K=[["all","All",()=>true],...(D.coded?[["nocode","Needs a cost code",r=>!r.cost_code_id]]:[]),["labor","Labor",isLabor],["bills","Bills & checks",r=>!isLabor(r)&&!/credit/i.test(r.txn_type||"")],["credits","Credits & refunds",r=>/credit|refund/i.test(r.txn_type||"")||num(r.amount)<0]];
     const kf=(K.find(k=>k[0]===kind)||K[0])[2];
-    const list=all.filter(kf).filter(r=>!q||[r.name,r.memo,r.doc_num,r.account,r.class_name,r.txn_type,String(r.amount)].join(" ").toLowerCase().includes(q));
+    const list=all.filter(kf).filter(r=>!q||[r.name,r.memo,r.doc_num,r.account,r.class_name,r.txn_type,String(r.amount),qCodeLabel(DB.codes.find(c=>c.id===r.cost_code_id))].join(" ").toLowerCase().includes(q));
+    const unc=D.coded?all.filter(r=>!r.cost_code_id):[],uncT=unc.reduce((t,r)=>t+num(r.amount),0);
     const tot=list.reduce((t,r)=>t+num(r.amount),0);
     const byAcct=new Map();list.forEach(r=>{const k=r.class_name||r.account||"Other";byAcct.set(k,(byAcct.get(k)||0)+num(r.amount));});
     body=D.tx===null?`<div style="padding:16px;color:var(--text2);font-size:13px">QuickBooks expenses haven't been set up yet.</div>`:!all.length?`<div style="padding:16px;color:var(--text2);font-size:13px">No QuickBooks expenses loaded for this home yet. They load every weekday morning with the QuickBooks refresh.</div>`:`
@@ -2247,9 +2260,11 @@ function buildProjDetail(){
         ${K.map(([k,l,f])=>`<button class="btn btn-sm" style="${kind===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.kind='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${all.filter(f).length}</b></button>`).join("")}
         <button class="btn btn-sm" title="Download as a spreadsheet (CSV)" onclick="pdCsv()"><i class="ti ti-download"></i></button>
       </div>
+      ${unc.length?`<div class="alert alert-err" style="margin:0 12px 10px"><i class="ti ti-alert-triangle"></i><div><b>${unc.length} expense${unc.length===1?"":"s"} need${unc.length===1?"s":""} a cost code</b> (${fmt(uncT,2)}). Everything on a home needs one. Type in the Cost code box on each line to pick it. <a href="#" onclick="PD.kind='nocode';buildProjDetail();return false">Show only these</a></div></div>`:D.coded&&all.length?`<p style="margin:0 12px 10px;font-size:13px;color:var(--green-text)"><i class="ti ti-circle-check"></i> Every expense on this home has a cost code.</p>`:""}
+      ${D.coded?`<datalist id="pd-codes-dl">${DB.codes.map(c=>`<option value="${esc(qCodeLabel(c))}">`).join("")}</datalist>`:""}
       <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 10px">${[...byAcct.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="pill" style="background:var(--bg2);color:var(--text)">${esc(k)} <b style="margin-left:4px">${fmt(v)}</b></span>`).join("")}</div>
-      <div style="overflow-x:auto;max-height:70vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Type")}${th("Vendor / payee")}${th("Num")}${th("Class")}${th("Memo")}${th("Amount",1)}</tr></thead><tbody>
-        ${list.map(r=>`<tr style="border-bottom:1px solid var(--border)${r.txn_type==="Payroll"?";background:var(--yellow-soft)":""}">${td(r.txn_date?new Date(r.txn_date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}${td(esc(r.txn_type||""),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.name||"—"))}${td(esc(r.doc_num||""),"","color:var(--text2)")}${td(esc(r.class_name||r.account||""),"","color:var(--text2);white-space:nowrap")}${td(esc(r.memo||""),"","color:var(--text2);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")}${td(fmt(r.amount,2),1,`font-weight:600;color:${num(r.amount)<0?"var(--green-text)":"inherit"}`)}</tr>`).join("")}
+      <div style="overflow-x:auto;max-height:70vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("Type")}${th("Vendor / payee")}${th("Num")}${D.coded?th("Cost code"):th("Class")}${th("Memo")}${th("Amount",1)}</tr></thead><tbody>
+        ${list.map(r=>`<tr style="border-bottom:1px solid var(--border)${r.txn_type==="Payroll"?";background:var(--yellow-soft)":""}">${td(r.txn_date?new Date(r.txn_date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}${td(esc(r.txn_type||""),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.name||"—"))}${td(esc(r.doc_num||""),"","color:var(--text2)")}${D.coded?`<td style="padding:6px 10px;min-width:190px">${pdCodeCell(r)}</td>`:td(esc(r.class_name||r.account||""),"","color:var(--text2);white-space:nowrap")}${td(esc(r.memo||""),"","color:var(--text2);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")}${td(fmt(r.amount,2),1,`font-weight:600;color:${num(r.amount)<0?"var(--green-text)":"inherit"}`)}</tr>`).join("")}
       </tbody></table></div>
       <div style="display:flex;justify-content:space-between;padding:10px 12px;border-top:2px solid var(--border);font-size:14px"><span>${list.length} line${list.length===1?"":"s"}${q||kind!=="all"?" (filtered)":""}</span><b>${fmt(tot,2)}</b></div>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every bill, check, card charge and credit QuickBooks has on this home, plus crew payroll (one line per pay date: wages and employer taxes). Month-end entries that only move these costs into the home's account are left out, so nothing is counted twice. Loaded ${all[0]?.loaded_at?new Date(all[0].loaded_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}.</p>`;
@@ -2264,7 +2279,7 @@ function buildProjDetail(){
     const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
     const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
     body=`<div style="padding:16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}
-      <p style="font-size:12px;color:var(--text2);margin:6px 0 0">BuildTrack approved invoices: <b>${fmt(spent)}</b>${coSigned?` · Budget includes ${fmt(coSigned)} in signed change orders`:""}</p></div>`;
+      <p style="font-size:12px;color:var(--text2);margin:6px 0 0">BuildTrack approved invoices: <b>${fmt(approved.reduce((t,i)=>t+num(i.amount),0))}</b>${coSigned?` · Budget includes ${fmt(coSigned)} in signed change orders`:""}</p></div>`;
     body+=D.qb===null?`<div style="padding:0 16px 16px;color:var(--text2);font-size:13px">QuickBooks job costs haven't been set up yet.</div>`
       :rows.length?`<table style="width:100%;border-collapse:collapse;font-size:13px;border-top:1px solid var(--border)"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("QuickBooks class")}${th("Spent",1)}${th("Share",1)}<th style="padding:8px 10px;width:35%"></th></tr></thead><tbody>
         ${rows.map(r=>{const pc=qbTotal?num(r.amount)/qbTotal*100:0;return`<tr style="border-bottom:1px solid var(--border)">${td(esc(r.class_name))}${td(fmt(r.amount,2),1)}${td(Math.round(pc)+"%",1,"color:var(--text2)")}<td style="padding:8px 10px"><div style="height:7px;background:var(--bg3);border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0,Math.min(100,pc))}%;background:var(--yellow)"></span></div></td></tr>`;}).join("")}
@@ -2274,7 +2289,7 @@ function buildProjDetail(){
     body+=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);background:var(--bg2);font-size:12px;color:var(--text2)"><span>${D.qbAt?`Refreshed ${new Date(D.qbAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · refreshes every weekday morning`:"Not loaded yet"}</span>
       <a class="btn btn-sm" style="text-decoration:none" href="https://claude.ai/new?q=${encodeURIComponent(QB_JC_PROMPT)}" target="_blank" rel="noopener"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh from QuickBooks</a></div>`;
   }else if(PD.tab==="codes"){
-    const rows=D.bva.filter(r=>num(r.budgeted)||num(r.actual)||num(r.committed));
+    const rows=bvaS.filter(r=>num(r.budgeted)||num(r.actual)||num(r.committed));
     const groups=new Map();
     rows.forEach(r=>{const c=catOf(r.cost_code_id),k=c?.id||"_";if(!groups.has(k))groups.set(k,{name:c?.name||"Other",sort:c?.sort_order??999,rows:[]});groups.get(k).rows.push(r);});
     const sorted=[...groups.values()].sort((a,b)=>a.sort-b.sort);
@@ -2285,15 +2300,15 @@ function buildProjDetail(){
       ${sorted.map(g=>{const gb=g.rows.reduce((t,r)=>t+num(r.budgeted),0),ga=g.rows.reduce((t,r)=>t+num(r.actual),0),gc=g.rows.reduce((t,r)=>t+num(r.committed),0);
         return`<tr style="background:var(--bg2)"><td style="padding:7px 10px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em">${esc(g.name)}</td>${td(fmt(gb),1,"font-weight:700")}${td(fmt(ga),1,"font-weight:700")}${td(gc?fmt(gc):"—",1,"font-weight:700")}${td(fmt(gb-ga-gc),1,`font-weight:700;color:${gb-ga-gc<0?"var(--red-text)":"inherit"}`)}<td></td><td></td></tr>`
         +g.rows.sort((a,b)=>String(a.cost_code_name).localeCompare(String(b.cost_code_name))).map(r=>{const l=num(r.budgeted)-num(r.actual)-num(r.committed),k=r.cost_code_id,open=PD.open[k];
-          const its=approved.filter(i=>i.cost_code_id===k);
+          const its=useQb?[...D.tx.filter(x=>x.cost_code_id===k).map(x=>({vendor:x.name,invoice_number:x.doc_num,invoice_date:x.txn_date,amount:x.amount,qb:x.txn_type})),...newInv.filter(i=>i.cost_code_id===k)]:approved.filter(i=>i.cost_code_id===k);
           return`<tr style="border-bottom:1px solid var(--border);${its.length?"cursor:pointer":""}" ${its.length?`onclick="PD.open['${k}']=!PD.open['${k}'];buildProjDetail()"`:""}>
             ${td(`${its.length?`<i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3);margin-right:4px"></i>`:`<span style="display:inline-block;width:18px"></span>`}${esc(r.cost_code_name||codeName(k))}`)}
             ${td(num(r.budgeted)?fmt(r.budgeted):"—",1)}${td(num(r.actual)?fmt(r.actual):"—",1)}${td(num(r.committed)?fmt(r.committed):"—",1,"color:var(--text2)")}
             ${td(fmt(l),1,`font-weight:600;color:${l<0?"var(--red-text)":"inherit"}`)}<td style="padding:8px 10px">${bar(r)}</td>${pdWork(k)}</tr>`
           +(open?its.map(i=>`<tr style="background:var(--bg)"><td style="padding:5px 10px 5px 40px;font-size:12px;color:var(--text2)" colspan="2">${esc(i.vendor||"—")}${i.invoice_number?` · #${esc(i.invoice_number)}`:""} · ${i.invoice_date?new Date(i.invoice_date+"T12:00").toLocaleDateString():""}</td>${td(fmt(i.amount,2),1,"font-size:12px")}<td colspan="4" style="padding:5px 10px;font-size:12px">${i.file_asset_id?`<button class="btn btn-sm" onclick="event.stopPropagation();pdFile('${i.file_asset_id}')"><i class="ti ti-download"></i></button>`:""}</td></tr>`).join(""):"");}).join("");}).join("")}
-      ${noCode?`<tr style="border-top:2px solid var(--border)">${td("<b>Spent with no cost code</b>")}${td("—",1)}${td(fmt(noCode),1)}<td colspan="4"></td></tr>`:""}
+      ${noCode?`<tr style="border-top:2px solid var(--border);background:var(--red-bg)">${td(`<b style="color:var(--red-text)">Needs a cost code</b>${useQb?` <a href="#" style="font-size:12px" onclick="PD.tab='all';PD.kind='nocode';buildProjDetail();return false">Code them</a>`:""}`)}${td("—",1)}${td(fmt(noCode),1,"font-weight:700;color:var(--red-text)")}<td colspan="4"></td></tr>`:""}
       </tbody></table></div>
-      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${pdTwinKey()} &nbsp;·&nbsp; Click a cost code to see its invoices.</p>`
+      <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${pdTwinKey()} &nbsp;·&nbsp; Click a cost code to see what's in it.${useQb?" Spent is every QuickBooks expense on this home by cost code, plus approved invoices QuickBooks doesn't have yet.":""}</p>`
       :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Import an estimate with the Budget Importer.</div>`;
   }else if(PD.tab==="inv"){
     const pill=s=>({approved:"pill-green",pending:"pill-amber",rejected:"pill-red"}[s]||"");
@@ -2321,7 +2336,7 @@ function buildProjDetail(){
   </div>
   <div class="grid4" style="margin-bottom:16px">
     ${tile("Budget",fmt(budget),coSigned?`incl. ${fmt(coSigned)} in signed change orders`:"")}
-    ${tile("Spent",fmt(spent),pct!=null?`${pct}% of budget`:"",pct!=null&&pct>100?"var(--red-bg)":"")}
+    ${tile("Spent",fmt(spent),[pct!=null?`${pct}% of budget`:"",noCode?`<span style="color:var(--red-text)">${fmt(noCode)} needs a cost code</span>`:""].filter(Boolean).join(" · "),pct!=null&&pct>100?"var(--red-bg)":"")}
     ${tile("On open POs",fmt(committed),"committed, not invoiced yet")}
     ${tile("Left",fmt(left),"budget − spent − POs",left<0?"var(--red-bg)":"")}
   </div>
@@ -5702,6 +5717,16 @@ function drFeeHint(amtId,lenderId,outId){clearTimeout(drFeeT);drFeeT=setTimeout(
     o.innerHTML=data==null?`No draw fee on file for ${esc(l)}. Add it in Job Tracker: Contacts, type Lender.`:`Draw fee: <b>${fmt(data,2)}</b>${a?` · net to Bison ${fmt(a-data,2)}`:""}`;}catch(_){o.textContent="";}},250);}
 function drOpenHome(id){showTab("projects");setTimeout(()=>{PD.id=id;PD.data=null;PD.tab="draws";PD.open={};renderProjDetail();},0);}
 // On a home's Draws tab: every budget line with work done, what's drawn, what's ready. Pick lines and start the draw right there.
+// Cost code on one QuickBooks expense: from its matched BuildTrack invoice, set by hand, or a search box to pick one.
+function pdCodeCell(r){const c=DB.codes.find(x=>x.id===r.cost_code_id),can=VIEWER.isOps||VIEWER.role==="accounting"||pmMode();
+  const box=`<input list="pd-codes-dl" autocomplete="off" placeholder="${c?"Change cost code":"Needs a cost code"}" value="" style="min-height:30px;padding:4px 8px;font-size:12px;width:100%;${c?"":"border-color:var(--red)"}" onfocus="this.select()" onchange="pdSetCode('${esc(r.key)}',this)">`;
+  if(!c||(can&&PD.editKey===r.key))return can?box:`<span style="color:var(--red-text);font-weight:600">Needs a cost code</span>`;
+  return`<div style="display:flex;align-items:center;gap:6px"><span title="${r.code_source==="invoice"?"From the matching BuildTrack invoice":"Set by hand"}">${esc(qCodeLabel(c))}</span>${can?`<button class="btn btn-sm" style="min-height:24px;padding:0 6px" title="Change the cost code" onclick="PD.editKey='${esc(r.key)}';buildProjDetail()"><i class="ti ti-edit"></i></button>`:""}<small style="color:var(--text3)">${r.code_source==="invoice"?"invoice":"by hand"}</small></div>`;}
+async function pdSetCode(key,el){const c=qCodeFind(el.value);if(el.value.trim()&&!c){el.style.borderColor="var(--red)";return;}
+  el.disabled=true;const {error}=await sb.rpc("bt_qb_set_code",{p_job:PD.id,p_key:key,p_code:c?c.id:""});
+  if(error){el.disabled=false;uiAlert("Couldn't save the cost code: "+error.message);return;}
+  const r=(PD.data.tx||[]).find(x=>x.key===key);if(r){r.cost_code_id=c?c.id:null;r.code_source=c?"manual":null;}
+  PD.editKey=null;buildProjDetail();}
 function pdReadyHTML(jobId){
   const D=PD.data,rows=[...(D.work?.values()||[])].filter(r=>num(r.ready_amount)>0||r.over_drawn),can=VIEWER.isOps||VIEWER.role==="accounting";
   const pick=DR.pick[jobId]||(DR.pick[jobId]={}),sel=rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);
