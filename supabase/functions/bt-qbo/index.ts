@@ -9,7 +9,7 @@
 import { admin, CLIENT_ID, cors, json, REDIRECT, requirePerson } from "../_shared/qbo.ts";
 import { syncBills } from "../_shared/billsync.ts";
 import { customers, syncCosts } from "../_shared/jobcosts.ts";
-import { checkInvoice, pushInvoice, syncPaid } from "../_shared/invoicepush.ts";
+import { checkInvoice, nextInvoiceNumber, pushInvoice, syncPaid } from "../_shared/invoicepush.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -48,8 +48,11 @@ Deno.serve(async (req) => {
       catch (e) { const err = e as any; return json({ code: err.code, message: String(err.message || e) }, err.code === "not_connected" ? 400 : 500); }
     }
 
+    if (a.action === "invoice_number") {
+      try { return json(await nextInvoiceNumber()); } catch (e) { return json({ message: String((e as any).message || e) }, 400); }
+    }
     if (a.action === "invoice_check" || a.action === "invoice_send") {
-      try { return json(a.action === "invoice_check" ? await checkInvoice(String(a.id)) : await pushInvoice(String(a.id), me.id)); }
+      try { return json(a.action === "invoice_check" ? await checkInvoice(String(a.id)) : await pushInvoice(String(a.id), me.id, String(a.number || ""))); }
       catch (e) { return json({ message: String((e as any).message || e) }, 400); }
     }
 

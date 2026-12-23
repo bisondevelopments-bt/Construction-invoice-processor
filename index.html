@@ -2423,7 +2423,7 @@ async function blMake(){
     cost_ids:B.costs.filter(c=>BL.pick.has(c.id)&&!blHold(c,bd)).map(c=>c.id),set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:BL.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
   BL.busy=true;
-  try{const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
+  try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.form=null;BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
   catch(e){uiAlert(e.message);}
   BL.busy=false;await blReload();
 }
@@ -2438,8 +2438,8 @@ async function blToQb(id){
   if(BL.busy)return;BL.busy=true;BL.msg="Checking QuickBooks…";buildProjDetail();
   try{
     const c=await blFn("invoice_check",{id});
-    BL.msg="";if(!await uiConfirm(`Create invoice ${c.number} for ${fmt(c.total,2)} in QuickBooks, under "${c.customer}"?\n\nQuickBooks won't email it to the customer. You do that from QuickBooks.`,false)){BL.busy=false;return buildProjDetail();}
-    BL.msg="Sending to QuickBooks…";buildProjDetail();BL.msg=(await blFn("invoice_send",{id})).message;
+    BL.msg="";if(!await uiConfirm(`${c.was?`Number ${c.was} has been used in QuickBooks since this was made, so this invoice becomes ${c.number}. If you already gave the customer a copy, print it again.\n\n`:""}Create invoice ${c.number} for ${fmt(c.total,2)} in QuickBooks, under "${c.customer}"?\n\nQuickBooks won't email it to the customer. You do that from QuickBooks.`,false)){BL.busy=false;return buildProjDetail();}
+    BL.msg="Sending to QuickBooks…";buildProjDetail();BL.msg=(await blFn("invoice_send",{id,number:c.number})).message;
   }catch(e){BL.msg="Not sent. "+e.message;}
   BL.busy=false;await blReload();
 }
@@ -2533,7 +2533,7 @@ function blBillHTML(){
       +(BL.other.length?BL.other.map((o,i)=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 12px 8px"><input aria-label="Description" placeholder="e.g. Less deposit received" style="flex:1;min-width:200px" value="${esc(o.description)}" oninput="BL.other[${i}].description=this.value"><input aria-label="Amount" inputmode="decimal" placeholder="Amount (minus to take off)" style="width:200px;text-align:right" value="${esc(o.amount)}" oninput="BL.other[${i}].amount=this.value.replace(/[$,]/g,'');blSum()"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" ${o.fee?"checked":""} onchange="BL.other[${i}].fee=this.checked;blSum()">Add fee</label><button class="btn btn-sm" aria-label="Remove line" onclick="BL.other.splice(${i},1);buildProjDetail()"><i class="ti ti-x"></i></button></div>`).join(""):blEmpty("For anything QuickBooks doesn't have, like a deposit to take off."));
     const t=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),F=BL.form=BL.form||{date:t,due:new Date(Date.parse(t+"T12:00")+2592e6).toLocaleDateString("en-CA"),num:"",note:"",cust:null},s=blSums();
     const fi=(id,k,l,ty,ph="")=>`<div class="fw"><label class="lbl" for="${id}">${l}</label><input id="${id}" type="${ty}" placeholder="${ph}" value="${esc(k==="cust"?(F.cust??B.home.customer_name??""):F[k])}" oninput="BL.form.${k}=this.value"></div>`;
-    h+=`<div style="border-top:2px solid var(--border);padding:16px 12px;display:flex;gap:28px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><div class="grid2">${fi("bl-date","date","Invoice date","date")}${fi("bl-due","due","Due date","date")}${fi("bl-cust","cust","Customer","text")}${fi("bl-num","num","Invoice number","text","Fills in by itself")}</div><div class="fw"><label class="lbl" for="bl-note">Note to the customer</label><input id="bl-note" value="${esc(F.note)}" oninput="BL.form.note=this.value"></div></div>
+    h+=`<div style="border-top:2px solid var(--border);padding:16px 12px;display:flex;gap:28px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><div class="grid2">${fi("bl-date","date","Invoice date","date")}${fi("bl-due","due","Due date","date")}${fi("bl-cust","cust","Customer","text")}${fi("bl-num","num","Invoice number","text","Next one from QuickBooks")}</div><div class="fw"><label class="lbl" for="bl-note">Note to the customer</label><input id="bl-note" value="${esc(F.note)}" oninput="BL.form.note=this.value"></div></div>
       <div style="flex:1;min-width:250px;font-size:14px"><div id="bl-sum" aria-live="polite">${blSumHTML()}</div><button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.cost||s.hrs||s.set||s.other?"":"disabled"} onclick="blMake()">Make invoice</button></div></div>`;
   }
   return h+blFoot();

@@ -33,3 +33,11 @@ export function invoiceBody(inv, lines, customerId, itemId, address) {
   if (inv.note) b.CustomerMemo = { value: String(inv.note).slice(0, 1000) };
   return b;
 }
+// Bison's invoice numbers: a six-digit start, a dash and a running count (010126-13, 010126-14 …). Follows the newest one in
+// QuickBooks, so a new start typed there carries on here. qb = QuickBooks numbers, newest first; ours = BuildTrack's live numbers.
+export function nextNumber(qb, ours = []) {
+  const re = /^(\d{6})-(\d+)$/, last = qb.map((n) => String(n || "").trim().match(re)).find(Boolean) || ours.map((n) => String(n || "").trim().match(re)).find(Boolean);
+  if (!last) return null;
+  const max = [...qb, ...ours].reduce((t, n) => { const m = String(n || "").trim().match(re); return m && m[1] === last[1] ? Math.max(t, Number(m[2])) : t; }, 0);
+  return last[1] + "-" + String(max + 1).padStart(Math.max(2, last[2].length), "0");
+}
