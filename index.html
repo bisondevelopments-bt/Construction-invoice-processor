@@ -449,7 +449,7 @@ const parseDate=s=>{if(!s)return null;const[m,d,y]=s.split("/");return m&&d&&y?`
 let currentTab="dashboard";
 function showTab(tab){
   if(typeof vnClose==="function"&&vnState?.open)vnClose();
-  if(typeof CO!=="undefined"&&CO)CO.from=null;
+  try{CO.from=null}catch(_){}
   currentTab=tab;
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
