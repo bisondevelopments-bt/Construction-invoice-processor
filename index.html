@@ -2162,7 +2162,7 @@ async function loadAllProjects(){
 // PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
 // ─────────────────────────────────────────────────────────────────────────────
 const PD={id:null,data:null,tab:"codes",open:{}};
-function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};PD.drawForm=null;renderProjDetail();}
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};PD.drawForm=null;PD.costSort=null;renderProjDetail();}
 const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
 // One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
 // Budget on top (yellow), actual right under it (green while under, red once over), both on the same scale.
@@ -2237,7 +2237,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["qb","Overview"],["costs","Billing"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
+  const tabs=[["qb","Overview"],["costs",D.bill&&!D.bill.error&&D.bill.custom?"Billing":"Expenses"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
   // (Hours tab removed: hours still feed customer billing.)
   if(D.bill&&(D.bill.custom||D.bill.invs?.length))tabs.push(["bill","Customer invoices"]);
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
@@ -5760,26 +5760,28 @@ function pdCostRows(D,newInv,useQb){
   (useQb||B?newInv:[]).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
   return rows;}
 function pdCostsHTML(D,{newInv,useQb,th,td}){
-  const rows=pdCostRows(D,newInv,useQb),byCode=PD.costSort==="code",showBill=!!(D.bill&&!D.bill.error&&D.bill.custom);
+  // Custom homes: billing columns, newest first. Spec homes: just the expenses, by cost code, to see what we're drawing against.
+  const showBill=!!(D.bill&&!D.bill.error&&D.bill.custom),rows=pdCostRows(D,newInv,useQb),byCode=(PD.costSort||(showBill?"date":"code"))==="code";
   if(!rows.length)return`<div style="padding:16px;color:var(--text2);font-size:13px">No costs on this home yet. QuickBooks costs and crew hours load every weekday morning.</div>`;
   const lab=k=>qCodeLabel(DB.codes.find(c=>c.id===k));
+  const hasH=rows.some(r=>r.hours!=null);
   const sorted=[...rows].sort(byCode?(a,b)=>(lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")||String(b.date||"").localeCompare(String(a.date||"")):(a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>rows.reduce((t,r)=>t+(num(r[k])||0),0);
   const cell=(r)=>`<td style="padding:7px 10px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${r.code?esc(lab(r.code)):"Needs a cost code"}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
-    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}</small>`)}${td(fmt(r.spent,2),1)}${td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)")}
+    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}</small>`)}${td(fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
     ${showBill?td(r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
-  let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="3" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${td(sub.h?sub.h.toFixed(2):"",1)}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
+  let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="3" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
     body+=`<tr style="border-bottom:1px solid var(--border)${r.kind==="hours"?";background:var(--yellow-soft)":""}">${cell(r)}</tr>`;});flush();
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px">
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
-      <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
+      <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
       <span style="margin-left:auto;font-size:13px;color:var(--text2)">${rows.length} cost${rows.length===1?"":"s"}${showBill&&blFee().pct?` · builder fee ${blFee().pct}%`:""}</span></div>
-    <div style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${th("Hours",1)}${showBill?th("Billing",1)+th("Total",1):""}</tr></thead><tbody>${body}
-      <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="3" style="padding:8px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${td(`<b>${T("hours").toFixed(2)}</b>`,1)}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1):""}</tr></tbody></table></div>
-    <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet.${showBill?" Billing is what we'd charge the customer (cost, or hours × the person's rate). Total adds the builder fee. Make the invoice on the Customer invoices tab.":""}</p>`;}
+    <div style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${hasH?th("Hours",1):""}${showBill?th("Billing",1)+th("Total",1):""}</tr></thead><tbody>${body}
+      <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="3" style="padding:8px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${hasH?td(`<b>${T("hours").toFixed(2)}</b>`,1):""}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1):""}</tr></tbody></table></div>
+    <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${showBill?"":"Sorted by cost code so you can see what each draw is against. "}Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet.${showBill?" Billing is what we'd charge the customer (cost, or hours × the person's rate). Total adds the builder fee. Make the invoice on the Customer invoices tab.":""}</p>`;}
 function pdReadyHTML(jobId){
   const D=PD.data,rows=[...(D.work?.values()||[])].filter(r=>num(r.ready_amount)>0||r.over_drawn),can=VIEWER.isOps||VIEWER.role==="accounting";
   const pick=DR.pick[jobId]||(DR.pick[jobId]={}),sel=rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);
