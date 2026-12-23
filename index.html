@@ -2250,7 +2250,7 @@ function buildProjDetail(){
   }else if(PD.tab==="draws"){
     const dt=D.draws.reduce((t,r)=>t+num(r.amount),0);
     body=pdReadyHTML(D.job?.id||PD.id)+(D.draws.length?`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Date")}${th("What was drawn")}${th("Bank")}${th("Note")}${th("Amount",1)}${th("Recorded by")}</tr></thead><tbody>
-      ${D.draws.map(r=>`<tr style="border-bottom:1px solid var(--border)">${td(new Date(r.draw_date+"T12:00").toLocaleDateString(),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.description))}${td(esc(r.lender||"—"),"","color:var(--text2)")}${td(esc(r.note||""),"","color:var(--text2)")}${td(fmt(r.amount,2),1,"font-weight:600")}${td(esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—"),"","color:var(--text2)")}</tr>`).join("")}
+      ${D.draws.map(r=>`<tr style="border-bottom:1px solid var(--border)">${td(new Date(r.draw_date+"T12:00").toLocaleDateString(),"","white-space:nowrap;color:var(--text2)")}${td(esc(r.description))}${td(esc(r.lender||"—"),"","color:var(--text2)")}${td(esc(r.note||""),"","color:var(--text2)")}${td(fmt(r.amount,2)+(num(r.draw_fee)?`<small style="display:block;font-weight:400;color:var(--text2)">fee ${fmt(r.draw_fee,2)}</small>`:""),1,"font-weight:600")}${td(esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—"),"","color:var(--text2)")}</tr>`).join("")}
       <tr style="background:var(--bg2)">${td("<b>Total drawn</b>")}<td></td><td></td><td></td>${td(`<b>${fmt(dt,2)}</b>`,1)}<td></td></tr></tbody></table>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">Drawn so far vs spent in QuickBooks: <b>${fmt(dt)}</b> drawn · <b>${fmt(qbTotal)}</b> spent.</p>`
       :`<div style="padding:16px;color:var(--text2);font-size:13px">No draws recorded for this home yet.</div>`);
@@ -5388,10 +5388,10 @@ function buildDraws(){
     ${DR.access?drAccessHTML():""}
     ${DR.adding?`<div class="card" style="margin-bottom:14px"><p class="section-label">Record a draw</p>
       <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="dr-what" placeholder="e.g. Draw #3 - framing"></div>
-        <div class="fw"><label class="lbl">How much *</label><input id="dr-amt" inputmode="decimal" placeholder="0.00"></div>
+        <div class="fw"><label class="lbl">How much *</label><input id="dr-amt" inputmode="decimal" placeholder="0.00" oninput="drFeeHint('dr-amt','dr-lender','dr-fee')"></div>
         <div class="fw"><label class="lbl">What day *</label><input id="dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
         <div class="fw"><label class="lbl">Into what job *</label><select id="dr-job" onchange="drFillLender(this.value,'dr-lender')"><option value="">— Pick the home —</option>${homeOpts(DB.projects.filter(p=>!NONHOME(p.id)),DR.home)}</select></div></div>
-      <div class="grid2"><div class="fw"><label class="lbl">Bank / lender</label><input id="dr-lender" placeholder="Fills in from the home's setup file. Type to change." oninput="this.dataset.typed=1"></div>
+      <div class="grid2"><div class="fw"><label class="lbl">Bank / lender</label><input id="dr-lender" placeholder="Fills in from the home's setup file. Type to change." oninput="this.dataset.typed=1;drFeeHint('dr-amt','dr-lender','dr-fee')"><small id="dr-fee" style="display:block;margin-top:4px;color:var(--text2)"></small></div>
       <div class="fw"><label class="lbl">Note</label><input id="dr-note" placeholder="Optional"></div></div>
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="drAdd()">Save draw</button><button class="btn" onclick="DR.adding=false;buildDraws()">Cancel</button></div></div>`:""}
     ${drReadyHTML()}
@@ -5412,7 +5412,7 @@ function buildDraws(){
         <td style="padding:8px 10px">${esc(r.description)}</td>
         <td style="padding:8px 10px;color:var(--text2);white-space:nowrap">${esc(r.lender||"—")}</td>
         <td style="padding:8px 10px;color:var(--text2);max-width:220px">${esc(r.note||"")}</td>
-        <td style="padding:8px 10px;text-align:right;font-weight:700;white-space:nowrap">${fmt(r.amount,2)}</td>
+        <td style="padding:8px 10px;text-align:right;font-weight:700;white-space:nowrap">${fmt(r.amount,2)}${num(r.draw_fee)?`<small style="display:block;font-weight:400;color:var(--text2)">fee ${fmt(r.draw_fee,2)}</small>`:""}</td>
         <td style="padding:8px 10px;color:var(--text2);white-space:nowrap">${esc(PEOPLE.get(r.submitted_by||r.created_by)?.name||"—")}${r.channel==="link"?' <span class="pill" style="background:var(--bg2);color:var(--text2)">phone</span>':""}</td>
         <td style="padding:6px 10px">${!r.voided_at&&(VIEWER.isOps||VIEWER.role==="accounting")?`<button class="btn btn-sm" title="Void this draw" onclick="drVoid('${r.id}')"><i class="ti ti-x"></i></button>`:""}</td></tr>`).join("")}
       </tbody></table></div>
@@ -5488,7 +5488,15 @@ function drReadyHTML(){
 // The home's lender (from the Job Tracker setup file, else its last draw), to fill in the draw form.
 async function drLender(job){if(!job)return"";try{const {data}=await sb.rpc("bt_job_lender",{p_job:job});return data||"";}catch(_){return"";}}
 async function drFillLender(job,inputId){const el=document.getElementById(inputId);if(!el)return;const l=await drLender(job);
-  if(document.getElementById(inputId)===el&&!el.dataset.typed){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}}
+  if(document.getElementById(inputId)===el&&!el.dataset.typed){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}
+  if(inputId==="dr-lender")drFeeHint("dr-amt","dr-lender","dr-fee");else drFeeHint("pd-dr-amt","pd-dr-lender","pd-dr-fee");}
+// Draw fee from the bank's contact (Job Tracker > Contacts > type Lender). Shown under the form; the database saves it with the draw.
+let drFeeT=null;
+function drFeeHint(amtId,lenderId,outId){clearTimeout(drFeeT);drFeeT=setTimeout(async()=>{const o=document.getElementById(outId);if(!o)return;
+  const l=(document.getElementById(lenderId)?.value||"").trim(),a=Number(String(document.getElementById(amtId)?.value||"").replace(/[$,\s]/g,""))||0;
+  if(!l){o.textContent="";return;}
+  try{const {data}=await sb.rpc("bt_lender_fee",{p_lender:l,p_amount:a});
+    o.innerHTML=data==null?`No draw fee on file for ${esc(l)}. Add it in Job Tracker: Contacts, type Lender.`:`Draw fee: <b>${fmt(data,2)}</b>${a?` · net to Bison ${fmt(a-data,2)}`:""}`;}catch(_){o.textContent="";}},250);}
 function drOpenHome(id){showTab("projects");setTimeout(()=>{PD.id=id;PD.data=null;PD.tab="draws";PD.open={};renderProjDetail();},0);}
 // On a home's Draws tab: every budget line with work done, what's drawn, what's ready. Pick lines and start the draw right there.
 function pdReadyHTML(jobId){
@@ -5502,9 +5510,9 @@ function pdReadyHTML(jobId){
       ${can&&rows.length?`<button class="btn-primary" style="min-height:34px;padding:6px 14px;font-size:14px" ${selAmt>0?"":"disabled"} onclick="pdDrawStart('${jobId}')">Start draw · ${fmt(selAmt,2)}</button>`:`<b style="font-size:18px">${fmt(selAmt,2)}</b>`}</div>
     ${f?`<div style="padding:0 14px 14px"><div class="card" style="margin:0"><p class="section-label">Record this draw</p>
       <div class="grid2"><div class="fw"><label class="lbl">What was drawn *</label><input id="pd-dr-what" value="${esc(f.what)}"></div>
-        <div class="fw"><label class="lbl">How much *</label><input id="pd-dr-amt" inputmode="decimal" value="${f.amt.toFixed(2)}"></div>
+        <div class="fw"><label class="lbl">How much *</label><input id="pd-dr-amt" inputmode="decimal" value="${f.amt.toFixed(2)}" oninput="drFeeHint('pd-dr-amt','pd-dr-lender','pd-dr-fee')"></div>
         <div class="fw"><label class="lbl">What day *</label><input id="pd-dr-date" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div>
-        <div class="fw"><label class="lbl">Bank / lender</label><input id="pd-dr-lender" value="${esc(f.lender||"")}" placeholder="${f.lender===""?"No lender in the setup file yet":""}" oninput="PD.drawForm.lender=this.value"></div>
+        <div class="fw"><label class="lbl">Bank / lender</label><input id="pd-dr-lender" value="${esc(f.lender||"")}" placeholder="${f.lender===""?"No lender in the setup file yet":""}" oninput="PD.drawForm.lender=this.value;drFeeHint('pd-dr-amt','pd-dr-lender','pd-dr-fee')"><small id="pd-dr-fee" style="display:block;margin-top:4px;color:var(--text2)"></small></div>
         <div class="fw"><label class="lbl">Note</label><input id="pd-dr-note" placeholder="Optional"></div></div>
       ${f.msg?`<p style="color:var(--red-text);font-size:13px;margin:0 0 8px">${esc(f.msg)}</p>`:""}
       <div style="display:flex;gap:8px"><button class="btn-primary" onclick="pdDrawSave('${jobId}')">Save draw</button><button class="btn" onclick="PD.drawForm=null;buildProjDetail()">Cancel</button></div></div></div>`:""}
@@ -5523,7 +5531,7 @@ function pdDrawStart(jobId){
   const amt=Math.round(rows.reduce((t,r)=>t+num(r.ready_amount),0)*100)/100,n=(PD.data.draws||[]).length+1;
   PD.drawForm={amt,lines:rows.map(r=>({cost_code_id:r.cost_code_id,pct:Math.round(num(r.ready_pct)*100)/100,amount:num(r.ready_amount)})),
     what:(`Draw #${n} - `+rows.map(r=>`${wkCode(r.cost_code_id)?.name||"line"} ${wkPct(r.ready_pct)}`).join(", ")).slice(0,240),msg:"",lender:null};
-  buildProjDetail();drLender(jobId).then(l=>{if(PD.drawForm&&PD.drawForm.lender==null){PD.drawForm.lender=l;const el=document.getElementById("pd-dr-lender");if(el){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}}});document.getElementById("pd-dr-what")?.scrollIntoView({block:"center"});
+  buildProjDetail();drLender(jobId).then(l=>{if(PD.drawForm&&PD.drawForm.lender==null){PD.drawForm.lender=l;const el=document.getElementById("pd-dr-lender");if(el){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}drFeeHint("pd-dr-amt","pd-dr-lender","pd-dr-fee");}});document.getElementById("pd-dr-what")?.scrollIntoView({block:"center"});
 }
 async function pdDrawSave(jobId){
   const v=id=>document.getElementById(id)?.value.trim()||"",f=PD.drawForm;if(!f)return;

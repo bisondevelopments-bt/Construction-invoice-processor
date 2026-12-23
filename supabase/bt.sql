@@ -1869,3 +1869,23 @@ begin
 end $$;
 drop trigger if exists bt_draws_fill_lender on public.bt_draws;
 create trigger bt_draws_fill_lender before insert on public.bt_draws for each row execute function public.bt_draws_fill_lender();
+
+-- ── Draw fee, from the lender's contact ──
+-- A lender is a Contact with type "Lender"; its fee is in vendors.extra.drawFee = {flat: $ per draw, pct: % of each draw}.
+alter table public.bt_draws add column if not exists draw_fee numeric(12,2);
+create or replace function public.bt_lender_fee(p_lender text, p_amount numeric) returns numeric
+language sql stable security definer set search_path = public as $$
+  select round((coalesce((v.extra->'drawFee'->>'flat')::numeric, 0) + coalesce((v.extra->'drawFee'->>'pct')::numeric, 0) / 100 * abs(coalesce(p_amount, 0)))::numeric, 2)
+  from public.vendors v
+  where nullif(trim(coalesce(p_lender, '')), '') is not null
+    and 'Lender' = any(v.types) and lower(trim(v.company)) = lower(trim(p_lender))
+    and v.extra ? 'drawFee'
+  limit 1;
+$$;
+grant execute on function public.bt_lender_fee(text, numeric) to authenticated, service_role;
+create or replace function public.bt_draws_fill_lender() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if nullif(trim(coalesce(new.lender, '')), '') is null then new.lender := public.bt_job_lender(new.job_id); end if;
+  if new.draw_fee is null then new.draw_fee := public.bt_lender_fee(new.lender, new.amount); end if;
+  return new;
+end $$;
