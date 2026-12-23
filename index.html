@@ -449,6 +449,7 @@ const parseDate=s=>{if(!s)return null;const[m,d,y]=s.split("/");return m&&d&&y?`
 let currentTab="dashboard";
 function showTab(tab){
   if(typeof vnClose==="function"&&vnState?.open)vnClose();
+  if(typeof CO!=="undefined"&&CO)CO.from=null;
   currentTab=tab;
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
@@ -2307,7 +2308,7 @@ function buildProjDetail(){
       </tbody></table></div>`:`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No purchase orders on this home yet.</div>`;
   }else{
     body=D.cos.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("CO")}${th("What's changing")}${th("Customer")}${th("Price",1)}${th("Budget change",1)}${th("Days",1)}${th("Status")}</tr></thead><tbody>
-      ${D.cos.map(c=>`<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="showTab('co');setTimeout(()=>coOpen('${c.id}'),400)">${td(`<b>CO #${c.co_seq}</b>`)}${td(esc(c.title))}${td(esc(c.customer_name||"—"),"","color:var(--text2)")}${td(fmt(c.total_price,2),1)}${td(fmt((c.lines||[]).reduce((t,l)=>t+num(l.cost),0),2),1,"color:var(--text2)")}${td(c.days_added?(c.days_added>0?"+":"")+c.days_added:"—",1)}<td style="padding:8px 10px">${coPill(c.status)}</td></tr>`).join("")}
+      ${D.cos.map(c=>`<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="coFromProject('${c.id}')">${td(`<b>CO #${c.co_seq}</b>`)}${td(esc(c.title))}${td(esc(c.customer_name||"—"),"","color:var(--text2)")}${td(fmt(c.total_price,2),1)}${td(fmt((c.lines||[]).reduce((t,l)=>t+num(l.cost),0),2),1,"color:var(--text2)")}${td(c.days_added?(c.days_added>0?"+":"")+c.days_added:"—",1)}<td style="padding:8px 10px">${coPill(c.status)}</td></tr>`).join("")}
       </tbody></table></div>`:`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No change orders on this home yet.</div>`;
   }
   m.innerHTML=`
@@ -3285,7 +3286,7 @@ function coRender(){
       <div><h1 style="font-size:20px;font-weight:700">Change Orders</h1>
       <p style="font-size:13px;color:var(--text2);margin-top:2px">Build it, the PM signs, the customer signs with a finger on their phone, and the budget updates.</p></div>
       <div style="display:flex;gap:8px">
-        ${CO.sel?`<button class="btn btn-sm" onclick="CO.edit=null;CO.sel=null;CO.msg='';coRender()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All change orders</button>`:""}
+        ${CO.sel?`<button class="btn btn-sm" onclick="coBack()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>${CO.from?"Back to "+esc(DB.projects.find(p=>p.id===CO.from.job)?.address||"the home"):"All change orders"}</button>`:""}
         <button class="btn-primary" style="min-height:36px;padding:7px 14px;font-size:14px" onclick="coNew()"><i class="ti ti-plus" style="margin-right:4px"></i>Start change order</button>
         ${VIEWER.isOps&&!pmMode()?`<button class="btn btn-sm" title="Move a budget line without a customer signature" onclick="coState.viewMode='budget';coState.success='';coState.error='';buildCO()"><i class="ti ti-file-diff" style="margin-right:4px"></i>Budget-only adjustment</button>`:""}
       </div></div>${CO.edit?"":msg}${CO.sel?coDetailHTML(CO.sel):coListHTML()}${CO.edit?coEditHTML():""}`;
@@ -3310,6 +3311,11 @@ function coListHTML(){
         <td style="padding:9px 12px;color:var(--text2);white-space:nowrap">${new Date(r.updated_at).toLocaleDateString()}</td></tr>`).join("")}</tbody></table></div>`
     :`<div class="card" style="text-align:center;padding:2.5rem;color:var(--text2);font-size:13px">${rows.length?"Nothing here.":"No change orders yet. Click <b>Start change order</b> to make the first one."}</div>`}`;
 }
+// Opened from a home's Change orders tab: Back (and closing) returns to that home, not the change order list.
+function coFromProject(id){const job=PD.id;showTab("co");CO.from={job};setTimeout(()=>coOpen(id),400);}
+function coBackToProject(){const f=CO.from;CO.from=null;CO.edit=null;CO.sel=null;CO.msg="";
+  showTab("projects");setTimeout(()=>{PD.id=f.job;PD.data=null;PD.tab="cos";PD.open={};PD.drawForm=null;renderProjDetail();},0);}
+function coBack(){if(CO.from)return coBackToProject();CO.edit=null;CO.sel=null;CO.msg="";coRender();}
 function coOpen(id){const r=(CO.rows||[]).find(x=>x.id===id);if(!r)return;CO.msg="";if(r.status==="draft"&&coCanManage(r.job_id))coEditStart(r);else{CO.sel=r;CO.edit=null;coRender();}}
 function coNew(){CO.msg="";CO.sel=null;CO.edit={id:null,job_id:"",title:"",reason:"",lines:[{desc:"",cost_code_id:"",price:"",cost:""}],days_added:"",customers:[{name:"",phone:"",email:""}],pm_id:VIEWER.role==="project_manager"?VIEWER.id:""};coRender();}
 function coEditStart(r){CO.sel=null;CO.edit={...r,step:1,customers:(coCusts(r).length?coCusts(r):[{}]).map(c=>({name:c.name||"",phone:c.phone||"",email:c.email||""})),lines:(r.lines||[]).map(l=>({desc:l.desc||"",cost_code_id:l.cost_code_id||"",price:l.price??"",cost:l.cost??""})),days_added:r.days_added||""};if(!CO.edit.lines.length)CO.edit.lines.push({desc:"",cost_code_id:"",price:"",cost:""});coRender();}
@@ -3334,7 +3340,7 @@ function coStepOK(n){const e=CO.edit;
   if(n===3){const cs=e.customers.filter(c=>c.name||c.phone||c.email);if(!cs.length)return"Add the customer's name.";if(cs.some(c=>!String(c.name||"").trim()))return"Every customer who signs needs a name.";}
   return"";}
 function coGo(n){const e=CO.edit;if(n>e.step){for(let i=e.step;i<n;i++){const m=coStepOK(i);if(m){e.step=i;CO.msg="!"+m;return coRender();}}}e.step=n;CO.msg="";coRender();}
-async function coClose(){if(!await uiConfirm("Close without saving? Use Save draft to keep it.",false))return;CO.edit=null;CO.msg="";coRender();}
+async function coClose(){if(!await uiConfirm("Close without saving? Use Save draft to keep it.",false))return;if(CO.from)return coBackToProject();CO.edit=null;CO.msg="";coRender();}
 function coEditHTML(){
   const e=CO.edit;e.step=e.step||1;
   const homes=DB.projects.filter(p=>!NONHOME(p.id)&&(VIEWER.isOps||CO.jobs.get(p.id)?.pm_id===VIEWER.id));
