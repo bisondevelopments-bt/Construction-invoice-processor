@@ -2162,7 +2162,7 @@ async function loadAllProjects(){
 // PROJECT BREAKDOWN (click an address on Projects): budget vs spent by cost code, invoices, POs, change orders
 // ─────────────────────────────────────────────────────────────────────────────
 const PD={id:null,data:null,tab:"codes",open:{}};
-function projOpen(id){PD.id=id;PD.data=null;PD.tab="codes";PD.open={};PD.drawForm=null;renderProjDetail();}
+function projOpen(id){PD.id=id;PD.data=null;PD.tab="qb";PD.open={};PD.drawForm=null;renderProjDetail();}
 const QB_JC_PROMPT="Refresh BuildTrack's QuickBooks job costs";
 // One line: how much was budgeted vs how much was spent, with a bar (red past the budget).
 // Budget on top (yellow), actual right under it (green while under, red once over), both on the same scale.
@@ -2237,7 +2237,7 @@ function buildProjDetail(){
   const pct=budget>0?Math.round(spent/budget*100):null;
   const tile=(l,v,sub,col)=>`<div class="metric"${col?` style="background:${col}"`:""}><div class="metric-label">${l}</div><div class="metric-val">${v}</div>${sub?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${sub}</div>`:""}</div>`;
   const qbTotal=(D.qb||[]).reduce((t,r)=>t+num(r.amount),0);
-  const tabs=[["codes","By cost code"],["qb","QuickBooks"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
+  const tabs=[["qb","QuickBooks"],["codes","By cost code"],["all",`Every expense${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["inv",`Invoices (${D.inv.length})`],["pos",`POs (${D.pos.length})`],["cos",`Change orders (${D.cos.length})`],["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
   if(D.bill&&!D.bill.error){const h=D.bill.costs.filter(c=>c.kind==="hours"&&!c.gone).reduce((t,c)=>t+num(c.hours),0);tabs.push(["hours",`Hours${h?` (${blHrs(h)})`:""}`]);}
   if(D.bill&&(D.bill.custom||D.bill.invs?.length))tabs.push(["bill","Customer billing"]);
   const th=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
