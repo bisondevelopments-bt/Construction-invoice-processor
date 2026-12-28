@@ -2258,6 +2258,8 @@ function buildProjDetail(){
       .sort((a,b)=>String(b.txn_date||"").localeCompare(String(a.txn_date||""))),q=(PD.q||"").toLowerCase(),kind=PD.kind||"all";
     const isLabor=r=>r.txn_type==="Payroll"||/labor/i.test(r.class_name||"");
     const K=[["all","All",()=>true],...(D.coded?[["nocode","Needs a cost code",r=>!r.cost_code_id]]:[]),["labor","Labor",isLabor],...(newInv.length?[["bt","Not in QuickBooks yet",r=>r.bt]]:[]),["bills","Bills & checks",r=>!isLabor(r)&&!/credit/i.test(r.txn_type||"")],["credits","Credits & refunds",r=>/credit|refund/i.test(r.txn_type||"")||num(r.amount)<0]];
+    const dupE=pdDups(all,r=>r.bt?null:{name:r.name,date:r.txn_date,amt:r.amount,txn:(r.txn_type||"")+":"+(r.doc_num||r.key||Math.random())});
+    if(dupE.size)K.push(["dup","Possible duplicates",r=>dupE.has(r)]);
     const kf=(K.find(k=>k[0]===kind)||K[0])[2];
     const list=all.filter(kf).filter(r=>!q||[r.name,r.memo,r.doc_num,r.account,r.class_name,r.txn_type,String(r.amount),qCodeLabel(DB.codes.find(c=>c.id===r.cost_code_id))].join(" ").toLowerCase().includes(q));
     const unc=D.coded?all.filter(r=>!r.cost_code_id&&!r.bt):[],uncT=unc.reduce((t,r)=>t+num(r.amount),0);
@@ -5815,6 +5817,13 @@ async function pdSetCode(key,el){const c=qCodeFind(el.value);if(el.value.trim()&
   PD.editKey=null;buildProjDetail();}
 // Billing tab: every cost on the home (QuickBooks costs, crew hours, approved invoices QuickBooks doesn't have yet),
 // each with its cost code, what was spent, hours, what we'd bill, and the total with the builder fee.
+// Possible duplicates: two or more separate transactions from the same vendor, on the same day, for the same amount.
+// "Not a duplicate" is remembered in this browser.
+function pdDupSig(name,date,amt){return[String(name||"").toLowerCase().replace(/[^a-z0-9]/g,""),date||"",num(amt).toFixed(2)].join("|");}
+function pdNotDup(){try{return new Set(JSON.parse(localStorage.getItem("bt_notdup")||"[]"));}catch(_){return new Set();}}
+function pdDismissDup(sig){const s=pdNotDup();s.add(sig);try{localStorage.setItem("bt_notdup",JSON.stringify([...s]));}catch(_){}buildProjDetail();}
+function pdDups(rows,f){const by=new Map(),no=pdNotDup();rows.forEach(r=>{const x=f(r);if(!x||!num(x.amt)||!x.name)return;const g=pdDupSig(x.name,x.date,x.amt);if(no.has(g))return;if(!by.has(g))by.set(g,new Map());const m=by.get(g);if(!m.has(x.txn))m.set(x.txn,[]);m.get(x.txn).push(r);});
+  const out=new Map();by.forEach((m,g)=>{if(m.size<2)return;m.forEach(list=>list.forEach(r=>out.set(r,g)));});return out;}
 // Vendor plus the line's detail, leaving out the detail when it only repeats the cost code (shown in its own column).
 function pdWhat(name,det,code){const n=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,""),c=DB.codes.find(x=>x.id===code),d=n(det);
   if(d&&c&&(d.includes(n(c.name))||d===n(c.code)))det="";return[name,det].filter(Boolean).join(" · ");}
@@ -5829,7 +5838,7 @@ function pdCostRows(D,newInv,useQb){
   const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
   const combos=B?blDraft().combine:[];
   if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=combos.find(x=>x.ids.includes(c.id));
-    add({id:c.id,ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,skipWhy:c.skip_why,billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
+    add({id:c.id,txn:(c.txn_type||"")+":"+(c.txn_id||c.id),ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,skipWhy:c.skip_why,billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
   else(D.tx||[]).forEach(t=>add({date:t.txn_date,code:t.cost_code_id,kind:"cost",who:t.name,what:pdWhat(t.name,t.memo,t.cost_code_id),type:t.txn_type,spent:num(t.amount),hours:null}));
   const vn=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,6),inQb=i=>B&&B.costs.some(c=>c.kind==="cost"&&Math.abs(Math.abs(num(c.amount))-Math.abs(num(i.amount)))<0.005&&vn(c.name)===vn(i.vendor)&&(!c.txn_date||!i.invoice_date||Math.abs(Date.parse(c.txn_date)-Date.parse(i.invoice_date))<45*86400000));
   (useQb||B?newInv:[]).filter(i=>!inQb(i)).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
@@ -5840,8 +5849,10 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   if(!rows.length)return`<div style="padding:16px;color:var(--text2);font-size:13px">No costs on this home yet. QuickBooks costs and crew hours load every weekday morning.</div>`;
   td=(v,r,x="")=>`<td style="padding:2px 6px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
   const lab=k=>qCodeLabel(DB.codes.find(c=>c.id===k));
+  const dup=pdDups(rows,r=>r.kind==="hours"||!r.id||r.billed?null:{name:r.who,date:r.date,amt:r.spent,txn:r.txn});
+  if(PD.dupOnly&&!dup.size)PD.dupOnly=false;
   const hasH=rows.some(r=>r.hours!=null);
-  const sorted=[...rows].sort(byCode?(a,b)=>(lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")||String(b.date||"").localeCompare(String(a.date||"")):(a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+  const sorted=[...rows].filter(r=>!PD.dupOnly||dup.has(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn)):byCode?(a,b)=>(lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")||String(b.date||"").localeCompare(String(a.date||"")):(a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>rows.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
@@ -5858,13 +5869,16 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     return td(`<button class="btn btn-sm" style="${st}" ${why||!can?"disabled":""} title="${why||(r.skip?`Left off invoices${r.skipWhy?` (${esc(r.skipWhy)})`:""}. Push puts it back on and onto the next invoice.`:"Put it on the next invoice")}" onclick="pdPush(['${esc(r.id)}'],true)">Push</button>`,1);};
   const green=r=>r.billed||r.inCombo||r.queued;
   const cell=(r)=>`${box(r)}<td style="padding:3px 6px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;${r.code?"":"color:var(--red-text);font-weight:600"}">${pdBillCode(r,lab)}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString([],{month:"numeric",day:"numeric",year:"2-digit"}):"","","white-space:nowrap;color:var(--text2)")}
-    ${td(`<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.what||"")+" · "+(r.type||""))}">${esc(r.what||"—")} <small style="color:var(--text3)">${esc(r.type||"")}</small></div>`,"","width:100%;max-width:0")}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
+    ${td(`<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.what||"")+" · "+(r.type||""))}">${dup.has(r)?`<span class="pill pill-amber" style="font-size:10px;padding:1px 6px;margin-right:4px" title="Same vendor, day and amount as another ${esc(r.type||"transaction")}. It may have been entered in QuickBooks twice.">Possible duplicate</span>`:""}${esc(r.what||"—")} <small style="color:var(--text3)">${esc(r.type||"")}</small></div>`,"","width:100%;max-width:0")}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
     ${showBill?td(r.kind==="hours"&&!r.billed&&!r.skip?pdRateCell(r):r.kind!=="hours"&&r.id&&!r.billed&&!r.skip?pdBillCell(r):r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1)+pushCell(r):""}`;
   const nc=(showBill?4:3);
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${nc}" style="padding:3px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700")+"<td></td>":""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:#EAF6EC":r.id&&PD.bsel.has(r.id)?";background:#EEF3FA":""}">${cell(r)}</tr>`;});flush();
+    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:#EAF6EC":r.id&&PD.bsel.has(r.id)?";background:#EEF3FA":dup.has(r)?";background:#FFF8E6":""}">${cell(r)}</tr>`;
+    if(PD.dupOnly){const nx=sorted[sorted.indexOf(r)+1];if(!nx||dup.get(nx)!==dup.get(r))body+=`<tr><td colspan="20" style="padding:3px 8px 8px;text-align:right;font-size:12px"><button class="btn btn-sm" style="min-height:24px;margin:0" onclick="pdDismissDup('${esc(dup.get(r))}')">Not a duplicate</button></td></tr>`;}});flush();
+  const dupN=new Set(dup.values()).size;
+  const dupBar=dupN?`<div class="alert" style="margin:0 12px 6px;padding:6px 10px;background:#FFF8E6;border:1px solid var(--amber);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><i class="ti ti-alert-triangle" style="color:var(--amber-text)"></i><span><b>${dupN} possible duplicate${dupN===1?"":"s"}</b>: same vendor, same day, same amount. Check QuickBooks before billing them.</span><button class="btn btn-sm" style="min-height:26px;margin:0 0 0 auto" onclick="PD.dupOnly=!PD.dupOnly;buildProjDetail()">${PD.dupOnly?"Show everything":"Show only these"}</button></div>`:"";
   let pend="";if(showBill){const {lines}=blLines(),s=blSums();pend=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 12px 6px;font-size:13px;color:var(--text2)">${BL.msg?`<span style="color:var(--green-text)">${esc(BL.msg)}</span>`:""}${lines.length?`<span><b style="color:var(--text)">Next invoice:</b> ${lines.length} line${lines.length===1?"":"s"} · ${fmt(s.total,2)} with the fee</span><button class="btn btn-sm" style="min-height:28px;margin:0" onclick="PD.tab='bill';BL.view='tobill';BL.msg='';buildProjDetail()">Open the invoice</button>`:`<span>Click <b>Push</b> to put a cost on the next invoice.</span>`}</div>`;}
   const sel=showBill?rows.filter(r=>r.id&&PD.bsel.has(r.id)):[],selAmt=sel.reduce((t,r)=>t+(r.billing!=null?num(r.billing):num(r.spent)),0);
   const B=D.bill,old=showBill?pdOldLines():[];
@@ -5881,7 +5895,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
-      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${showBill?blStatsLine():`${rows.length} cost${rows.length===1?"":"s"}`}</span></div>${pend}${bar}${showBill?`<datalist id="pd-bc-dl">${DB.codes.map(c=>`<option value="${esc(qCodeLabel(c))}">`).join("")}</datalist>`:""}
+      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${showBill?blStatsLine():`${rows.length} cost${rows.length===1?"":"s"}`}</span></div>${dupBar}${pend}${bar}${showBill?`<datalist id="pd-bc-dl">${DB.codes.map(c=>`<option value="${esc(qCodeLabel(c))}">`).join("")}</datalist>`:""}
     <div id="pd-cost-scroll" style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${showBill?`<th style="width:30px"></th>`:""}${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${hasH?th("Hours",1):""}${showBill?th("Billing",1)+th("Total",1)+th("",1):""}</tr></thead><tbody>${body}
       <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="${nc}" style="padding:6px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${hasH?td(`<b>${T("hours").toFixed(2)}</b>`,1):""}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1)+"<td></td>":""}</tr></tbody></table></div>
     <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${showBill?"Billing starts at what it cost us (hours × the person's rate); change it if you need to. Total adds the builder fee. Push puts a cost on the next invoice, where costs with the same cost code become one line.":"Sorted by cost code so you can see what each draw is against. Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet."}</p>`;}
