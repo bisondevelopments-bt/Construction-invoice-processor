@@ -1953,6 +1953,7 @@ create table if not exists public.bt_bill_costs (
   synced_at     timestamptz not null default now()
 );
 create index if not exists bt_bc_job_idx on public.bt_bill_costs (job_id, txn_date desc);
+alter table public.bt_bill_costs add column if not exists bill_amount numeric(14,2);  -- billed amount typed by hand (no value = bill what it cost); the refresh leaves it alone
 create table if not exists public.bt_cust_invoices (
   id            uuid primary key default gen_random_uuid(),
   job_id        text not null references public.jobs (id),
@@ -2047,8 +2048,8 @@ begin
       insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, person, description, hours, rate, amount)
       values (v_id, v_job, v_sort, 'hours', r.id, r.cost_code_id, r.name, 'Labor - ' || r.name, r.hours, v_rate, v_amt);
     else
-      if r.mode = 'set' then raise exception '% is billed at a set price, so its costs can''t go on at cost.', r.code_name; end if;
-      v_amt := r.amount; v_base := v_base + v_amt;
+      if r.mode = 'set' and r.bill_amount is null then raise exception '% is billed at a set price, so its costs can''t go on at cost.', r.code_name; end if;
+      v_amt := coalesce(r.bill_amount, r.amount); v_base := v_base + v_amt;
       insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, description, amount)
       values (v_id, v_job, v_sort, 'cost', r.id, r.cost_code_id, coalesce(r.code_name, nullif(btrim(r.memo), ''), r.account, 'Cost'), v_amt);
     end if;

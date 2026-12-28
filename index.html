@@ -2399,13 +2399,14 @@ const blJobRate=name=>{const m=PD.data.bill.jrates;return m&&m.has(blKey(name))?
 const blRate=name=>{const j=blJobRate(name);return j!=null?j:blTypical(name);};
 const blMode=c=>PD.data.bill.rules.get(c.cost_code_id)||"cost";
 // Why a line can't go on an invoice right now ("" = it can)
-function blHold(c,bd){if(bd.has(c.id))return"billed";if(c.gone)return"gone";if(c.skip)return"skip";if(c.kind==="hours")return blRate(c.name)==null?"rate":"";return blMode(c)==="set"?"set":"";}
+const blAmt=c=>c.bill_amount!=null?num(c.bill_amount):num(c.amount);
+function blHold(c,bd){if(bd.has(c.id))return"billed";if(c.gone)return"gone";if(c.skip)return"skip";if(c.kind==="hours")return blRate(c.name)==null?"rate":"";return blMode(c)==="set"&&c.bill_amount==null?"set":"";}
 function blSetRows(){const B=PD.data.bill;return[...B.rules].filter(([,m])=>m==="set").map(([k])=>{const price=B.prices.get(k),done=blR2(B.lines.filter(l=>l.live&&l.cost_code_id===k&&(l.kind==="set"||l.kind==="cost")).reduce((t,l)=>t+num(l.amount),0));
   const cost=B.costs.filter(c=>c.kind==="cost"&&!c.gone&&!c.skip&&c.cost_code_id===k).reduce((t,c)=>t+num(c.amount),0);return{k,price,done,cost,left:price==null?0:Math.max(0,blR2(price-done))};}).filter(r=>r.price!=null||r.cost).sort((a,b)=>blCode(a.k).localeCompare(blCode(b.k)));}
 function blFee(){const h=PD.data.bill.home;return{pct:h.fee_pct==null?null:num(h.fee_pct),hours:h.fee_on_hours!==false};}
 function blSums(){
   const B=PD.data.bill,bd=blBilled(),f=blFee();let cost=0,hrs=0,h=0,set=0,other=0,base=0;
-  B.costs.forEach(c=>{if(!BL.pick.has(c.id)||blHold(c,bd))return;if(c.kind==="hours"){const a=blR2(num(c.hours)*blRate(c.name));hrs+=a;h+=num(c.hours);if(f.hours)base+=a;}else{cost+=num(c.amount);base+=num(c.amount);}});
+  B.costs.forEach(c=>{if(!BL.pick.has(c.id)||blHold(c,bd))return;if(c.kind==="hours"){const a=blR2(num(c.hours)*blRate(c.name));hrs+=a;h+=num(c.hours);if(f.hours)base+=a;}else{cost+=blAmt(c);base+=blAmt(c);}});
   blSetRows().forEach(r=>{const a=Math.min(r.left,num(BL.set[r.k]));if(a>0){set+=a;base+=a;}});
   BL.other.forEach(o=>{const a=num(o.amount);other+=a;if(o.fee)base+=a;});
   let comb=0;(BL.combine||[]).forEach(g=>{const a=num(g.amount);comb+=a;base+=a;});
@@ -5769,14 +5770,14 @@ async function pdSetCode(key,el){const c=qCodeFind(el.value);if(el.value.trim()&
 function pdCostRows(D,newInv,useQb){
   const B=D.bill&&!D.bill.error?D.bill:null,rows=[];
   const fee=B?blFee():{pct:null,hours:true},rate=n=>B?blRate(n):null,mode=k=>B?(B.rules.get(k)||"cost"):"cost";
-  const bill=(kind,amt,hrs,name,k,skip)=>{if(!B||skip)return{b:null,why:skip?"Not billed":""};
+  const bill=(kind,amt,hrs,name,k,skip,ov)=>{if(!B||skip)return{b:null,why:skip?"Not billed":""};if(kind!=="hours"&&ov!=null)return{b:num(ov)};
     if(kind==="hours"){const r=rate(name);return r==null?{b:null,why:"No rate"}:{b:blR2(num(hrs)*r)};}
     return mode(k)==="set"?{b:null,why:"Set price"}:{b:num(amt)};};
-  const add=(o)=>{const x=bill(o.kind,o.spent,o.hours,o.who,o.code,o.skip);if(o.kind==="hours")o.rate=rate(o.who);const f=x.b!=null&&fee.pct&&(o.kind!=="hours"||fee.hours)?blR2(x.b*fee.pct/100):0;
+  const add=(o)=>{const x=bill(o.kind,o.spent,o.hours,o.who,o.code,o.skip,o.ov);if(o.kind==="hours")o.rate=rate(o.who);const f=x.b!=null&&fee.pct&&(o.kind!=="hours"||fee.hours)?blR2(x.b*fee.pct/100):0;
     rows.push({...o,billing:x.b,why:x.why,total:x.b!=null?blR2(x.b+f):null});};
   const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
   if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=(BL.combine||[]).find(x=>x.ids.includes(c.id));
-    add({id:c.id,held:blHold(c,bd),queued:BL.pick.has(c.id),billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:[c.name,c.item||c.memo].filter(Boolean).join(" · "),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
+    add({id:c.id,ov:c.bill_amount,held:blHold(c,bd),queued:BL.pick.has(c.id),billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:[c.name,c.item||c.memo].filter(Boolean).join(" · "),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
   else(D.tx||[]).forEach(t=>add({date:t.txn_date,code:t.cost_code_id,kind:"cost",who:t.name,what:[t.name,t.memo].filter(Boolean).join(" · "),type:t.txn_type,spent:num(t.amount),hours:null}));
   const vn=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,6),inQb=i=>B&&B.costs.some(c=>c.kind==="cost"&&Math.abs(Math.abs(num(c.amount))-Math.abs(num(i.amount)))<0.005&&vn(c.name)===vn(i.vendor)&&(!c.txn_date||!i.invoice_date||Math.abs(Date.parse(c.txn_date)-Date.parse(i.invoice_date))<45*86400000));
   (useQb||B?newInv:[]).filter(i=>!inQb(i)).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
@@ -5796,9 +5797,9 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     if(!r.id)return`<td style="padding:4px 6px;text-align:center" title="Not in QuickBooks yet: it can be billed once it's there"><i class="ti ti-clock" style="color:var(--text3)"></i></td>`;
     return`<td style="padding:4px 6px;text-align:center"><input type="checkbox" ${PD.bsel.has(r.id)?"checked":""} aria-label="Select ${esc(r.what||"cost")}" onchange="this.checked?PD.bsel.add('${esc(r.id)}'):PD.bsel.delete('${esc(r.id)}');PD.bcomb=null;buildProjDetail()"></td>`;};
   const green=r=>r.billed||r.inCombo||r.queued||(r.id&&PD.bsel.has(r.id));
-  const cell=(r)=>`${box(r)}<td style="padding:4px 8px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${r.code?esc(lab(r.code)):"Needs a cost code"}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
+  const cell=(r)=>`${box(r)}<td style="padding:4px 8px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${pdBillCode(r,lab)}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
     ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}${r.billed?` · <span style="color:var(--green-text)">billed on ${esc(r.billed)}</span>`:r.inCombo?` · <span style="color:var(--green-text)">in "${esc(r.inCombo)}"</span>`:r.queued?` · <span style="color:var(--green-text)">on the next invoice</span>`:""}</small>`)}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
-    ${showBill?td(r.kind==="hours"&&!r.billed&&!r.skip?pdRateCell(r):r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
+    ${showBill?td(r.kind==="hours"&&!r.billed&&!r.skip?pdRateCell(r):r.kind!=="hours"&&r.id&&!r.billed&&!r.skip?pdBillCell(r):r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${showBill?4:3}" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
@@ -5816,12 +5817,30 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
-      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${rows.length} cost${rows.length===1?"":"s"}${showBill?` · ${rows.filter(r=>r.billed).length} billed`:""}${showBill&&blFee().pct?` · builder fee ${blFee().pct}%`:""}</span></div>${pend}${bar}
+      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${rows.length} cost${rows.length===1?"":"s"}${showBill?` · ${rows.filter(r=>r.billed).length} billed`:""}${showBill&&blFee().pct?` · builder fee ${blFee().pct}%`:""}</span></div>${pend}${bar}${showBill?`<datalist id="pd-bc-dl">${DB.codes.map(c=>`<option value="${esc(qCodeLabel(c))}">`).join("")}</datalist>`:""}
     <div style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${showBill?`<th style="width:34px"></th>`:""}${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${hasH?th("Hours",1):""}${showBill?th("Billing",1)+th("Total",1):""}</tr></thead><tbody>${body}
       <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="${showBill?4:3}" style="padding:8px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${hasH?td(`<b>${T("hours").toFixed(2)}</b>`,1):""}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1):""}</tr></tbody></table></div>
     <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${showBill?"":"Sorted by cost code so you can see what each draw is against. "}Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet.${showBill?" Billing is what we'd charge the customer (cost, or hours × the person's rate). Total adds the builder fee. Make the invoice on the Customer invoices tab.":""}</p>`;}
 // Billing tab actions. "Add to invoice" puts the checked costs on the next invoice (Customer invoices tab);
 // "Combine" makes one line at a flat amount that covers all of them.
+// Billed amount on a cost line: starts at what it cost; type another number to bill something else (empty = back to cost).
+function pdBillCell(r){const ov=r.ov!=null;
+  return`<div style="text-align:right"><input inputmode="decimal" aria-label="Bill amount for ${esc(r.what||"this cost")}" value="${r.billing!=null?num(r.billing).toFixed(2):""}" placeholder="${r.why==="Set price"?"Set price":"Amount"}" title="What we bill the customer. Starts at what it cost us."
+    style="width:96px;min-height:26px;padding:2px 6px;font-size:12px;text-align:right;${ov?"border-color:var(--amber);background:var(--yellow-soft)":""}" onfocus="this.select()" onkeydown="if(event.key==='Enter')this.blur()" onchange="pdSaveBill('${esc(r.id)}',this.value)">${ov?`<small style="display:block;font-size:11px;color:var(--amber-text)">Changed · cost ${fmt(r.spent,2)} <a href="#" onclick="event.preventDefault();pdSaveBill('${esc(r.id)}','')">use cost</a></small>`:""}</div>`;}
+async function pdSaveBill(id,v){const c=PD.data.bill.costs.find(x=>x.id===id);if(!c)return;let a;
+  const t=String(v).replace(/[$,\s]/g,"");if(t===""){a=null;}else{a=Number(t);if(!isFinite(a))return uiAlert("Enter an amount.");a=blR2(a);}
+  if(a!=null&&Math.abs(a-num(c.amount))<0.005)a=null;
+  const {error}=await sb.from("bt_bill_costs").update({bill_amount:a}).eq("id",id);if(error)return uiAlert("Couldn't save: "+error.message);
+  c.bill_amount=a;buildProjDetail();}
+// Cost code on a Billing tab line: click to pick one (search box). Kept when QuickBooks refreshes.
+function pdBillCode(r,lab){const can=r.id&&!r.billed&&(VIEWER.isOps||VIEWER.role==="accounting");
+  if(can&&(!r.code||PD.editCost===r.id))return`<input list="pd-bc-dl" autocomplete="off" placeholder="${r.code?"Change cost code":"Needs a cost code — pick one"}" style="min-height:26px;padding:2px 6px;font-size:12px;width:210px;${r.code?"":"border-color:var(--red)"}" onfocus="this.select()" onkeydown="if(event.key==='Escape'){PD.editCost=null;buildProjDetail()}" onchange="pdSetBillCode('${esc(r.id)}',this)">`;
+  if(!r.code)return"Needs a cost code";
+  return can?`<a href="#" style="color:inherit;text-decoration:none;border-bottom:1px dashed var(--text3)" title="Change the cost code" onclick="event.preventDefault();PD.editCost='${esc(r.id)}';buildProjDetail()">${esc(lab(r.code))}</a>`:esc(lab(r.code));}
+async function pdSetBillCode(id,el){const c=qCodeFind(el.value);if(!c){el.style.borderColor="var(--red)";return;}
+  el.disabled=true;const {error}=await sb.from("bt_bill_costs").update({cost_code_id:c.id,code_set:true}).eq("id",id);
+  if(error){el.disabled=false;return uiAlert("Couldn't save the cost code: "+error.message);}
+  const x=PD.data.bill.costs.find(y=>y.id===id);if(x){x.cost_code_id=c.id;x.code_set=true;}PD.editCost=null;buildProjDetail();}
 // Billing rate for one person, typed on the hours line. Saved to the person, so all their hours (on every custom home) use it.
 function pdRateCell(r){const k=blKey(r.who).replace(/'/g,""),nm=String(r.who||"").replace(/'/g,""),typ=blTypical(r.who),job=blJobRate(r.who);
   const hint=job!=null?`<small style="display:block;color:var(--amber-text);font-size:11px">This home only${typ!=null?` · typical ${fmt(typ,2)}`:""} <a href="#" onclick="event.preventDefault();pdResetRate('${esc(k)}')">use typical</a></small>`
