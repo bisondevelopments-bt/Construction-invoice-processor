@@ -1953,7 +1953,9 @@ create table if not exists public.bt_bill_costs (
   synced_at     timestamptz not null default now()
 );
 create index if not exists bt_bc_job_idx on public.bt_bill_costs (job_id, txn_date desc);
-alter table public.bt_bill_costs add column if not exists bill_amount numeric(14,2);  -- billed amount typed by hand (no value = bill what it cost); the refresh leaves it alone
+alter table public.bt_bill_costs add column if not exists bill_amount numeric(14,2);
+alter table public.bt_bill_costs add column if not exists pushed boolean not null default false;  -- pushed to the next invoice from the Billing tab
+alter table public.bt_bill_homes add column if not exists draft jsonb not null default '{}'::jsonb;    -- the next invoice being put together: combined lines, edits, other lines  -- billed amount typed by hand (no value = bill what it cost); the refresh leaves it alone
 create table if not exists public.bt_cust_invoices (
   id            uuid primary key default gen_random_uuid(),
   job_id        text not null references public.jobs (id),
@@ -2100,10 +2102,34 @@ begin
   end loop;
   if v_sort = 0 then raise exception 'Pick something to put on the invoice first.'; end if;
   update public.bt_cust_invoices set subtotal = v_sub, fee = round(v_base * v_pct / 100, 2), total = v_sub + round(v_base * v_pct / 100, 2) where id = v_id;
+  update public.bt_bill_costs c set pushed = false where c.job_id = v_job and c.pushed and exists (select 1 from public.bt_cust_invoice_lines l where l.live and l.cost_id = c.id);
+  update public.bt_bill_homes set draft = '{}'::jsonb where job_id = v_job;
   return v_id;
 end $$;
 revoke all on function public.bt_cust_invoice_make(jsonb) from public;
 grant execute on function public.bt_cust_invoice_make(jsonb) to authenticated;
+
+-- Put costs under a line already on an invoice, at no charge (it was already billed, e.g. straggling hours after a flat-rate line).
+create or replace function public.bt_cust_line_attach(p_line uuid, p_cost_ids jsonb) returns int
+language plpgsql security definer set search_path = public as $$
+declare v_l record; r record; v_n int := 0;
+begin
+  if not public.can_edit_books() then raise exception 'Only Operations and accounting can change customer invoices.'; end if;
+  select l.*, i.status inv_status into v_l from public.bt_cust_invoice_lines l join public.bt_cust_invoices i on i.id = l.invoice_id where l.id = p_line;
+  if v_l.id is null or not v_l.live or v_l.part_of is not null or v_l.inv_status = 'void' then raise exception 'That line isn''t on a live invoice anymore. Refresh the page.'; end if;
+  perform pg_advisory_xact_lock(hashtext('bt_cust_invoice'));
+  for r in select c.* from public.bt_bill_costs c where c.job_id = v_l.job_id and c.id in (select jsonb_array_elements_text(coalesce(p_cost_ids, '[]'::jsonb))) for update of c loop
+    if exists (select 1 from public.bt_cust_invoice_lines l where l.live and l.cost_id = r.id) then raise exception '"%" on % is already on an invoice. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
+    v_n := v_n + 1;
+    insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, person, description, hours, amount, part_of)
+    values (v_l.invoice_id, v_l.job_id, v_l.sort, r.kind, r.id, r.cost_code_id, case when r.kind = 'hours' then r.name end, 'Included in ' || v_l.description, r.hours, 0, v_l.id);
+    update public.bt_bill_costs set pushed = false where id = r.id;
+  end loop;
+  if v_n <> (select count(distinct e) from jsonb_array_elements_text(coalesce(p_cost_ids, '[]'::jsonb)) e) then raise exception 'Some of those costs changed. Refresh the page and try again.'; end if;
+  return v_n;
+end $$;
+revoke all on function public.bt_cust_line_attach(uuid, jsonb) from public;
+grant execute on function public.bt_cust_line_attach(uuid, jsonb) to authenticated;
 
 -- Mark an invoice draft, sent, paid or void. Voiding puts its costs and hours back on the "not invoiced" list.
 create or replace function public.bt_cust_invoice_status(p_id uuid, p_status text) returns void
