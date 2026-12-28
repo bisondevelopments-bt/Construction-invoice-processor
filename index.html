@@ -2378,21 +2378,25 @@ async function blLoad(id){
   if(!VIEWER.isOps)return null;
   try{
     const one=async q=>{const r=await q;if(r.error)throw new Error(r.error.message);return r.data;};
-    const [costs,people,custom,home,rules,prices,invs,lines,set]=await Promise.all([
+    const [costs,people,custom,home,rules,prices,invs,lines,set,jrates]=await Promise.all([
       blAll(()=>sb.from("bt_bill_costs").select("*").eq("job_id",id).order("txn_date",{ascending:false}).order("id")),
       one(sb.from("bt_bill_people").select("*").order("name")),one(sb.rpc("bt_custom_jobs")),
       one(sb.from("bt_bill_homes").select("*").eq("job_id",id).maybeSingle()),one(sb.from("bt_bill_code_rules").select("*")),
       one(sb.from("bt_bill_prices").select("*").eq("job_id",id)),one(sb.from("bt_cust_invoices").select("*").eq("job_id",id).order("inv_date",{ascending:false}).order("number",{ascending:false})),
-      blAll(()=>sb.from("bt_cust_invoice_lines").select("*").eq("job_id",id).order("sort").order("id")),one(sb.from("bt_ap_settings").select("bill_costs_at").eq("id","main").maybeSingle())]);
+      blAll(()=>sb.from("bt_cust_invoice_lines").select("*").eq("job_id",id).order("sort").order("id")),one(sb.from("bt_ap_settings").select("bill_costs_at").eq("id","main").maybeSingle()),
+      one(sb.from("bt_bill_job_rates").select("*").eq("job_id",id))]);
     if(BL.job!==id)Object.assign(BL,{job:id,view:"tobill",pick:new Set(),set:{},other:[],form:null,show:"open",msg:""});
-    return{costs,people,custom:(custom||[]).map(x=>typeof x==="string"?x:x.bt_custom_jobs).includes(id),home:home||{},rules:new Map(rules.map(r=>[r.cost_code_id,r.mode])),
+    return{costs,people,jrates:new Map((jrates||[]).map(r=>[r.person_key,num(r.rate)])),custom:(custom||[]).map(x=>typeof x==="string"?x:x.bt_custom_jobs).includes(id),home:home||{},rules:new Map(rules.map(r=>[r.cost_code_id,r.mode])),
       prices:new Map(prices.map(r=>[r.cost_code_id,num(r.price)])),invs,lines,at:set?.bill_costs_at};
   }catch(e){console.error("billing",e);return{error:e.message};}
 }
 async function blReload(){const id=PD.id;const b=await blLoad(id);if(PD.id!==id||!PD.data)return;PD.data.bill=b;buildProjDetail();}
 function blBilled(){return new Map(PD.data.bill.lines.filter(l=>l.live&&l.cost_id).map(l=>[l.cost_id,l]));}
 const blCode=id=>{const c=DB.codes.find(x=>x.id===id);return c?`${c.code} ${c.name}`:"";};
-const blRate=name=>{const p=PD.data.bill.people.find(x=>x.person_key===String(name||"").trim().toLowerCase());return p&&p.rate!=null?num(p.rate):null;};
+const blKey=name=>String(name||"").trim().toLowerCase();
+const blTypical=name=>{const p=PD.data.bill.people.find(x=>x.person_key===blKey(name));return p&&p.rate!=null?num(p.rate):null;};
+const blJobRate=name=>{const m=PD.data.bill.jrates;return m&&m.has(blKey(name))?m.get(blKey(name)):null;};
+const blRate=name=>{const j=blJobRate(name);return j!=null?j:blTypical(name);};
 const blMode=c=>PD.data.bill.rules.get(c.cost_code_id)||"cost";
 // Why a line can't go on an invoice right now ("" = it can)
 function blHold(c,bd){if(bd.has(c.id))return"billed";if(c.gone)return"gone";if(c.skip)return"skip";if(c.kind==="hours")return blRate(c.name)==null?"rate":"";return blMode(c)==="set"?"set":"";}
@@ -2517,15 +2521,18 @@ function blBillHTML(){
   const open=costs.filter(c=>!blHold(c,bd)),openH=hrs.filter(c=>["","rate"].includes(blHold(c,bd)));
   const tile=(l,v,s)=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-val">${v}</div><div style="font-size:12px;color:var(--text2);margin-top:2px">${s}</div></div>`;
   let h=`<div class="grid4" style="padding:12px">${tile("Costs not invoiced",fmt(open.reduce((t,c)=>t+num(c.amount),0)),`${open.length} cost${open.length===1?"":"s"}, before the fee`)}${tile("Hours not invoiced",blHrs(openH.reduce((t,c)=>t+num(c.hours),0)),"from QuickBooks time")}${tile("Invoiced",fmt(inv),`${live.length} invoice${live.length===1?"":"s"}`)}${tile("Paid",fmt(paid),`${fmt(inv-paid)} still owed`)}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px;border-bottom:1px solid var(--border)">${[["tobill","Make an invoice"],["invs",`Invoices (${B.invs.length})`],["rates","Hourly rates"],["codes","Cost code rules"],["setup","Fee and customer"]].map(([k,l])=>`<button class="btn btn-sm" style="${BL.view===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="blView('${k}')">${l}</button>`).join("")}</div>`+blMsg();
+    <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px;border-bottom:1px solid var(--border)">${[["tobill","Make an invoice"],["invs",`Invoices (${B.invs.length})`],["rates","Workers & rates"],["codes","Cost code rules"],["setup","Fee and customer"]].map(([k,l])=>`<button class="btn btn-sm" style="${BL.view===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="blView('${k}')">${l}</button>`).join("")}</div>`+blMsg();
   if(BL.view==="invs"){
     h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" aria-expanded="${o}" onclick="BL.open=${o?"null":`'${i.id}'`};buildProjDetail()"><i class="ti ti-chevron-${o?"down":"right"}" style="margin-right:4px"></i>${esc(i.number)}</button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
       ${blTd(blInvAct(i))}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
       +(o?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
       :`<div style="padding:16px;color:var(--text2);font-size:13px">No invoices made here yet.</div>`;
   }else if(BL.view==="rates"){
-    h+=`<p style="padding:12px;font-size:13px;color:var(--text2);margin:0">What the customer is charged per hour for each person. Used on every custom home. Invoices already made keep the rate they were made with.</p>`
-      +(B.people.length?blTable(blHead(blTh("Person"),blTh("Charge per hour",1))+`<tbody>${B.people.map(p=>`<tr style="border-bottom:1px solid var(--border)">${blTd(esc(p.name))}${blTd(`<input aria-label="Rate for ${esc(p.name)}" inputmode="decimal" style="width:110px;text-align:right" placeholder="Not set" value="${p.rate==null?"":num(p.rate)}" data-k="${esc(p.person_key)}" onchange="blSaveRate(this.dataset.k,this.value)">`,1)}</tr>`).join("")}</tbody>`):blEmpty("Names load with the QuickBooks refresh below."));
+    const seen=new Map(B.people.map(p=>[p.person_key,p]));B.costs.forEach(c=>{if(c.kind==="hours"&&c.name&&!seen.has(blKey(c.name)))seen.set(blKey(c.name),{person_key:blKey(c.name),name:c.name.trim(),rate:null});});
+    const ws=[...seen.values()].sort((a,b)=>a.name.localeCompare(b.name));
+    h+=`<p style="padding:12px;font-size:13px;color:var(--text2);margin:0">Your workers and their <b>typical</b> billing rate (what the customer is charged per hour). New hours start at the typical rate on every custom home. To charge a different rate on one home, change it on that home's Billing tab. Invoices already made keep their rate.</p>`
+      +blTable(blHead(blTh("Worker"),blTh("Typical rate",1),blTh("This home",1))+`<tbody>${ws.map(p=>{const j=B.jrates.get(p.person_key);return`<tr style="border-bottom:1px solid var(--border)">${blTd(esc(p.name))}${blTd(`<input aria-label="Typical rate for ${esc(p.name)}" inputmode="decimal" style="width:110px;text-align:right${p.rate==null?";border-color:var(--amber)":""}" placeholder="Not set" value="${p.rate==null?"":num(p.rate)}" onchange="pdSaveTypical('${esc(p.person_key.replace(/'/g,""))}','${esc(p.name.replace(/'/g,""))}',this.value)">`,1)}${blTd(j!=null?`<span style="color:var(--amber-text)">${fmt(j,2)}</span> <a href="#" onclick="event.preventDefault();pdResetRate('${esc(p.person_key.replace(/'/g,""))}').then(buildProjDetail)">use typical</a>`:`<span style="color:var(--text3)">typical</span>`,1)}</tr>`;}).join("")}</tbody>`)
+      +`<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding:12px"><div><label class="lbl" for="bl-wn">Add a worker</label><input id="bl-wn" placeholder="Name as in QuickBooks" style="width:220px"></div><div><label class="lbl" for="bl-wr">Typical rate</label><input id="bl-wr" inputmode="decimal" placeholder="$/hr" style="width:100px"></div><button class="btn btn-sm" onclick="blAddWorker()">Add</button></div>`;
   }else if(BL.view==="codes"){
     h+=`<p style="padding:12px;font-size:13px;color:var(--text2);margin:0"><b>At cost</b> bills what QuickBooks shows. <b>Set price</b> bills a price you choose. The builder fee goes on top of both. The choice applies to every custom home; the price is for this home only.</p>`
       +blTable(blHead(blTh("Cost code"),blTh("How it's billed"),blTh("Price for this home",1))+`<tbody>${DB.codes.map(c=>{const s=B.rules.get(c.id)==="set";return`<tr style="border-bottom:1px solid var(--border);${s?"background:var(--yellow-soft)":""}">${blTd(esc(c.code+" "+c.name))}${blTd(`<select aria-label="Billing for ${esc(c.name)}" style="padding:4px 6px;font-size:13px" onchange="blSaveMode('${c.id}',this.value)"><option value="cost">At cost</option><option value="set"${s?" selected":""}>Set price</option></select>`)}${blTd(s?`<input aria-label="Price for ${esc(c.name)}" inputmode="decimal" style="width:130px;text-align:right" placeholder="Not set" value="${B.prices.has(c.id)?B.prices.get(c.id):""}" onchange="blSavePrice('${c.id}',this.value)">`:"",1)}</tr>`;}).join("")}</tbody>`);
@@ -5765,7 +5772,7 @@ function pdCostRows(D,newInv,useQb){
   const bill=(kind,amt,hrs,name,k,skip)=>{if(!B||skip)return{b:null,why:skip?"Not billed":""};
     if(kind==="hours"){const r=rate(name);return r==null?{b:null,why:"No rate"}:{b:blR2(num(hrs)*r)};}
     return mode(k)==="set"?{b:null,why:"Set price"}:{b:num(amt)};};
-  const add=(o)=>{const x=bill(o.kind,o.spent,o.hours,o.who,o.code,o.skip);const f=x.b!=null&&fee.pct&&(o.kind!=="hours"||fee.hours)?blR2(x.b*fee.pct/100):0;
+  const add=(o)=>{const x=bill(o.kind,o.spent,o.hours,o.who,o.code,o.skip);if(o.kind==="hours")o.rate=rate(o.who);const f=x.b!=null&&fee.pct&&(o.kind!=="hours"||fee.hours)?blR2(x.b*fee.pct/100):0;
     rows.push({...o,billing:x.b,why:x.why,total:x.b!=null?blR2(x.b+f):null});};
   const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
   if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=(BL.combine||[]).find(x=>x.ids.includes(c.id));
@@ -5790,8 +5797,8 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     return`<td style="padding:4px 6px;text-align:center"><input type="checkbox" ${PD.bsel.has(r.id)?"checked":""} aria-label="Select ${esc(r.what||"cost")}" onchange="this.checked?PD.bsel.add('${esc(r.id)}'):PD.bsel.delete('${esc(r.id)}');PD.bcomb=null;buildProjDetail()"></td>`;};
   const green=r=>r.billed||r.inCombo||r.queued||(r.id&&PD.bsel.has(r.id));
   const cell=(r)=>`${box(r)}<td style="padding:4px 8px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${r.code?esc(lab(r.code)):"Needs a cost code"}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
-    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}${r.billed?` · <span style="color:var(--green-text)">billed on ${esc(r.billed)}</span>`:r.inCombo?` · <span style="color:var(--green-text)">in "${esc(r.inCombo)}"</span>`:r.queued?` · <span style="color:var(--green-text)">on the next invoice</span>`:""}</small>`)}${td(fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
-    ${showBill?td(r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
+    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}${r.billed?` · <span style="color:var(--green-text)">billed on ${esc(r.billed)}</span>`:r.inCombo?` · <span style="color:var(--green-text)">in "${esc(r.inCombo)}"</span>`:r.queued?` · <span style="color:var(--green-text)">on the next invoice</span>`:""}</small>`)}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
+    ${showBill?td(r.kind==="hours"&&!r.billed&&!r.skip?pdRateCell(r):r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${showBill?4:3}" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
@@ -5815,6 +5822,28 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${showBill?"":"Sorted by cost code so you can see what each draw is against. "}Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet.${showBill?" Billing is what we'd charge the customer (cost, or hours × the person's rate). Total adds the builder fee. Make the invoice on the Customer invoices tab.":""}</p>`;}
 // Billing tab actions. "Add to invoice" puts the checked costs on the next invoice (Customer invoices tab);
 // "Combine" makes one line at a flat amount that covers all of them.
+// Billing rate for one person, typed on the hours line. Saved to the person, so all their hours (on every custom home) use it.
+function pdRateCell(r){const k=blKey(r.who).replace(/'/g,""),nm=String(r.who||"").replace(/'/g,""),typ=blTypical(r.who),job=blJobRate(r.who);
+  const hint=job!=null?`<small style="display:block;color:var(--amber-text);font-size:11px">This home only${typ!=null?` · typical ${fmt(typ,2)}`:""} <a href="#" onclick="event.preventDefault();pdResetRate('${esc(k)}')">use typical</a></small>`
+    :typ==null?`<small style="display:block;color:var(--amber-text);font-size:11px">No typical rate yet</small>`:"";
+  return`<div style="text-align:right"><div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap">${r.billing!=null?`<span>${fmt(r.billing,2)}</span>`:""}
+    <span style="color:var(--text3);font-size:11px">@</span><input inputmode="decimal" aria-label="Billing rate for ${esc(r.who)} on this home" placeholder="Rate" value="${r.rate!=null?r.rate:""}" title="${typ!=null?`Typical rate ${fmt(typ,2)}/hr. Change it here for this home only.`:"Type a rate. It becomes this person's typical rate."}"
+      style="width:72px;min-height:26px;padding:2px 6px;font-size:12px;text-align:right;${r.rate==null?"border-color:var(--amber)":job!=null?"border-color:var(--amber);background:var(--yellow-soft)":""}" onfocus="this.select()" onkeydown="if(event.key==='Enter')this.blur()" onchange="pdSaveRate('${esc(k)}','${esc(nm)}',this.value)"><span style="color:var(--text3);font-size:11px">/hr</span></div>${hint}</div>`;}
+// No typical rate yet: the number becomes their typical rate (the workers list). Otherwise it's a rate for this home only.
+async function pdSaveRate(key,name,v){let rate;try{rate=blMoney(v,1000);}catch(e){return uiAlert(e.message);}
+  const B=PD.data.bill,typ=blTypical(name),now=new Date().toISOString();let error;
+  if(typ==null){if(rate==null)return;({error}=await sb.from("bt_bill_people").upsert({person_key:key,name,rate,updated_at:now},{onConflict:"person_key"}));
+    if(!error){const x=B.people.find(y=>y.person_key===key);if(x)x.rate=rate;else B.people.push({person_key:key,name,rate});}}
+  else if(rate==null||rate===typ)return pdResetRate(key);
+  else{({error}=await sb.from("bt_bill_job_rates").upsert({job_id:PD.id,person_key:key,rate,updated_at:now},{onConflict:"job_id,person_key"}));if(!error)B.jrates.set(key,rate);}
+  if(error)return uiAlert("Couldn't save the rate: "+error.message);buildProjDetail();}
+async function pdSaveTypical(key,name,v){let rate;try{rate=blMoney(v,1000);}catch(e){return uiAlert(e.message);}
+  await blDo(async()=>blOk(await sb.from("bt_bill_people").upsert({person_key:key,name,rate,updated_at:new Date().toISOString()},{onConflict:"person_key"})));}
+async function pdResetRate(key){const {error}=await sb.from("bt_bill_job_rates").delete().eq("job_id",PD.id).eq("person_key",key);
+  if(error)return uiAlert("Couldn't change the rate: "+error.message);PD.data.bill.jrates.delete(key);buildProjDetail();}
+async function blAddWorker(){const n=document.getElementById("bl-wn"),r=document.getElementById("bl-wr");const name=(n.value||"").trim();if(!name)return n.focus();
+  let rate;try{rate=blMoney(r.value,1000);}catch(e){return uiAlert(e.message);}
+  await blDo(async()=>blOk(await sb.from("bt_bill_people").upsert({person_key:blKey(name),name,rate,updated_at:new Date().toISOString()},{onConflict:"person_key"})));}
 function pdSelRows(){const D=PD.data;return pdCostRows(D,[],true).filter(r=>r.id&&PD.bsel.has(r.id));}
 function pdAddToInvoice(){const rows=pdSelRows(),ok=rows.filter(r=>!r.held),held=rows.filter(r=>r.held);
   ok.forEach(r=>BL.pick.add(r.id));PD.bsel=new Set();

@@ -1917,6 +1917,13 @@ create table if not exists public.bt_bill_people (         -- what the customer 
   rate        numeric(8,2) check (rate >= 0),
   updated_at  timestamptz not null default now()
 );
+create table if not exists public.bt_bill_job_rates (      -- a different billing rate for one person on one home (no row = their typical rate)
+  job_id      text not null,
+  person_key  text not null,
+  rate        numeric(8,2) not null check (rate >= 0),
+  updated_at  timestamptz not null default now(),
+  primary key (job_id, person_key)
+);
 create table if not exists public.bt_bill_code_rules (     -- how each cost code is billed, on every custom home (no row = at cost)
   cost_code_id text primary key references public.bt_cost_codes (id) on delete cascade,
   mode         text not null default 'cost' check (mode in ('cost','set'))
@@ -1986,7 +1993,7 @@ alter table public.bt_ap_settings add column if not exists bill_costs_at timesta
 do $$
 declare t text;
 begin
-  foreach t in array array['bt_bill_homes','bt_bill_people','bt_bill_code_rules','bt_bill_prices','bt_bill_costs'] loop
+  foreach t in array array['bt_bill_homes','bt_bill_people','bt_bill_job_rates','bt_bill_code_rules','bt_bill_prices','bt_bill_costs'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists %I on public.%I', t || '_books', t);
     execute format('create policy %I on public.%I for all to authenticated using (public.can_edit_books()) with check (public.can_edit_books())', t || '_books', t);
@@ -2032,7 +2039,8 @@ begin
     if r.gone or r.skip then raise exception '"%" on % is left off invoices. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
     if exists (select 1 from public.bt_cust_invoice_lines l where l.live and l.cost_id = r.id) then raise exception '"%" on % is already on an invoice. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
     if r.kind = 'hours' then
-      select rate into v_rate from public.bt_bill_people where person_key = lower(btrim(r.name));
+      select coalesce((select jr.rate from public.bt_bill_job_rates jr where jr.job_id = v_job and jr.person_key = lower(btrim(r.name))),
+                      (select bp.rate from public.bt_bill_people bp where bp.person_key = lower(btrim(r.name)))) into v_rate;
       if v_rate is null then raise exception 'Set a billing rate for % first.', r.name; end if;
       v_amt := round(coalesce(r.hours, 0) * v_rate, 2);
       if coalesce((p->>'fee_on_hours')::boolean, true) then v_base := v_base + v_amt; end if;
