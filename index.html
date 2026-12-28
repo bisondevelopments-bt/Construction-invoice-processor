@@ -5829,7 +5829,7 @@ function pdCostRows(D,newInv,useQb){
   const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
   const combos=B?blDraft().combine:[];
   if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=combos.find(x=>x.ids.includes(c.id));
-    add({id:c.id,ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
+    add({id:c.id,ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,skipWhy:c.skip_why,billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
   else(D.tx||[]).forEach(t=>add({date:t.txn_date,code:t.cost_code_id,kind:"cost",who:t.name,what:pdWhat(t.name,t.memo,t.cost_code_id),type:t.txn_type,spent:num(t.amount),hours:null}));
   const vn=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,6),inQb=i=>B&&B.costs.some(c=>c.kind==="cost"&&Math.abs(Math.abs(num(c.amount))-Math.abs(num(i.amount)))<0.005&&vn(c.name)===vn(i.vendor)&&(!c.txn_date||!i.invoice_date||Math.abs(Date.parse(c.txn_date)-Date.parse(i.invoice_date))<45*86400000));
   (useQb||B?newInv:[]).filter(i=>!inQb(i)).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
@@ -5854,8 +5854,8 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     if(!r.id)return td("",1);
     if(r.inCombo)return td(`<button class="btn btn-sm" style="${st};background:var(--green);color:#fff;border-color:var(--green)" title='In the combined line "${esc(r.inCombo)}". Click to take it out.' onclick="pdUncombine('${esc(r.id)}')">Combined</button>`,1);
     if(r.queued)return td(`<button class="btn btn-sm" style="${st};background:var(--green);color:#fff;border-color:var(--green)" title="On the next invoice. Click to take it off." ${can?"":"disabled"} onclick="pdPush(['${esc(r.id)}'],false)">✓ Pushed</button>`,1);
-    const why=r.skip?"Left off invoices":r.held==="rate"?"Set a billing rate first":r.held==="set"?"Set-price code: type a billing amount first":"";
-    return td(`<button class="btn btn-sm" style="${st}" ${why||!can?"disabled":""} title="${why||"Put it on the next invoice"}" onclick="pdPush(['${esc(r.id)}'],true)">Push</button>`,1);};
+    const why=r.held==="rate"?"Set a billing rate first":r.held==="set"?"Set-price code: type a billing amount first":"";
+    return td(`<button class="btn btn-sm" style="${st}" ${why||!can?"disabled":""} title="${why||(r.skip?`Left off invoices${r.skipWhy?` (${esc(r.skipWhy)})`:""}. Push puts it back on and onto the next invoice.`:"Put it on the next invoice")}" onclick="pdPush(['${esc(r.id)}'],true)">Push</button>`,1);};
   const green=r=>r.billed||r.inCombo||r.queued;
   const cell=(r)=>`${box(r)}<td style="padding:3px 6px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;${r.code?"":"color:var(--red-text);font-weight:600"}">${pdBillCode(r,lab)}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString([],{month:"numeric",day:"numeric",year:"2-digit"}):"","","white-space:nowrap;color:var(--text2)")}
     ${td(`<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.what||"")+" · "+(r.type||""))}">${esc(r.what||"—")} <small style="color:var(--text3)">${esc(r.type||"")}</small></div>`,"","width:100%;max-width:0")}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
@@ -5926,6 +5926,8 @@ async function blAddWorker(){const n=document.getElementById("bl-wn"),r=document
 function pdSelRows(){const D=PD.data;return pdCostRows(D,[],true).filter(r=>r.id&&PD.bsel.has(r.id));}
 // Push / take off the next invoice. Pushed costs stay pushed until the invoice is made.
 async function pdPush(ids,on){const B=PD.data.bill,bd=blBilled();
+  const back=on?ids.filter(id=>{const c=B.costs.find(x=>x.id===id);return c&&c.skip&&!c.gone&&!bd.has(id);}):[];
+  if(back.length){const {error}=await sb.from("bt_bill_costs").update({skip:false,skip_set:true,skip_why:null}).in("id",back);if(error)return uiAlert("Couldn't put it back: "+error.message);back.forEach(id=>{const c=B.costs.find(x=>x.id===id);c.skip=false;c.skip_why=null;});}
   const ok=ids.filter(id=>{const c=B.costs.find(x=>x.id===id);return c&&!bd.has(id)&&(!on||!blHold(c,bd));}),skipped=ids.length-ok.length;
   if(!ok.length){if(on&&skipped)uiAlert("Those can't be pushed yet: set the billing rate, type a billing amount for set-price codes, or put back costs left off.");return;}
   const {error}=await sb.from("bt_bill_costs").update({pushed:on}).in("id",ok);if(error)return uiAlert("Couldn't save: "+error.message);
