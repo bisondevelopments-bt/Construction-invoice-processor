@@ -2369,7 +2369,7 @@ function buildProjDetail(){
 }
 // ── Customer billing (custom homes) and hours ────────────────────────────────
 // Costs and hours come from QuickBooks; what's been invoiced is kept here. Operations and accounting only.
-const BL={job:null,view:"tobill",pick:new Set(),set:{},other:[],form:null,show:"open",msg:"",busy:false,custs:null,known:null};
+const BL={job:null,view:"tobill",pick:new Set(),set:{},other:[],combine:[],form:null,show:"open",msg:"",busy:false,custs:null,known:null};
 const blDate=d=>d?new Date(d+"T12:00").toLocaleDateString():"";
 const blHrs=n=>(Math.round(num(n)*100)/100).toLocaleString("en-US");
 const blR2=n=>Math.round((num(n)+Number.EPSILON)*100)/100;
@@ -2404,16 +2404,17 @@ function blSums(){
   B.costs.forEach(c=>{if(!BL.pick.has(c.id)||blHold(c,bd))return;if(c.kind==="hours"){const a=blR2(num(c.hours)*blRate(c.name));hrs+=a;h+=num(c.hours);if(f.hours)base+=a;}else{cost+=num(c.amount);base+=num(c.amount);}});
   blSetRows().forEach(r=>{const a=Math.min(r.left,num(BL.set[r.k]));if(a>0){set+=a;base+=a;}});
   BL.other.forEach(o=>{const a=num(o.amount);other+=a;if(o.fee)base+=a;});
-  const sub=blR2(cost+hrs+set+other),fee=blR2(base*(f.pct||0)/100);
-  return{cost,hrs,h,set,other,sub,fee,total:blR2(sub+fee)};
+  let comb=0;(BL.combine||[]).forEach(g=>{const a=num(g.amount);comb+=a;base+=a;});
+  const sub=blR2(cost+hrs+set+other+comb),fee=blR2(base*(f.pct||0)/100);
+  return{cost,hrs,h,set,other,comb,sub,fee,total:blR2(sub+fee)};
 }
 function blSumHTML(){
   const s=blSums(),f=blFee(),row=(l,v)=>`<div style="display:flex;justify-content:space-between;gap:20px;padding:3px 0"><span style="color:var(--text2)">${l}</span><b>${fmt(v,2)}</b></div>`;
-  return row("Costs",s.cost)+(s.hrs?row(`Hours (${blHrs(s.h)})`,s.hrs):"")+(s.set?row("Set prices",s.set):"")+(s.other?row("Other lines",s.other):"")
+  return row("Costs",s.cost)+(s.hrs?row(`Hours (${blHrs(s.h)})`,s.hrs):"")+(s.set?row("Set prices",s.set):"")+(s.comb?row("Combined lines",s.comb):"")+(s.other?row("Other lines",s.other):"")
     +row(`Builder fee${f.pct==null?"":` ${f.pct}%`}`,s.fee)+`<div style="display:flex;justify-content:space-between;gap:20px;padding:8px 0 0;margin-top:5px;border-top:2px solid var(--border);font-size:17px"><span>Invoice total</span><b>${fmt(s.total,2)}</b></div>
     ${f.pct==null?`<p style="font-size:12px;color:var(--amber-text);margin-top:6px">No fee % set for this home yet. <a href="#" onclick="event.preventDefault();blView('setup')">Set it</a></p>`:""}`;
 }
-function blSum(){const e=document.getElementById("bl-sum");if(e)e.innerHTML=blSumHTML();const s=blSums(),b=document.getElementById("bl-make");if(b)b.disabled=!(s.cost||s.hrs||s.set||s.other);}
+function blSum(){const e=document.getElementById("bl-sum");if(e)e.innerHTML=blSumHTML();const s=blSums(),b=document.getElementById("bl-make");if(b)b.disabled=!(s.cost||s.hrs||s.set||s.other||s.comb);}
 function blView(v){BL.view=v;BL.msg="";buildProjDetail();if(v==="setup"&&!BL.custs)blCusts();}
 function blTick(id,on){on?BL.pick.add(id):BL.pick.delete(id);blSum();}
 function blTickAll(on,kind){const bd=blBilled();PD.data.bill.costs.forEach(c=>{if(c.kind===kind&&!blHold(c,bd))on?BL.pick.add(c.id):BL.pick.delete(c.id);});buildProjDetail();}
@@ -2440,11 +2441,11 @@ async function blMake(){
   if(BL.busy)return;
   const B=PD.data.bill,f=blFee(),bd=blBilled(),v=id=>document.getElementById(id)?.value.trim()||"";
   if(f.pct==null&&!await uiConfirm("No builder fee % is set for this home. Make the invoice with no fee?",false))return;
-  const p={job_id:PD.id,number:v("bl-num"),inv_date:v("bl-date"),due_date:v("bl-due")||null,customer_name:v("bl-cust"),note:v("bl-note"),fee_pct:f.pct||0,fee_on_hours:f.hours,
+  const p={combine:(BL.combine||[]).map(g=>({description:g.description,amount:num(g.amount),cost_code_id:g.code||null,cost_ids:g.ids,fee:true})),job_id:PD.id,number:v("bl-num"),inv_date:v("bl-date"),due_date:v("bl-due")||null,customer_name:v("bl-cust"),note:v("bl-note"),fee_pct:f.pct||0,fee_on_hours:f.hours,
     cost_ids:B.costs.filter(c=>BL.pick.has(c.id)&&!blHold(c,bd)).map(c=>c.id),set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:BL.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
   BL.busy=true;
-  try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.form=null;BL.pick=new Set();BL.set={};BL.other=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
+  try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.form=null;BL.pick=new Set();BL.set={};BL.other=[];BL.combine=[];BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
   catch(e){uiAlert(e.message);}
   BL.busy=false;await blReload();
 }
@@ -2476,7 +2477,7 @@ function blInvAct(i){
 // Invoice lines as the customer sees them: hours add up to one line per person.
 function blInvLines(id){
   const out=[],per=new Map();
-  PD.data.bill.lines.filter(l=>l.invoice_id===id).forEach(l=>{
+  PD.data.bill.lines.filter(l=>l.invoice_id===id&&!l.part_of).forEach(l=>{
     if(l.kind!=="hours")return out.push({d:l.description,h:null,r:null,a:num(l.amount)});
     const k=l.person+"|"+l.rate;let g=per.get(k);if(!g){g={d:l.description,h:0,r:num(l.rate),a:0};per.set(k,g);out.push(g);}g.h+=num(l.hours);g.a+=num(l.amount);});
   return out;
@@ -2550,6 +2551,7 @@ function blBillHTML(){
         return`<tr style="border-bottom:1px solid var(--border)">${blTd(w===""?`<input type="checkbox" aria-label="Bill ${esc(c.name||"cost")} ${fmt(c.amount,2)}" ${BL.pick.has(c.id)?"checked":""} data-k="${esc(c.id)}" onchange="blTick(this.dataset.k,this.checked)">`:"")}${blTd(blDate(c.txn_date),0,"white-space:nowrap;color:var(--text2)")}${blTd(esc(c.name||"—")+(c.doc_num?`<small style="display:block;color:var(--text3)">#${esc(c.doc_num)}</small>`:""))}${blTd(w==="billed"?esc(blCode(l.cost_code_id)||l.description):blCodeSel(c))}${blTd(esc(c.memo||c.account||""),0,"color:var(--text2);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")}${blTd(fmt(c.amount,2),1,"font-weight:600")}
         ${blTd(w==="billed"?`<span class="pill pill-green">${esc(num2.get(l.invoice_id)||"Invoiced")}</span>${c.gone?` <span class="pill pill-red">No longer in QuickBooks</span>`:blR2(c.amount)!==blR2(l.amount)?` <span class="pill pill-amber">Billed ${fmt(l.amount,2)}</span>`:""}`:c.gone?`<span class="pill">No longer in QuickBooks</span>`:c.skip?`<small style="color:var(--text2)">${esc(c.skip_why||"")}</small> <button class="btn btn-sm" onclick="blSkip('${esc(c.id)}',false)">Put back</button>`:`<button class="btn btn-sm" onclick="blSkip('${esc(c.id)}',true)">Leave off</button>`,1)}</tr>`;}).join("")}</tbody></table></div>`:blEmpty(costs.length?"Nothing here.":"No costs loaded for this home yet. Refresh from QuickBooks below. If it's still empty, link the QuickBooks customer under Fee and customer."));
     // Other lines + the invoice
+    if(BL.combine.length)h+=blSec("Combined lines",`<small style="color:var(--text2)">Made on the Billing tab</small>`)+BL.combine.map((g,i)=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 12px 8px"><span style="flex:1;min-width:160px"><b>${esc(g.description)}</b> <small style="color:var(--text3)">${g.ids.length} cost${g.ids.length===1?"":"s"}</small></span><b>${fmt(num(g.amount),2)}</b><button class="btn btn-sm" title="Take it off" onclick="BL.combine.splice(${i},1);buildProjDetail()"><i class="ti ti-x"></i></button></div>`).join("");
     h+=blSec("Other lines",`<button class="btn btn-sm" onclick="BL.other.push({description:'',amount:'',fee:false});buildProjDetail()">Add a line</button>`)
       +(BL.other.length?BL.other.map((o,i)=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 12px 8px"><input aria-label="Description" placeholder="e.g. Less deposit received" style="flex:1;min-width:200px" value="${esc(o.description)}" oninput="BL.other[${i}].description=this.value"><input aria-label="Amount" inputmode="decimal" placeholder="Amount (minus to take off)" style="width:200px;text-align:right" value="${esc(o.amount)}" oninput="BL.other[${i}].amount=this.value.replace(/[$,]/g,'');blSum()"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" ${o.fee?"checked":""} onchange="BL.other[${i}].fee=this.checked;blSum()">Add fee</label><button class="btn btn-sm" aria-label="Remove line" onclick="BL.other.splice(${i},1);buildProjDetail()"><i class="ti ti-x"></i></button></div>`).join(""):blEmpty("For anything QuickBooks doesn't have, like a deposit to take off."));
     const t=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),F=BL.form=BL.form||{date:t,due:new Date(Date.parse(t+"T12:00")+2592e6).toLocaleDateString("en-CA"),num:"",note:"",cust:null},s=blSums();
@@ -5765,9 +5767,12 @@ function pdCostRows(D,newInv,useQb){
     return mode(k)==="set"?{b:null,why:"Set price"}:{b:num(amt)};};
   const add=(o)=>{const x=bill(o.kind,o.spent,o.hours,o.who,o.code,o.skip);const f=x.b!=null&&fee.pct&&(o.kind!=="hours"||fee.hours)?blR2(x.b*fee.pct/100):0;
     rows.push({...o,billing:x.b,why:x.why,total:x.b!=null?blR2(x.b+f):null});};
-  if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>add({date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:[c.name,c.item||c.memo].filter(Boolean).join(" · "),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip}));}
+  const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
+  if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=(BL.combine||[]).find(x=>x.ids.includes(c.id));
+    add({id:c.id,held:blHold(c,bd),queued:BL.pick.has(c.id),billed:l?invNo(l.invoice_id)||"an invoice":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:[c.name,c.item||c.memo].filter(Boolean).join(" · "),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
   else(D.tx||[]).forEach(t=>add({date:t.txn_date,code:t.cost_code_id,kind:"cost",who:t.name,what:[t.name,t.memo].filter(Boolean).join(" · "),type:t.txn_type,spent:num(t.amount),hours:null}));
-  (useQb||B?newInv:[]).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
+  const vn=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,6),inQb=i=>B&&B.costs.some(c=>c.kind==="cost"&&Math.abs(Math.abs(num(c.amount))-Math.abs(num(i.amount)))<0.005&&vn(c.name)===vn(i.vendor)&&(!c.txn_date||!i.invoice_date||Math.abs(Date.parse(c.txn_date)-Date.parse(i.invoice_date))<45*86400000));
+  (useQb||B?newInv:[]).filter(i=>!inQb(i)).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
   return rows;}
 function pdCostsHTML(D,{newInv,useQb,th,td}){
   // Custom homes: billing columns, newest first. Spec homes: just the expenses, by cost code, to see what we're drawing against.
@@ -5777,21 +5782,52 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const hasH=rows.some(r=>r.hours!=null);
   const sorted=[...rows].sort(byCode?(a,b)=>(lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")||String(b.date||"").localeCompare(String(a.date||"")):(a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>rows.reduce((t,r)=>t+(num(r[k])||0),0);
-  const cell=(r)=>`<td style="padding:4px 8px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${r.code?esc(lab(r.code)):"Needs a cost code"}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
-    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}</small>`)}${td(fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
+  PD.bsel=PD.bsel||new Set();
+  const box=r=>{if(!showBill)return"";
+    if(r.billed||r.inCombo)return`<td style="padding:4px 6px;text-align:center"><input type="checkbox" checked disabled title="${r.billed?"Billed on invoice "+esc(r.billed):"In the combined line "+esc(r.inCombo)}"></td>`;
+    if(r.queued)return`<td style="padding:4px 6px;text-align:center"><input type="checkbox" checked title="Added to the next invoice. Untick to take it off." onchange="BL.pick.delete('${esc(r.id)}');buildProjDetail()"></td>`;
+    if(!r.id)return`<td style="padding:4px 6px;text-align:center" title="Not in QuickBooks yet: it can be billed once it's there"><i class="ti ti-clock" style="color:var(--text3)"></i></td>`;
+    return`<td style="padding:4px 6px;text-align:center"><input type="checkbox" ${PD.bsel.has(r.id)?"checked":""} aria-label="Select ${esc(r.what||"cost")}" onchange="this.checked?PD.bsel.add('${esc(r.id)}'):PD.bsel.delete('${esc(r.id)}');PD.bcomb=null;buildProjDetail()"></td>`;};
+  const green=r=>r.billed||r.inCombo||r.queued||(r.id&&PD.bsel.has(r.id));
+  const cell=(r)=>`${box(r)}<td style="padding:4px 8px;white-space:nowrap;${r.code?"":"color:var(--red-text);font-weight:600"}">${r.code?esc(lab(r.code)):"Needs a cost code"}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString():"","","white-space:nowrap;color:var(--text2)")}
+    ${td(`${esc(r.what||"—")}<small style="display:block;color:var(--text3)">${esc(r.type||"")}${r.billed?` · <span style="color:var(--green-text)">billed on ${esc(r.billed)}</span>`:r.inCombo?` · <span style="color:var(--green-text)">in "${esc(r.inCombo)}"</span>`:r.queued?` · <span style="color:var(--green-text)">on the next invoice</span>`:""}</small>`)}${td(fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
     ${showBill?td(r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1):""}`;
-  let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="3" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
+  let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${showBill?4:3}" style="padding:5px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700"):""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${r.kind==="hours"?";background:var(--yellow-soft)":""}">${cell(r)}</tr>`;});flush();
+    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:#EAF6EC":r.kind==="hours"?";background:var(--yellow-soft)":""}">${cell(r)}</tr>`;});flush();
+  const pend=showBill&&(BL.pick.size||BL.combine.length)?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 12px 10px;font-size:13px;color:var(--text2)">${BL.msg?`<span style="color:var(--green-text)">${esc(BL.msg)}</span>`:""}<span>${BL.pick.size} cost${BL.pick.size===1?"":"s"}${BL.combine.length?` and ${BL.combine.length} combined line${BL.combine.length===1?"":"s"}`:""} waiting for the next invoice.</span><button class="btn btn-sm" onclick="PD.tab='bill';BL.view='tobill';buildProjDetail()">Make the invoice</button></div>`:"";
+  const sel=showBill?rows.filter(r=>r.id&&PD.bsel.has(r.id)):[],selAmt=sel.reduce((t,r)=>t+(r.billing!=null?num(r.billing):num(r.spent)),0);
+  const bar=!sel.length?"":`<div style="position:sticky;top:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 12px 10px;padding:10px 12px;background:#EAF6EC;border:1.5px solid var(--green);border-radius:10px">
+      <b>${sel.length} selected</b><span style="color:var(--text2)">${fmt(selAmt,2)} to bill</span>
+      ${PD.bcomb?`<input id="pd-cb-desc" value="${esc(PD.bcomb.d)}" placeholder="Line description" style="flex:1;min-width:180px;min-height:32px"><input id="pd-cb-amt" inputmode="decimal" value="${PD.bcomb.a.toFixed(2)}" style="width:120px;min-height:32px;text-align:right">
+        <button class="btn-primary" style="min-height:32px;padding:4px 12px" onclick="pdCombineSave()">Add combined line</button><button class="btn btn-sm" onclick="PD.bcomb=null;buildProjDetail()">Cancel</button>`
+      :`<span style="flex:1"></span><button class="btn-primary" style="min-height:32px;padding:4px 12px" onclick="pdAddToInvoice()">Add to invoice</button>
+        <button class="btn btn-sm" style="border-color:var(--green)" title="Bill these as one line at a flat amount" onclick="pdCombineStart()">Combine</button>
+        <button class="btn btn-sm" onclick="PD.bsel=new Set();buildProjDetail()">Clear</button>`}</div>`;
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px">
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
-      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${rows.length} cost${rows.length===1?"":"s"}${showBill&&blFee().pct?` · builder fee ${blFee().pct}%`:""}</span></div>
-    <div style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${hasH?th("Hours",1):""}${showBill?th("Billing",1)+th("Total",1):""}</tr></thead><tbody>${body}
-      <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="3" style="padding:8px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${hasH?td(`<b>${T("hours").toFixed(2)}</b>`,1):""}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1):""}</tr></tbody></table></div>
+      <span style="margin-left:auto;font-size:13px;color:var(--text2)">${rows.length} cost${rows.length===1?"":"s"}${showBill?` · ${rows.filter(r=>r.billed).length} billed`:""}${showBill&&blFee().pct?` · builder fee ${blFee().pct}%`:""}</span></div>${pend}${bar}
+    <div style="overflow-x:auto;max-height:72vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${showBill?`<th style="width:34px"></th>`:""}${th("Cost code")}${th("Date")}${th("What")}${th("Spent",1)}${hasH?th("Hours",1):""}${showBill?th("Billing",1)+th("Total",1):""}</tr></thead><tbody>${body}
+      <tr style="background:var(--bg2);border-top:2px solid var(--border)"><td colspan="${showBill?4:3}" style="padding:8px 10px"><b>Total</b></td>${td(`<b>${fmt(T("spent"),2)}</b>`,1)}${hasH?td(`<b>${T("hours").toFixed(2)}</b>`,1):""}${showBill?td(`<b>${fmt(T("billing"),2)}</b>`,1)+td(`<b>${fmt(T("total"),2)}</b>`,1):""}</tr></tbody></table></div>
     <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${showBill?"":"Sorted by cost code so you can see what each draw is against. "}Every cost on this home: QuickBooks bills, checks and card charges, crew hours, and approved BuildTrack invoices QuickBooks doesn't have yet.${showBill?" Billing is what we'd charge the customer (cost, or hours × the person's rate). Total adds the builder fee. Make the invoice on the Customer invoices tab.":""}</p>`;}
+// Billing tab actions. "Add to invoice" puts the checked costs on the next invoice (Customer invoices tab);
+// "Combine" makes one line at a flat amount that covers all of them.
+function pdSelRows(){const D=PD.data;return pdCostRows(D,[],true).filter(r=>r.id&&PD.bsel.has(r.id));}
+function pdAddToInvoice(){const rows=pdSelRows(),ok=rows.filter(r=>!r.held),held=rows.filter(r=>r.held);
+  ok.forEach(r=>BL.pick.add(r.id));PD.bsel=new Set();
+  BL.msg=held.length?`${ok.length} added. ${held.length} couldn't go on at cost (${[...new Set(held.map(r=>r.held==="rate"?"no billing rate":r.held==="set"?"set price":r.held))].join(", ")}). Use Combine for those.`:`${ok.length} added to the invoice.`;
+  PD.tab="bill";BL.view="tobill";buildProjDetail();}
+function pdCombineStart(){const rows=pdSelRows();if(!rows.length)return;
+  const codes=[...new Set(rows.map(r=>r.code).filter(Boolean))],name=codes.length===1?(DB.codes.find(c=>c.id===codes[0])?.name||"Combined"):"Combined";
+  PD.bcomb={d:name+" (flat rate)",a:rows.reduce((t,r)=>t+(r.billing!=null?num(r.billing):num(r.spent)),0),code:codes.length===1?codes[0]:null};buildProjDetail();
+  setTimeout(()=>document.getElementById("pd-cb-amt")?.select(),30);}
+function pdCombineSave(){const rows=pdSelRows(),d=(document.getElementById("pd-cb-desc")?.value||"").trim(),a=Number(String(document.getElementById("pd-cb-amt")?.value||"").replace(/[$,\s]/g,""));
+  if(!d)return uiAlert("Give the line a description, like \"Plumbing (flat rate)\".");if(!Number.isFinite(a))return uiAlert("Enter the amount to bill.");
+  BL.combine.push({description:d,amount:Math.round(a*100)/100,code:PD.bcomb?.code||null,ids:rows.map(r=>r.id)});rows.forEach(r=>BL.pick.delete(r.id));
+  PD.bsel=new Set();PD.bcomb=null;BL.msg=`Added "${d}" for ${fmt(a,2)}. It goes on the next invoice from the Customer invoices tab.`;buildProjDetail();}
 function pdReadyHTML(jobId){
   const D=PD.data,rows=[...(D.work?.values()||[])].filter(r=>num(r.ready_amount)>0||r.over_drawn),can=VIEWER.isOps||VIEWER.role==="accounting";
   const pick=DR.pick[jobId]||(DR.pick[jobId]={}),sel=rows.filter(r=>num(r.ready_amount)>0&&pick[r.cost_code_id]!==false),selAmt=sel.reduce((t,r)=>t+num(r.ready_amount),0);

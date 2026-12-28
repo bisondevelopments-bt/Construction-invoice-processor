@@ -1978,6 +1978,7 @@ create table if not exists public.bt_cust_invoice_lines (
   amount        numeric(12,2) not null,
   live          boolean not null default true              -- false once the invoice is voided
 );
+alter table public.bt_cust_invoice_lines add column if not exists part_of uuid references public.bt_cust_invoice_lines (id) on delete cascade; -- folded into a combined line
 create unique index if not exists bt_cil_once_idx on public.bt_cust_invoice_lines (cost_id) where live and cost_id is not null; -- a cost is billed once
 create index if not exists bt_cil_job_idx on public.bt_cust_invoice_lines (job_id);
 alter table public.bt_ap_settings add column if not exists bill_costs_at timestamptz;
@@ -2057,6 +2058,28 @@ begin
     v_sort := v_sort + 1; v_sub := v_sub + v_amt; v_base := v_base + v_amt;
     insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_code_id, description, amount)
     values (v_id, v_job, v_sort, 'set', v_code, (select name from public.bt_cost_codes where id = v_code), v_amt);
+  end loop;
+
+  -- Combined: several costs billed as one line at a flat amount (e.g. all the plumbing at a set price).
+  -- The costs go on as zero-amount lines tied to that line (part_of), so they count as billed and aren't shown twice.
+  for x in select * from jsonb_array_elements(coalesce(p->'combine', '[]'::jsonb)) loop
+    declare v_parent uuid; v_n int := 0;
+    begin
+      v_amt := round((x->>'amount')::numeric, 2);
+      if v_amt is null then raise exception 'Enter the amount for "%".', x->>'description'; end if;
+      v_sort := v_sort + 1; v_sub := v_sub + v_amt; if coalesce((x->>'fee')::boolean, true) then v_base := v_base + v_amt; end if;
+      insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_code_id, description, amount)
+      values (v_id, v_job, v_sort, 'other', nullif(x->>'cost_code_id', ''), coalesce(nullif(btrim(x->>'description'), ''), 'Combined'), v_amt)
+      returning id into v_parent;
+      for r in select c.* from public.bt_bill_costs c where c.job_id = v_job and c.id in (select jsonb_array_elements_text(coalesce(x->'cost_ids', '[]'::jsonb))) for update of c loop
+        if r.gone or r.skip then raise exception '"%" on % is left off invoices. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
+        if exists (select 1 from public.bt_cust_invoice_lines l where l.live and l.cost_id = r.id) then raise exception '"%" on % is already on an invoice. Refresh the page.', coalesce(r.name, r.item, 'A cost'), r.txn_date; end if;
+        v_n := v_n + 1;
+        insert into public.bt_cust_invoice_lines (invoice_id, job_id, sort, kind, cost_id, cost_code_id, person, description, hours, amount, part_of)
+        values (v_id, v_job, v_sort, r.kind, r.id, r.cost_code_id, case when r.kind = 'hours' then r.name end, 'Included in ' || coalesce(nullif(btrim(x->>'description'), ''), 'Combined'), r.hours, 0, v_parent);
+      end loop;
+      if v_n <> (select count(distinct e) from jsonb_array_elements_text(coalesce(x->'cost_ids', '[]'::jsonb)) e) then raise exception 'Some of those costs changed. Refresh the page and try again.'; end if;
+    end;
   end loop;
 
   for x in select * from jsonb_array_elements(coalesce(p->'other', '[]'::jsonb)) loop

@@ -43,7 +43,7 @@ export async function checkInvoice(id: string) {
 }
 export async function pushInvoice(id: string, personId: string, number: string) {
   const { c, sb, inv, customer, job } = await load(id);
-  const lines = must(await sb.from("bt_cust_invoice_lines").select("*").eq("invoice_id", id).order("sort").order("id"));
+  const lines = must(await sb.from("bt_cust_invoice_lines").select("*").eq("invoice_id", id).order("sort").order("id")).filter((l: any) => !l.part_of); // costs folded into a combined line aren't sent
   const item = (await all(c, "Item", "Name = 'Construction'")).find((x: any) => x.Active !== false && x.Type === "Service");
   if (!item) throw new Error('QuickBooks has no "Construction" service item to put the lines on.');
   if (number && number !== inv.number) {
