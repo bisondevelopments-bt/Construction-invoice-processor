@@ -1,0 +1,127 @@
+code,name,category_code,category,done_when
+1001,Permits,1000,Permits & Fees,p1-pre-build
+1101,Blueprints,1100,Architectural & Engineering,p1-pre-build
+1102,Site Plans & Surveys,1100,Architectural & Engineering,p1-pre-build
+1201,Dumpsters,1200,Preliminary Setup,
+1202,Portable Toilets,1200,Preliminary Setup,
+1203,Job Specific Insurance,1200,Preliminary Setup,
+1204,Fuel,1200,Preliminary Setup,
+1205,Temporary Utility Bills,1200,Preliminary Setup,
+2001,Footers Material,2000,Footing & Foundation,p2-install-footers
+2002,Footers Labor,2000,Footing & Foundation,p2-install-footers
+2003,Concrete Blocks Material,2000,Footing & Foundation,p2-install-block
+2004,Concrete Block Labor,2000,Footing & Foundation,p2-install-block
+2005,Waterproofing/Crawlspace Prep,2000,Footing & Foundation,p2-install-block
+2006,Fill Piers,2000,Footing & Foundation,p2-install-block;m3-install-piers
+2007,Retainer Wall Install,2000,Footing & Foundation,
+2101,Preliminary Site Grading - Machine,2100,Site Work,p2-site-prep-excavation;m3-bush-hog-site
+2102,Preliminary Site Grading - Manual,2100,Site Work,p2-site-prep-excavation;m3-bush-hog-site
+2104,Finish Grading - Machine,2100,Site Work,p5-exterior-final;m5-final-grade
+2105,Finish Grading - Manual,2100,Site Work,p5-exterior-final;m5-final-grade
+2107,Installing Culvert,2100,Site Work,p2-site-prep-excavation
+2108,Driveway Materials,2100,Site Work,p2-site-prep-excavation
+2109,Driveway Labor - Machine,2100,Site Work,p2-site-prep-excavation
+2110,Driveway Labor - Manual,2100,Site Work,p2-site-prep-excavation
+2112,Asphalt,2100,Site Work,p5-exterior-final
+2113,Demolition,2100,Site Work,p2-site-prep-excavation
+2115,Rough Grading - Machine,2100,Site Work,p2-site-prep-excavation
+2116,Rough Grading - Manual,2100,Site Work,p2-site-prep-excavation
+2201,Structural Slab Material,2200,Concrete,p2-pour-slab
+2202,Structural Slab Labor,2200,Concrete,p2-pour-slab
+2203,Concrete Patio/HVAC Slab Material,2200,Concrete,p3-additional-concrete
+2204,Concrete Patio/HVAC Slab Labor,2200,Concrete,p3-additional-concrete
+2205,Garage/Carport Slab Material,2200,Concrete,p2-pour-slab
+2206,Garage/Carport Slab Labor,2200,Concrete,p2-pour-slab
+2210,Sidewalks Material,2200,Concrete,p3-additional-concrete
+2211,Sidewalks Labor,2200,Concrete,p3-additional-concrete
+2301,Temporary Electric,2300,Utility Connections,p1-pre-build
+2302,Water Tap Fee,2300,Utility Connections,p1-pre-build
+2303,Run Water Line,2300,Utility Connections,p3-water-line;m3-run-water-line
+2304,Install Septic System/Interceptor Drains,2300,Utility Connections,p2-install-septic;m3-install-septic-system;m4-connect-septic
+2306,Sewer Fees,2300,Utility Connections,p1-pre-build
+2307,Sewer Lines - Excavation & Labor,2300,Utility Connections,p2-install-sewer-line;m4-connect-sewer
+2308,NES Fees (Pole Sets),2300,Utility Connections,p1-pre-build;m3-run-electric-line
+2309,Gas Service,2300,Utility Connections,p3-gas-rough-in
+2310,Other Utility Connections,2300,Utility Connections,
+3001,Steel,3000,Steel,p3-framing
+3101,Framing Material,3100,Framing,p3-lumber-package;p3-framing
+3102,Framing Labor,3100,Framing,p3-framing
+3104,Windows,3100,Framing,p3-window-package-doors
+3106,Exterior/Garage Doors,3100,Framing,p3-window-package-doors;p4-garage-door
+3110,Deck Material,3100,Framing,p3-deck-lumber-package;p3-install-decks;m4-build-decks
+3111,Deck Labor,3100,Framing,p3-install-decks;m4-build-decks
+3201,Roofing Material,3200,Roofing,p3-roofing
+3202,Roofing Labor,3200,Roofing,p3-roofing
+3301,Plumbing Labor,3300,Plumbing,p2-plumbing-under-slab-rough-in;p3-plumbing-rough-in;p4-plumbing-trim-out;m4-connect-plumbing
+3302,Tubs/Shower Kit,3300,Plumbing,p3-plumbing-rough-in
+3303,Toilets/Water Heater,3300,Plumbing,p4-plumbing-trim-out
+3304,Plumbing Package,3300,Plumbing,p3-plumbing-rough-in;p4-plumbing-trim-out
+3401,Electrical Install,3400,Electrical,p3-electrical-rough-in;p4-electrical-trim-out;p4-electrical-state-final;m4-connect-electric
+3403,Lighting Package,3400,Electrical,p4-electrical-trim-out
+3501,HVAC Material,3500,HVAC,p3-hvac-rough-in;p4-hvac-trim-out;m4-install-hvac
+3502,HVAC Labor,3500,HVAC,p3-hvac-rough-in;p4-hvac-trim-out;p4-hvac-state-final;m4-install-hvac
+3601,Fireplace Material,3600,Fireplace,p4-fireplace
+3602,Fireplace Labor,3600,Fireplace,p4-fireplace
+3604,Masonry Material,3600,Fireplace,p3-siding
+3605,Masonry Labor,3600,Fireplace,p3-siding
+4101,Insulation Material,4100,Insulation,p3-insulation;p4-insulation-trimout
+4103,Insulation Labor,4100,Insulation,p3-insulation;p4-insulation-trimout
+4201,Drywall Material,4200,Drywall,p4-drywall
+4202,Drywall Labor - Hang & Finish,4200,Drywall,p4-drywall
+4301,Interior Painting Material,4300,Interior Paint,p4-paint-rough-in;p4-paint-trim-out
+4302,Interior Painting Labor,4300,Interior Paint,p4-paint-rough-in;p4-paint-trim-out
+4401,Cabinets,4400,Cabinet Specifications,p4-cabinets
+4402,Countertops,4400,Cabinet Specifications,p4-cabinets
+4403,Vanities,4400,Cabinet Specifications,p4-cabinets
+4601,Door/Trim Package,4600,Interior Trim,p4-door-trim;m4-interior-trim-out
+4602,Door/Trim Installation,4600,Interior Trim,p4-door-trim;m4-interior-trim-out
+4606,Baluster Railing Material,4600,Interior Trim,p4-door-trim
+4607,Baluster Railing Labor,4600,Interior Trim,p4-door-trim
+4609,Specialty Trim,4600,Interior Trim,p4-door-trim
+4701,Flooring Material,4700,Flooring,p4-floors
+4702,Flooring Labor,4700,Flooring,p4-floors
+4705,Flooring Subcontractor,4700,Flooring,p4-floors
+4801,Tile Material,4800,Tile,p4-tile
+4802,Tile Labor,4800,Tile,p4-tile
+4901,Shower Glass Doors,4900,Bathroom Shower Glass,p4-punchout
+4911,Closet Shelving Material,4910,Closet Shelving & Hardware,p4-punchout
+4912,Punchout Material,4910,Closet Shelving & Hardware,p4-punchout
+4913,Punchout Labor,4910,Closet Shelving & Hardware,p4-punchout
+4921,Appliance Package,4920,Appliances,p4-appliances
+4922,Appliances Installation,4920,Appliances,p4-appliances
+5101,Siding,5100,Exterior Trim,p3-siding;m4-tie-in-siding
+5102,Brick/Stone Material (Sand/Cement/Etc),5100,Exterior Trim,p3-siding
+5103,Brick/Stone Labor,5100,Exterior Trim,p3-siding
+5106,Shutters,5100,Exterior Trim,p3-siding
+5107,Gutters,5100,Exterior Trim,p3-gutters;m4-install-gutters
+5201,Exterior Paint/Stain Material,5200,Exterior Paint/Stain,p4-paint-trim-out
+5202,Exterior Paint/Stain Labor,5200,Exterior Paint/Stain,p4-paint-trim-out
+6101,Landscaping Material,6100,Landscaping,p5-exterior-final;m4-install-landscaping
+6102,Landscaping Installation,6100,Landscaping,p5-exterior-final;m4-install-landscaping
+6103,Mailboxes/Exterior Misc.,6100,Landscaping,p5-exterior-final
+6201,Construction Cleanup,6200,Cleaning,
+6203,Cleaning - Final,6200,Cleaning,p5-final-clean;m5-final-clean
+6301,Termite Protection,6300,Pest Control,p5-close-out;m5-close-out
+6302,Pest Control,6300,Pest Control,
+6401,Fences Materials,6400,Fences,
+6402,Fences Labor,6400,Fences,
+7001,General Labor,7000,Overhead Costs,
+7006,Management,7000,Overhead Costs,
+7003,Equipment Rental,7000,Overhead Costs,
+7004,Drive Time,7000,Overhead Costs,
+7005,Meeting Time,7000,Overhead Costs,
+7007,Code Not Found,7000,Overhead Costs,
+7008,Reinvestment,7000,Overhead Costs,
+7009,PTO,7000,Overhead Costs,
+7010,Withheld Taxes,7000,Overhead Costs,
+7011,Interest Payment,7000,Overhead Costs,
+7012,Overhead Insurance,7000,Overhead Costs,
+7013,Workman's Comp,7000,Overhead Costs,
+7014,Auto/Equipment Maintenance,7000,Overhead Costs,
+7015,Storage,7000,Overhead Costs,
+7016,Subscriptions,7000,Overhead Costs,
+7017,Dues/Professional Fees,7000,Overhead Costs,
+7018,Office Rental,7000,Overhead Costs,
+7019,Phone/Internet Bills,7000,Overhead Costs,
+7020,Meals and Entertainment,7000,Overhead Costs,
+7021,Advertising/Marketing,7000,Overhead Costs,

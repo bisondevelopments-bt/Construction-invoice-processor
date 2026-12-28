@@ -21,6 +21,19 @@ Bison Developments' job-cost app: budgets, invoices, the invoice queue, purchase
 | `.github/workflows/deploy.yml` | On every push to `main`: runs `bt.sql` on the hub, then publishes the site |
 | `construction-cost-tracker.html` | The old version (own Supabase + local Python server). Kept for reference only |
 
+## Setting this up for another company
+
+`company.json` holds the company's name, address, emails, people, colors, web address and time zone. It's the same file
+the Job Tracker uses. Every deploy runs `scripts/company.py`, which puts that information into the app, the signing
+pages, the emails and the database. For Bison it changes nothing.
+
+1. Set up the Job Tracker first, then copy this repo into the new company's GitHub account under the same name.
+2. Copy in the `company.json` you filled in for the Job Tracker.
+3. Replace `cost-codes.csv` with their list: `code, name, category_code, category, done_when`. `done_when` is optional:
+   the Job Tracker tasks that finish that code (such as `p3-framing`), split by semicolons. Bison's list is there as the
+   example. For Bison itself this file isn't used; its codes are kept in the app.
+4. Run `python3 scripts/company.py --check` to see what still needs a person, replace the icons, and deploy.
+
 ## Setup (once)
 
 In this repo's **Settings → Secrets and variables → Actions**, add the same values the Job Tracker repo uses:

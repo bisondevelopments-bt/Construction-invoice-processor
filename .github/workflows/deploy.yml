@@ -31,6 +31,8 @@ jobs:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Company information (from company.json)
+        run: python3 scripts/company.py
       - name: Run supabase/bt.sql on the hub
         run: |
           set -e
@@ -50,6 +52,8 @@ jobs:
       SUPABASE_YES: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Company information (from company.json)
+        run: python3 scripts/company.py
       - uses: supabase/setup-cli@v1
         with:
           version: 3.3.0
@@ -104,7 +108,7 @@ jobs:
           URL="${SUPABASE_URL%/}/functions/v1/bt-qbo-cron"
           SQL="create extension if not exists pg_net; create extension if not exists pg_cron;
             select cron.unschedule(jobid) from cron.job where jobname = 'bt-billpay-refresh';
-            select cron.schedule('bt-billpay-refresh', '30 12 * * 1-5',
+            select cron.schedule('bt-billpay-refresh', '$CO_BILL_PAY_CRON * * 1-5',
               \$\$select net.http_post(url := '$URL', headers := jsonb_build_object('x-bt-cron', '$KEY', 'Content-Type', 'application/json'), body := '{}'::jsonb, timeout_milliseconds := 120000)\$\$);
             select cron.unschedule(jobid) from cron.job where jobname = 'bt-billing-inbox';
             select cron.schedule('bt-billing-inbox', '*/15 * * * *',
@@ -123,6 +127,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Company information (from company.json)
+        run: python3 scripts/company.py
       - name: Build
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
