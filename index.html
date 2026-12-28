@@ -30,7 +30,7 @@
     --yellow:#F5B700;--yellow-soft:#FFF3C4;
     --blue:#2F5F8A;--green:#2E7D4F;--red:#B83227;--amber:#C98F00;
     --blue-bg:#DCE8F3;--blue-text:#2F5F8A;
-    --green-bg:#DDF0E3;--green-text:#2E7D4F;
+    --green-bg:#DDF0E3;--green-text:#2E7D4F;--row-pushed:var(--row-pushed);--row-sel:var(--row-sel);--row-sel-line:var(--row-sel-line);--row-dup:var(--row-dup);
     --red-bg:#F8DEDA;--red-text:#B83227;
     --amber-bg:#FFF3C4;--amber-text:#8A6400;
     --radius:6px;--radius-lg:8px;
@@ -46,7 +46,7 @@
     --yellow-soft:#3D3310;
     --blue:#79A8D4;--green:#5DBB84;--red:#E0685C;--amber:#F5B700;
     --blue-bg:#1C2D3D;--blue-text:#79A8D4;
-    --green-bg:#1C3527;--green-text:#5DBB84;
+    --green-bg:#1C3527;--green-text:#5DBB84;--row-pushed:#16301F;--row-sel:#1B2636;--row-sel-line:#3E5878;--row-dup:#33290F;
     --red-bg:#3D1F1C;--red-text:#E0685C;
     --amber-bg:#3D3310;--amber-text:#F5B700;
     --rail:#0E1317;color-scheme:dark}}
@@ -57,7 +57,7 @@
     --yellow-soft:#3D3310;
     --blue:#79A8D4;--green:#5DBB84;--red:#E0685C;--amber:#F5B700;
     --blue-bg:#1C2D3D;--blue-text:#79A8D4;
-    --green-bg:#1C3527;--green-text:#5DBB84;
+    --green-bg:#1C3527;--green-text:#5DBB84;--row-pushed:#16301F;--row-sel:#1B2636;--row-sel-line:#3E5878;--row-dup:#33290F;
     --red-bg:#3D1F1C;--red-text:#E0685C;
     --amber-bg:#3D3310;--amber-text:#F5B700;
     --rail:#0E1317;color-scheme:dark}
@@ -5875,14 +5875,14 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${nc}" style="padding:3px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700")+"<td></td>":""}</tr>`;};
   sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:#EAF6EC":r.id&&PD.bsel.has(r.id)?";background:#EEF3FA":dup.has(r)?";background:#FFF8E6":""}">${cell(r)}</tr>`;
+    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
     if(PD.dupOnly){const nx=sorted[sorted.indexOf(r)+1];if(!nx||dup.get(nx)!==dup.get(r))body+=`<tr><td colspan="20" style="padding:3px 8px 8px;text-align:right;font-size:12px"><button class="btn btn-sm" style="min-height:24px;margin:0" onclick="pdDismissDup('${esc(dup.get(r))}')">Not a duplicate</button></td></tr>`;}});flush();
   const dupN=new Set(dup.values()).size;
-  const dupBar=dupN?`<div class="alert" style="margin:0 12px 6px;padding:6px 10px;background:#FFF8E6;border:1px solid var(--amber);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><i class="ti ti-alert-triangle" style="color:var(--amber-text)"></i><span><b>${dupN} possible duplicate${dupN===1?"":"s"}</b>: same vendor, same day, same amount. Check QuickBooks before billing them.</span><button class="btn btn-sm" style="min-height:26px;margin:0 0 0 auto" onclick="PD.dupOnly=!PD.dupOnly;buildProjDetail()">${PD.dupOnly?"Show everything":"Show only these"}</button></div>`:"";
+  const dupBar=dupN?`<div class="alert" style="margin:0 12px 6px;padding:6px 10px;background:var(--row-dup);border:1px solid var(--amber);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><i class="ti ti-alert-triangle" style="color:var(--amber-text)"></i><span><b>${dupN} possible duplicate${dupN===1?"":"s"}</b>: same vendor, same day, same amount. Check QuickBooks before billing them.</span><button class="btn btn-sm" style="min-height:26px;margin:0 0 0 auto" onclick="PD.dupOnly=!PD.dupOnly;buildProjDetail()">${PD.dupOnly?"Show everything":"Show only these"}</button></div>`:"";
   let pend="";if(showBill){const {lines}=blLines(),s=blSums();pend=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 12px 6px;font-size:13px;color:var(--text2)">${BL.msg?`<span style="color:var(--green-text)">${esc(BL.msg)}</span>`:""}${lines.length?`<span><b style="color:var(--text)">Next invoice:</b> ${lines.length} line${lines.length===1?"":"s"} · ${fmt(s.total,2)} with the fee</span><button class="btn btn-sm" style="min-height:28px;margin:0" onclick="PD.tab='bill';BL.view='tobill';BL.msg='';buildProjDetail()">Open the invoice</button>`:`<span>Click <b>Push</b> to put a cost on the next invoice.</span>`}</div>`;}
   const sel=showBill?rows.filter(r=>r.id&&PD.bsel.has(r.id)):[],selAmt=sel.reduce((t,r)=>t+(r.billing!=null?num(r.billing):num(r.spent)),0);
   const B=D.bill,old=showBill?pdOldLines():[];
-  const bar=!sel.length?"":`<div style="position:sticky;top:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 12px 8px;padding:8px 12px;background:#EEF3FA;border:1.5px solid #8FA9CC;border-radius:10px">
+  const bar=!sel.length?"":`<div style="position:sticky;top:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 12px 8px;padding:8px 12px;background:var(--row-sel);border:1.5px solid var(--row-sel-line);border-radius:10px">
       <b>${sel.length} selected</b><span style="color:var(--text2)">${fmt(selAmt,2)}</span>
       ${PD.bcomb==="pick"?`<span style="flex:1"></span><button class="btn-primary" style="min-height:30px;padding:3px 12px;margin:0" onclick="pdCombineStart()">Combine into a new line</button><button class="btn btn-sm" ${old.length?"":"disabled title='No lines on this or earlier invoices yet'"} onclick="PD.bcomb='old';buildProjDetail()">Add to an existing line</button><button class="btn btn-sm" style="margin:0" onclick="PD.bcomb=null;buildProjDetail()">Cancel</button>`
       :PD.bcomb==="old"?`<select id="pd-cb-line" style="flex:1;min-width:240px;min-height:30px;font-size:13px">${old.map(o=>`<option value="${esc(o.v)}">${esc(o.l)}</option>`).join("")}</select><button class="btn-primary" style="min-height:30px;padding:3px 12px;margin:0" onclick="pdAttach()">Add to that line</button><button class="btn btn-sm" onclick="PD.bcomb='pick';buildProjDetail()">Back</button>`
