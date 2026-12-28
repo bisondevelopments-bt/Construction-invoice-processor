@@ -196,9 +196,15 @@ Deno.serve(async (req) => {
       }
       let d: Row = body.read && typeof body.read === "object" ? body.read : null;
       if (!d) { // the read didn't finish on the phone: read it now
-        const r = await readWithClaude(f, job?.name || null, codeLabels);
-        d = { vendor: r.vendor, number: r.receiptNumber, date: r.date, amount: r.totalAmount, line_items: r.lineItems, confidence: r.confidence, reason: r.reason,
-          cost_code_id: (codes || []).find((c: Row) => `${c.code} ${c.name}` === r.costCode)?.id || null };
+        // If Claude can't read it (key problem, outage), save the receipt anyway with what the person typed; the office checks it.
+        try {
+          const r = await readWithClaude(f, job?.name || null, codeLabels);
+          d = { vendor: r.vendor, number: r.receiptNumber, date: r.date, amount: r.totalAmount, line_items: r.lineItems, confidence: r.confidence, reason: r.reason,
+            cost_code_id: (codes || []).find((c: Row) => `${c.code} ${c.name}` === r.costCode)?.id || null };
+        } catch (e) {
+          console.error("receipt read failed", (e as Error).message);
+          d = { vendor: null, number: null, date: null, amount: null, line_items: [], confidence: "low", reason: "Claude couldn't read this receipt, so it was saved with what was typed on the phone. Check the store, total and date against the photo.", cost_code_id: null };
+        }
       }
       const ext = f.type === "application/pdf" ? "pdf" : (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
       const path = `bt/${crypto.randomUUID()}.${ext}`;
