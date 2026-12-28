@@ -2243,7 +2243,7 @@ function buildProjDetail(){
   const isCustom=!!(D.bill&&!D.bill.error&&D.bill.custom);
   let tabs=[["qb","Overview"],...(isCustom?[["costs","Billing"]]:[]),["all",`Expense Detail${D.tx&&D.tx.length?` (${D.tx.length})`:""}`],["pos",`POs (${D.pos.length})`],...(D.bill&&!D.bill.error&&D.bill.custom||D.cos.length?[["cos",`Change orders (${D.cos.length})`]]:[]),["draws",`Draws (${D.draws.length})${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?` · ${fmt(r)} ready`:"";})()}`]];
   // Custom homes: the Billing tab covers every expense, and they aren't drawn against, so no Expense Detail or Draws.
-  if(isCustom){tabs=tabs.filter(t=>t[0]!=="all"&&(t[0]!=="draws"||D.draws.length));if(PD.tab==="all"){PD.tab="costs";PD.costSort="code";}if(PD.tab==="draws"&&!D.draws.length)PD.tab="qb";}
+  if(isCustom){tabs=tabs.filter(t=>t[0]!=="all"&&t[0]!=="draws");if(PD.tab==="all"){PD.tab="costs";PD.costSort="code";}if(PD.tab==="draws")PD.tab="qb";}
   // (Hours tab removed: hours still feed customer billing.)
   if(D.bill&&(D.bill.custom||D.bill.invs?.length))tabs.push(["bill","Customer invoices"]);
   const th=(t,r)=>`<th style="padding:5px 8px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
