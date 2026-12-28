@@ -2619,6 +2619,7 @@ async function renderProjects(){
       const f={};(sm.data||[]).forEach(r=>{f[r.id]={budget:num(r.total_budget),bt:num(r.total_spent),qb:null};});
       (qb.data||[]).forEach(r=>{if(!r.job_id)return;(f[r.job_id]=f[r.job_id]||{budget:0,bt:0,qb:null}).qb=(f[r.job_id].qb||0)+num(r.amount);});
       projState.fin=f;}catch(_){projState.fin={};}
+    try{const r=await sb.rpc("bt_custom_jobs");projState.custom=new Set((r.data||[]).map(x=>typeof x==="string"?x:x.bt_custom_jobs));}catch(_){projState.custom=new Set();}
     buildProjects();
   }catch(e){
     m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${e.message}</div>`;
@@ -2631,6 +2632,10 @@ function buildProjects(){
   const editing=editingId?allProjects.find(p=>p.id===editingId):null;
   const activeCount=allProjects.filter(p=>p.status==="active").length;
   const completedCount=allProjects.filter(p=>p.status==="completed").length;
+  if(!projState.kind){try{projState.kind=localStorage.getItem("bt_proj_kind")||"all";}catch(_){projState.kind="all";}}
+  const cus=projState.custom||new Set(),isC=p=>cus.has(p.id),K=projState.kind;
+  const shown=allProjects.filter(p=>K==="all"||(K==="custom"?isC(p):!isC(p)));
+  const kBtn=(k,l,n)=>`<button class="btn btn-sm" style="${K===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="projState.kind='${k}';try{localStorage.setItem('bt_proj_kind','${k}')}catch(_){};buildProjects()">${l} <b style="margin-left:4px">${n}</b></button>`;
 
   m.innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
@@ -2642,6 +2647,7 @@ function buildProjects(){
   </div>
 
   ${error?`<div class="alert alert-err"><i class="ti ti-circle-x"></i>${error}</div>`:""}
+  <div style="display:flex;gap:6px;margin-bottom:12px">${kBtn("all","All",allProjects.length)}${kBtn("custom","Custom builds",allProjects.filter(isC).length)}${kBtn("spec","Specs",allProjects.filter(p=>!isC(p)).length)}</div>
 
   ${showForm?`
   <div class="card" style="margin-bottom:20px;border:1px solid var(--blue)">
@@ -2671,8 +2677,8 @@ function buildProjects(){
         <th>Home</th><th>Subdivision</th><th style="text-align:right">Budgeted</th><th style="text-align:right">Spent (QuickBooks)</th><th style="min-width:110px"></th><th>Status</th><th>PM</th>
       </tr></thead>
       <tbody>
-      ${allProjects.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">No homes yet. Homes are added in the Job Tracker.</td></tr>`
-      :allProjects.map(p=>{
+      ${shown.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">${allProjects.length?(K==="custom"?"No custom builds. A home is custom when its sale type is Custom in the Job Tracker.":"No spec homes."):"No homes yet. Homes are added in the Job Tracker."}</td></tr>`
+      :shown.map(p=>{
         const st=STATUSES.find(s=>s.v===p.status)||STATUSES[0];
         return`<tr style="cursor:pointer" onclick="projOpen('${p.id}')" title="See the breakdown">
           <td style="font-weight:600"><span style="border-bottom:1px dashed var(--border2)">${esc(p.address)}</span>${p.is_test?' <span class="pill pill-amber">Test</span>':""} <i class="ti ti-chevron-right" style="color:var(--text3);font-size:13px"></i></td>
