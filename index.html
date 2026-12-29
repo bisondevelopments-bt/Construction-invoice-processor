@@ -2500,6 +2500,35 @@ async function blToQb(id){
   }catch(e){BL.msg="Not sent. "+e.message;}
   BL.busy=false;await blReload();
 }
+// One invoice, laid out like the invoice, with the costs behind each line.
+function blInvOverview(i){const B=PD.data.bill,ls=B.lines.filter(l=>l.invoice_id===i.id&&!l.part_of).sort((a,b)=>(a.sort||0)-(b.sort||0)),j=PD.data.job||{};
+  const cost=id=>B.costs.find(c=>c.id===id),kids=l=>l.cost_id?[l]:B.lines.filter(x=>x.part_of===l.id);
+  const d=x=>x?new Date(x+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):"—";
+  PD.invOpenLine=PD.invOpenLine||new Set();
+  const row=l=>{const k=kids(l),open=PD.invOpenLine.has(l.id);
+    return`<tr style="border-bottom:1px solid var(--border);cursor:${k.length?"pointer":"default"}" ${k.length?`onclick="PD.invOpenLine.has('${l.id}')?PD.invOpenLine.delete('${l.id}'):PD.invOpenLine.add('${l.id}');buildProjDetail()"`:""}>
+      <td style="padding:7px 8px">${k.length?`<i class="ti ti-chevron-${open?"down":"right"}" style="color:var(--text3);margin-right:4px"></i>`:""}${esc(l.description||"")}${l.kind==="hours"&&l.hours?` <small style="color:var(--text2)">· ${blHrs(num(l.hours))} hrs at ${fmt(num(l.rate),2)}</small>`:""}${k.length>1||(k.length&&!l.cost_id)?` <small style="color:var(--text3)">· ${k.length} cost${k.length===1?"":"s"}</small>`:""}</td>
+      <td style="padding:7px 8px;text-align:right;white-space:nowrap">${fmt(num(l.amount),2)}</td></tr>`
+      +(open?k.map(x=>{const c=cost(x.cost_id)||{};return`<tr style="background:var(--bg2);font-size:12px;color:var(--text2)"><td style="padding:3px 8px 3px 34px">${c.txn_date?d(c.txn_date)+" · ":""}${esc(c.name||x.person||"")}${c.kind==="hours"?` · ${blHrs(num(c.hours))} hrs`:c.memo||c.item?` · ${esc(c.item||c.memo)}`:""}</td><td style="padding:3px 8px;text-align:right;white-space:nowrap">${c.kind==="hours"?"":fmt(num(c.amount),2)}</td></tr>`;}).join(""):"");};
+  const tr=(l,v,b)=>`<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;${b?"border-top:2px solid var(--text);margin-top:4px;padding-top:8px;font-size:17px":""}"><span style="color:${b?"var(--text)":"var(--text2)"}">${l}</span><b>${fmt(v,2)}</b></div>`;
+  return`<div style="padding:10px 12px"><button class="btn btn-sm" onclick="BL.open=null;buildProjDetail()"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All invoices</button></div>
+  <div style="max-width:880px;margin:0 auto 16px;padding:0 12px">
+   <div style="border:1px solid var(--border);border-radius:10px;padding:22px 24px;background:var(--bg,#fff)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:14px">
+      <div><div style="font-size:18px;font-weight:800">Bison Developments</div><div style="font-size:13px;color:var(--text2)">${esc(j.name||"")}</div></div>
+      <div style="text-align:right"><div style="font-size:24px;font-weight:800;letter-spacing:2px;color:var(--text2)">INVOICE</div><div style="font-size:14px"><b>#${esc(i.number)}</b></div></div></div>
+    <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px;font-size:13px">
+      <div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em">Bill to</div>${esc(i.customer_name||"—")}</div>
+      <div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em">Date</div>${d(i.inv_date)}</div>
+      <div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em">Due</div>${d(i.due_date)}</div></div>
+    <div style="margin-bottom:12px">${blInvAct(i)}</div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2)"><th style="text-align:left;padding:6px 8px">Description <small style="font-weight:400;color:var(--text3)">· click a line to see its costs</small></th><th style="text-align:right;padding:6px 8px">Amount</th></tr></thead><tbody>${ls.map(row).join("")}</tbody></table>
+    ${i.hide_amounts?`<p style="font-size:12px;color:var(--text2);margin:6px 0 0">The customer's copy shows only the total, not each line's amount.</p>`:""}
+    <div style="display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-top:16px">
+      <div style="flex:1;min-width:220px;font-size:13px;color:var(--text2);white-space:pre-wrap">${i.note?esc(i.note):""}</div>
+      <div style="width:300px;font-size:14px">${tr("Subtotal",num(i.subtotal))}${num(i.fee)?tr(`Builder fee (${num(i.fee_pct)}%)`,num(i.fee)):""}${tr("Total",num(i.total),1)}
+        <button class="btn btn-sm" style="width:100%;margin-top:10px" onclick="blPrint('${i.id}')"><i class="ti ti-printer" style="margin-right:4px"></i>Print / PDF</button></div></div>
+   </div></div>`;}
 function blInvAct(i){
   if(i.status==="void")return`<span class="pill pill-red">Void</span>`;
   const b=(l,f,p)=>`<button class="btn btn-sm" ${BL.busy?"disabled":""} style="${p?"background:var(--yellow);border-color:var(--yellow);color:#1D2733":""}" onclick="${f}">${l}</button>`,st=(l,s,p)=>b(l,`blStatus('${i.id}','${s}')`,p);
@@ -2599,10 +2628,11 @@ function blBillHTML(){
   const live=B.invs.filter(i=>i.status!=="void"),inv=live.reduce((t,i)=>t+num(i.total),0),paid=live.filter(i=>i.status==="paid").reduce((t,i)=>t+num(i.total),0);
   const open=costs.filter(c=>!blHold(c,bd)),openH=hrs.filter(c=>["","rate"].includes(blHold(c,bd)));
   let h=blTilesHTML()+`<div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px;border-bottom:1px solid var(--border)">${[["tobill","Next invoice"],["invs",`Invoices (${B.invs.length})`],["rates","Workers & rates"],["codes","Cost code rules"],["setup","Fee and customer"]].map(([k,l])=>`<button class="btn btn-sm" style="${BL.view===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="blView('${k}')">${l}</button>`).join("")}</div>`+blMsg();
-  if(BL.view==="invs"){
-    h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" aria-expanded="${o}" onclick="BL.open=${o?"null":`'${i.id}'`};buildProjDetail()"><i class="ti ti-chevron-${o?"down":"right"}" style="margin-right:4px"></i>${esc(i.number)}</button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
+  if(BL.view==="invs"&&BL.open&&B.invs.some(i=>i.id===BL.open)){h+=blInvOverview(B.invs.find(i=>i.id===BL.open));
+  }else if(BL.view==="invs"){
+    h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" title="Open the invoice" onclick="BL.open='${i.id}';buildProjDetail()">${esc(i.number)}<i class="ti ti-chevron-right" style="margin-left:4px"></i></button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
       ${blTd(blInvAct(i))}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
-      +(o?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
+      +(false?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
       :`<div style="padding:16px;color:var(--text2);font-size:13px">No invoices made here yet.</div>`;
   }else if(BL.view==="rates"){
     const seen=new Map(B.people.map(p=>[p.person_key,p]));B.costs.forEach(c=>{if(c.kind==="hours"&&c.name&&!seen.has(blKey(c.name)))seen.set(blKey(c.name),{person_key:blKey(c.name),name:c.name.trim(),rate:null});});
