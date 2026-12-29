@@ -202,8 +202,8 @@ async function refreshMe(){try{const j=await call({action:"me",test:TEST});S.hom
 // Charge account questions, one per screen, then the PO number to give at the counter.
 const FLOWS={
   material:{title:"Job material",steps:["homes","vendor","reason"]},
-  truck:{title:"Truck fuel",steps:["vendor"]},
-  equipment:{title:"Equipment fuel",steps:["vendor"]}};
+  truck:{title:"Truck fuel",steps:["vendor","reason"]},
+  equipment:{title:"Equipment fuel",steps:["vendor","reason"]}};
 function gpSteps(){return FLOWS[GP.flow].steps;}
 function gpStart(flow){Object.assign(GP,{on:true,flow,step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
 function gpBack(){GP.msg="";if(GP.made){GP.on=false;S.mode="";}else if(GP.step===0){GP.on=false;S.mode=GP.flow==="material"?"charge":"fuel";}else GP.step--;render();}
@@ -218,7 +218,8 @@ function gpNext(){GP.msg="";const k=gpSteps()[GP.step];
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  const reason=GP.flow==="truck"?"Truck fuel":GP.flow==="equipment"?"Equipment fuel":GP.reason;
+  // "What's it for" is required on every PO; fuel POs keep the fuel label in front of it.
+  const reason=GP.flow==="truck"?"Truck fuel: "+GP.reason.trim():GP.flow==="equipment"?"Equipment fuel: "+GP.reason.trim():GP.reason.trim();
   try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:"",charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
@@ -242,7 +243,7 @@ function gpHTML(){
       ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The bill will be split evenly between them.</p>`:""}
       <div class="sendbar" style="margin-top:auto">${err}${nav}</div></div>`;}
   if(k==="vendor")return GP.flow==="material"?field("Where are you buying it?","Home Depot"):field("Which gas station?","Pilot on Hwy 70");
-  if(k==="reason")return field("What's it for?","Porch railing lumber","So the office knows what the PO covers.");
+  if(k==="reason")return field("What's it for?",GP.flow==="truck"?"White F-250, job site runs":GP.flow==="equipment"?"Skid steer at Oak Knob":"Porch railing lumber",GP.flow==="material"?"So the office knows what the PO covers.":"Which truck or equipment, so the office knows what the fuel was for.");
   if(k==="truck")return field("Which truck?","White F-250");
   if(k==="equip")return field("What equipment?","Skid steer");
   return field("About how much?","$ 0.00","Your best guess.","decimal");
