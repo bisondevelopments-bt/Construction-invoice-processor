@@ -455,7 +455,7 @@ function showTab(tab){
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
   if(fieldMode()&&tab!=="field")tab="field";
-  if(pmMode()&&tab!=="invoice"){tab="invoice";invState.view="queue";}
+  if(pmMode()&&!["invoice","co","budget"].includes(tab)){tab="invoice";invState.view="queue";}
   document.getElementById("nav-"+tab)?.classList.add("active");
   const m=document.getElementById("main-content");
   m.style.animation="none";m.offsetHeight;m.style.animation="fadeIn .2s ease";
@@ -1957,7 +1957,7 @@ function bgEdit(){
   const own=VIEWER.isOps||VIEWER.role==="accounting"||(!!BG.uid&&b.created_by===BG.uid);
   document.getElementById("main-content").innerHTML=`
   <button class="btn btn-sm" onclick="renderBudgets()" style="margin-bottom:12px"><i class="ti ti-arrow-left"></i> Budgets</button>
-  ${BG.msg?`<div class="alert alert-ok" style="margin-bottom:12px"><i class="ti ti-circle-check"></i><div style="flex:1">${esc(BG.msg)}</div>${b.used_job_id?`<button class="btn btn-sm" onclick="bgHome('${esc(b.used_job_id)}')">Open the home</button>`:""}</div>`:""}
+  ${BG.msg?`<div class="alert alert-ok" style="margin-bottom:12px"><i class="ti ti-circle-check"></i><div style="flex:1">${esc(BG.msg)}</div>${b.used_job_id&&!pmMode()?`<button class="btn btn-sm" onclick="bgHome('${esc(b.used_job_id)}')">Open the home</button>`:""}</div>`:""}
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
     <div style="flex:1;min-width:220px"><label class="lbl" for="bg-name">Budget</label><input id="bg-name" maxlength="120" value="${esc(b.name)}" style="font-weight:700" onchange="const v=this.value.trim();if(v)bgSave({name:v});else this.value=bgCur().name"></div>
     <div style="width:160px"><label class="lbl" for="bg-type">Home type</label><select id="bg-type" onchange="bgSave({home_type:this.value});BG.homes=bgPickHomes(this.value);bgEdit()">${b.home_type?"":`<option value="">Choose…</option>`}${Object.entries(BG_TYPE).map(([v,l])=>`<option value="${v}"${b.home_type===v?" selected":""}>${l}</option>`).join("")}</select></div>
@@ -1981,7 +1981,7 @@ function bgHome(id){showTab("projects");projOpen(id);}
 async function bgUse({budget="",job=""}){
   if(!BG.list.length||job)try{await bgLoad();}catch(e){uiAlert("Couldn't load budgets: "+e.message);return;}
   if(!BG.list.length){if(await uiDialog("No saved budgets yet. Build one in Budgets first.",{ok:"Go to Budgets",cancel:"Cancel"})){BG.mode="list";showTab("budget");}return;}
-  const mine=DB.projects.filter(p=>VIEWER.isOps||VIEWER.role==="accounting"||STORE.projects.get(p.id)?.pm_id===VIEWER.id);
+  const mine=DB.projects.filter(p=>pmMode()?STORE.projects.get(p.id)?.pm_id===pmId():VIEWER.isOps||STORE.projects.get(p.id)?.pm_id===VIEWER.id);
   const w=bgDialog(`<h2 style="font-size:18px;margin-bottom:12px">Put a budget on a home</h2>
     <div class="fw"><label class="lbl" for="bg-ub">Budget</label><select id="bg-ub"><option value="">Choose…</option>${BG.list.map(b=>`<option value="${b.id}"${b.id===budget?" selected":""}>${esc(b.name)} · ${fmt(bgSum(b))}</option>`).join("")}</select></div>
     <div class="fw"><label class="lbl" for="bg-uj">Home</label><select id="bg-uj"><option value="">Choose…</option>${homeOpts(mine,job)}</select></div><div id="bg-un"></div>`,
@@ -5314,7 +5314,8 @@ function fieldMode(){return VIEWER.role==="field_supervisor";}
 // Opened from the Job Tracker (?view=pm): a project manager sees only the invoices for their own homes, to approve.
 function pmMode(){
   const qp=new URLSearchParams(location.search);
-  try{if(qp.get("view")==="pm"||qp.get("view")==="co")sessionStorage.setItem("bt-pm",qp.get("as")||"me");if(qp.get("view")==="queue")sessionStorage.removeItem("bt-pm");}catch(_){}
+  try{if(qp.get("view")==="pm"||qp.get("view")==="co")sessionStorage.setItem("bt-pm",qp.get("as")||"me");if(qp.get("view")==="queue")sessionStorage.removeItem("bt-pm");
+    if(qp.get("view")==="budget"){if(VIEWER.role==="project_manager"||qp.get("as"))sessionStorage.setItem("bt-pm",qp.get("as")||"me");else sessionStorage.removeItem("bt-pm");}}catch(_){}
   let v="";try{v=sessionStorage.getItem("bt-pm")||"";}catch(_){v=["pm","co"].includes(qp.get("view"))?(qp.get("as")||"me"):"";}
   if(!v)return false;
   if(VIEWER.role==="project_manager")return true;
@@ -5331,6 +5332,7 @@ function applyRoleNav(){
     rail.innerHTML=`<div class="sub">Project manager</div>
     <button class="nav-btn active" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoices to approve</button>
     <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change orders</button>
+    <button class="nav-btn" id="nav-budget" onclick="BG.mode='list';showTab('budget')"><i class="ti ti-table-import"></i>Budgets</button>
     <a class="nav-btn" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" style="text-decoration:none" onclick="try{sessionStorage.removeItem('bt-pm')}catch(_){}"><i class="ti ti-arrow-left"></i>Back to Job Tracker</a>`;
     return;
   }
@@ -7025,6 +7027,7 @@ async function vnAddPayee(name,kind){
   }else if(qp.get("view")==="co"){const nj=qp.get("new");history.replaceState(null,"",location.pathname);coState.viewMode="signed";showTab("co");
     // From the Job Tracker's + → Change order: open the window for that home
     if(nj)Promise.resolve(renderCO()).then(()=>{coNew();if(CO.jobs.has(nj)||DB.projects.some(p=>p.id===nj))coSetHome(nj);});
+  }else if(qp.get("view")==="budget"&&!fieldMode()){history.replaceState(null,"",location.pathname);BG.mode="list";showTab("budget");
   }else if(pmMode()){qState.filter="mine";showTab("invoice");}
   else showTab(fieldMode()?"field":"dashboard");
 })();
