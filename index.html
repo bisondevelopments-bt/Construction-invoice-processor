@@ -5904,11 +5904,14 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   // Lines stay with the open work until their invoice is in QuickBooks; only then do they drop to "Invoiced".
   const stage=r=>!showBill?0:r.billed&&r.inQb?2:0;
   // By date, costs on the same customer invoice stay together, placed by that invoice's newest cost.
-  const gMax=new Map();rows.forEach(r=>{if(r.invId&&String(r.date||"")>String(gMax.get(r.invId)||""))gMax.set(r.invId,r.date);});
-  const gDate=r=>r.invId?gMax.get(r.invId):r.date;
+  // A possible duplicate of an invoiced cost sits right beside it, in that invoice's batch.
+  const twin=new Map();rows.forEach(r=>{if(!r.billed&&dup.has(r)){const o=rows.find(x=>x!==r&&x.invId&&dup.get(x)===dup.get(r));if(o)twin.set(r,o.invId);}});
+  const gid=r=>r.invId||twin.get(r)||"";
+  const gMax=new Map();rows.forEach(r=>{const g=gid(r);if(g&&String(r.date||"")>String(gMax.get(g)||""))gMax.set(g,r.date);});
+  const gDate=r=>gid(r)?gMax.get(gid(r)):r.date;
   const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?!r.billed:!!r.billed);
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
-    :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(a.invId||"").localeCompare(String(b.invId||"")):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
+    :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(gid(a)).localeCompare(String(gid(b))):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
@@ -5934,8 +5937,8 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     let lastInv=null;const hdr=t=>`<tr><td colspan="20" style="padding:10px 10px 4px;font-size:12px;font-weight:700;color:var(--text2);background:var(--bg);border-bottom:1px solid var(--border)">${t}</td></tr>`;
   sorted.forEach(r=>{if(showBill&&!PD.dupOnly){const st=stage(r);
       if(st===0&&lastStage!==0&&sorted.some(x=>stage(x)===2)){flush();sub=null;last=undefined;body+=hdr(`Not invoiced yet · ${sorted.filter(x=>stage(x)===0).length}`);}
-      if(st===0&&!byCode&&r.invId&&r.invId!==lastInv){lastInv=r.invId;const g=sorted.filter(x=>x.invId===r.invId);body+=`<tr><td colspan="20" style="padding:6px 10px 2px;font-size:12px;font-weight:700;color:var(--amber-text);background:var(--bg)">On invoice #${esc(r.billed)} (${r.invSt==="draft"?"draft":"not in QuickBooks yet"}) · ${g.length} line${g.length===1?"":"s"}</td></tr>`;}
-      else if(st===0&&!r.invId&&lastInv&&!byCode){lastInv=null;body+=`<tr><td colspan="20" style="padding:2px;background:var(--bg)"></td></tr>`;}
+      if(st===0&&!byCode&&gid(r)&&gid(r)!==lastInv){lastInv=gid(r);const g=sorted.filter(x=>x.invId===lastInv);const iv=PD.data.bill.invs.find(i=>i.id===lastInv)||{};body+=`<tr><td colspan="20" style="padding:6px 10px 2px;font-size:12px;font-weight:700;color:var(--amber-text);background:var(--bg)">On invoice #${esc(iv.number||"")} (${iv.status==="draft"?"draft":"not in QuickBooks yet"}) · ${g.length} line${g.length===1?"":"s"}</td></tr>`;}
+      else if(st===0&&!gid(r)&&lastInv&&!byCode){lastInv=null;body+=`<tr><td colspan="20" style="padding:2px;background:var(--bg)"></td></tr>`;}
       if(st===2&&r.invId!==lastInv){flush();sub=null;last=undefined;lastInv=r.invId;const g=sorted.filter(x=>stage(x)===2&&x.invId===r.invId),inv=PD.data.bill.invs.find(i=>i.id===r.invId);
         body+=hdr(`<i class="ti ti-lock" style="margin-right:4px"></i>Invoiced ${r.invDate?new Date(r.invDate+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):""} on invoice #${esc(r.billed)} · ${g.length} line${g.length===1?"":"s"}${inv?` · ${fmt(num(inv.total),2)}`:""}`);}
       lastStage=st;}
