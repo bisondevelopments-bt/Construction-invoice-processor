@@ -450,6 +450,7 @@ let currentTab="dashboard";
 function showTab(tab){
   if(typeof vnClose==="function"&&vnState?.open)vnClose();
   try{CO.from=null}catch(_){}
+  try{poState.from=null}catch(_){}
   currentTab=tab;
   document.getElementById("rail")?.classList.remove("open");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.remove("active"));
@@ -2359,7 +2360,8 @@ function buildProjDetail(){
   const _sc=document.getElementById('pd-cost-scroll'),_st=_sc?_sc.scrollTop:0,_ws=[window.scrollY,m.scrollTop,document.scrollingElement?.scrollTop||0];requestAnimationFrame(()=>{const n=document.getElementById('pd-cost-scroll');if(n&&_st)n.scrollTop=_st;if(m.scrollTop!==_ws[1])m.scrollTop=_ws[1];if(window.scrollY!==_ws[0])window.scrollTo(0,_ws[0]);});
   // Billing and Customer invoices show the billing boxes (costs not invoiced, hours, invoiced, paid); every other tab shows budget / spent.
   const showBillTiles=!!(D.bill&&!D.bill.error&&D.bill.custom&&(PD.tab==="costs"||PD.tab==="bill"));
-  m.innerHTML=`
+  const flash=PD.flash;PD.flash=null;
+  m.innerHTML=`${flash?`<div class="alert ${String(flash).startsWith("!")?"alert-err":"alert-ok"}" style="margin-bottom:12px"><i class="ti ti-${String(flash).startsWith("!")?"alert-triangle":"circle-check"}"></i>${esc(String(flash).replace(/^!/,""))}</div>`:""}
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:16px">
     <div><button class="btn btn-sm" onclick="projBack()" style="margin-bottom:10px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button>
       <h1 style="font-size:22px;font-weight:700">${esc(j.name||"")}</h1>
@@ -2390,7 +2392,7 @@ const blHrs=n=>(Math.round(num(n)*100)/100).toLocaleString("en-US");
 const blR2=n=>Math.round((num(n)+Number.EPSILON)*100)/100;
 async function blAll(q){const out=[];for(let i=0;;i+=1000){const r=await q().range(i,i+999);if(r.error)throw new Error(r.error.message);out.push(...r.data);if(r.data.length<1000)return out;}}
 async function blLoad(id){
-  if(!VIEWER.isOps)return null;
+  if(!VIEWER.isOps&&!(VIEWER.role==="project_manager"&&STORE.projects?.get(String(id))?.pm_id===VIEWER.id))return null;
   try{
     const one=async q=>{const r=await q;if(r.error)throw new Error(r.error.message);return r.data;};
     const [costs,people,custom,home,rules,prices,invs,lines,set,jrates]=await Promise.all([
@@ -2485,16 +2487,22 @@ async function blMake(push){
     set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:d.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
   const sums=blSums();
-  if(push&&!await uiConfirm(`Approve this invoice for ${fmt(sums.total,2)} and push it to QuickBooks?\n\nNext you'll see which QuickBooks customer it goes to before anything is sent.`,false))return;
+  if(push===2){const pm=PEOPLE.get(PD.data.job?.pm_id);if(!pm)return uiAlert("This home has no project manager. Set one in the Job Tracker first.");
+    if(!await uiConfirm(`Make this invoice as a draft and send a PDF of it to ${pm.name} to look over?\n\nIt goes to their Notifications in the Job Tracker and into the home's documents. ${pm.name} can approve it in BuildTrack.`,false))return;}
+  else if(push&&!await uiConfirm(`Approve this invoice for ${fmt(sums.total,2)} and push it to QuickBooks?\n\nNext you'll see which QuickBooks customer it goes to before anything is sent.`,false))return;
   BL.busy=true;let newId=null;
   try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));newId=r.data;BL.form=null;BL.set={};B.home.draft={};BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
   catch(e){uiAlert(e.message);}
   BL.busy=false;
+  if(push===2&&newId){try{BL.msg=(await blFn("review_send",{id:newId})).message;}catch(e){BL.msg="Invoice made as a draft, but it couldn't be sent to the PM: "+e.message;}return blReload();}
   if(push&&newId){const a=await sb.rpc("bt_cust_invoice_status",{p_id:newId,p_status:"approved"});
     if(a.error){BL.msg="Invoice made, but it couldn't be approved: "+a.error.message;return blReload();}
     await blReload();return blToQb(newId);}
   await blReload();
 }
+async function blReview(id){const pm=PEOPLE.get(PD.data.job?.pm_id);if(!pm)return uiAlert("This home has no project manager. Set one in the Job Tracker first.");
+  if(!await uiConfirm(`Send a PDF of this invoice to ${pm.name} to look over?`,false))return;
+  BL.busy=true;BL.msg="Sending…";buildProjDetail();try{BL.msg=(await blFn("review_send",{id})).message;}catch(e){BL.msg="Not sent. "+e.message;}BL.busy=false;blReload();}
 async function blStatus(id,s){
   const i=PD.data.bill.invs.find(x=>x.id===id);
   if(s==="void"&&!await uiConfirm("Void this invoice? Its costs and hours go back on the Not invoiced list."+(i.qb_invoice_id?" It's also in QuickBooks: void it there too.":"")))return buildProjDetail();
@@ -2544,7 +2552,10 @@ function blInvAct(i){
   if(i.status==="void")return`<span class="pill pill-red">Void</span>`;
   const b=(l,f,p)=>`<button class="btn btn-sm" ${BL.busy?"disabled":""} style="${p?"background:var(--yellow);border-color:var(--yellow);color:#1D2733":""}" onclick="${f}">${l}</button>`,st=(l,s,p)=>b(l,`blStatus('${i.id}','${s}')`,p);
   const row=(...x)=>`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.filter(Boolean).join("")}</div>`,qb=i.qb_invoice_id?`<span class="pill pill-blue">In QuickBooks</span>`:b("Send to QuickBooks",`blToQb('${i.id}')`,1);
-  if(i.status==="draft")return row(`<span class="pill pill-amber">Draft</span>`,VIEWER.role==="admin"?st("Approve","approved",1):`<small style="color:var(--text2)">Waiting for Operations to approve</small>`,st("Void","void"));
+  const isPm=PD.data?.job?.pm_id&&PD.data.job.pm_id===VIEWER.id,rv=i.review_sent_at?`<small style="display:block;margin-top:3px;color:var(--text2)">Sent to ${esc(PEOPLE.get(i.review_sent_to)?.name||"the PM")} to look over ${new Date(i.review_sent_at).toLocaleDateString([],{month:"short",day:"numeric"})}</small>`:"";
+  if(i.status==="draft")return row(`<span class="pill pill-amber">Draft</span>`,VIEWER.role==="admin"||isPm?st("Approve","approved",1):`<small style="color:var(--text2)">Waiting for Operations to approve</small>`,
+    (VIEWER.isOps||VIEWER.role==="accounting")?`<button class="btn btn-sm" ${BL.busy?"disabled":""} style="border:2px solid var(--yellow);background:transparent" onclick="blReview('${i.id}')">${i.review_sent_at?"Send again":"Send for approval"}</button>`:"",
+    (VIEWER.isOps||VIEWER.role==="accounting")?st("Void","void"):"")+rv;
   const who=PEOPLE.get(i.approved_by)?.name,ok=`<small style="display:block;margin-top:3px;color:var(--text2)">Approved${who?" by "+esc(who):""}</small>`;
   // Less-used actions go in one "More" menu so the row stays short (on a phone too).
   const more=(...o)=>`<select aria-label="More actions" ${BL.busy?"disabled":""} style="width:auto;min-height:32px;padding:2px 8px;font-size:13px" onchange="const v=this.value;this.value='';if(v)blStatus('${i.id}',v)"><option value="">More…</option>${o.filter(Boolean).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select>`;
@@ -2628,6 +2639,7 @@ function blInvoiceHTML(){
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0"><span style="color:var(--text2);display:flex;align-items:center;gap:6px">Builder fee <input aria-label="Builder fee percent" inputmode="decimal" value="${f.pct==null?"":f.pct}" placeholder="%" style="width:58px;min-height:26px;padding:2px 6px;font-size:13px;text-align:right${f.pct==null?";border-color:var(--amber)":""}" onfocus="this.select()" onchange="blSavePct(this.value)">%</span><b id="bl-t-fee">${fmt(s.fee,2)}</b></div>
         ${tr("Total",s.total,"bl-t-tot",1)}
         <button class="btn btn-sm" style="width:100%;margin-top:12px" onclick="blPreview()"><i class="ti ti-file-type-pdf" style="margin-right:4px"></i>View PDF</button>
+        ${VIEWER.isOps||VIEWER.role==="accounting"?`<button class="btn btn-sm" style="width:100%;margin-top:8px;border:2px solid var(--yellow);background:transparent" ${s.n?"":"disabled"} onclick="blMake(2)"><i class="ti ti-send" style="margin-right:4px"></i>Send for approval${PEOPLE.get(PD.data.job?.pm_id)?` to ${esc(PEOPLE.get(PD.data.job.pm_id).name)}`:""}</button>`:""}
         <button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.n?"":"disabled"} onclick="blMake(${VIEWER.role==="admin"?1:0})">${VIEWER.role==="admin"?"Approve and push to QuickBooks":"Make invoice for Operations to approve"}</button></div></div>
    </div></div>`;}
 function blStatsLine(){const B=PD.data.bill,bd=blBilled(),live=B.invs.filter(i=>i.status!=="void"),inv=live.reduce((t,i)=>t+num(i.total),0),paid=live.filter(i=>i.status==="paid").reduce((t,i)=>t+num(i.total),0);
@@ -3623,6 +3635,7 @@ async function coSave(send){
     CO.msg=!send?"Draft saved.":n?.sent?`Sent. Emailed ${pmName} the signing link (${n.to.join(", ")}). Once the PM signs, the customer gets theirs by email automatically.`
       :`!Sent, but couldn't email ${pmName}: ${n?.reason||"unknown problem"}. Use "PM signs on this device" or "Text PM the link".`;
     if(!send){CO.sel=null;}
+    if(CO.from){PD.flash=CO.msg;CO.busy=false;return coBackToProject();}
   }catch(err){CO.msg="!"+(err.message||err);}
   CO.busy=false;coRender();
 }
@@ -4926,7 +4939,7 @@ function renderPO(){
   ${poState.form?`<div class="card" style="margin-top:16px;border-color:var(--yellow)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
       <h2 style="font-size:22px">${poState.form.editId?`Edit ${esc(poState.form.po_number)} <span style="color:var(--text2);font-size:15px;font-weight:500">the PO number and home stay the same</span>`:`New purchase order <span style="color:var(--text2);font-size:15px;font-weight:500">gets the next ${esc((PO_KIND[poState.form.kind]||"Material").toLowerCase())} number for the home</span>`}</h2>
-      <button class="btn btn-sm" aria-label="Close" onclick="poState.form=null;renderPO()"><i class="ti ti-x"></i></button></div>
+      <button class="btn btn-sm" aria-label="Close" onclick="poClose()">${poState.from?`<i class="ti ti-arrow-left" style="margin-right:4px"></i>Back to the home`:`<i class="ti ti-x"></i>`}</button></div>
     ${poFormHTML(poState.form,"po")}
     <div style="display:flex;gap:8px;margin-top:4px"><button class="btn-primary" ${poState.busy?"disabled":""} onclick="poSave()">${poState.busy?"Saving…":poState.form.editId?"Save changes":"Create purchase order"}</button><button class="btn" onclick="poState.form=null;if(poState.attachBill){poState.attachBill=null;showTab('ap');}else renderPO()">Cancel</button></div>
   </div>`:""}
@@ -5008,6 +5021,7 @@ async function poSave(){
     if(poState.attachBill){const bid=poState.attachBill;poState.attachBill=null;poState.busy=false;
       try{await apSave([bid],{po_id:po.id});apState.msg=`Created ${po.po_number} and attached it to the bill.`;}catch(e){apState.msg="!Created "+po.po_number+" but couldn't attach it: "+e.message;}
       showTab("ap");return;}
+    if(poState.from){PD.flash=poState.msg;poState.busy=false;poState.msg="";return poBackToProject();}
   }
   catch(e){poState.msg="!"+e.message;}
   poState.busy=false;renderPO();
@@ -6094,7 +6108,10 @@ function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
   setTimeout(()=>document.getElementById("pd-dr-amt")?.focus(),50);}
 // The header button follows the tab: new change order / new PO for this home.
 function pdNewCO(){const job=PD.id;showTab("co");CO.from={job};setTimeout(()=>{coNew();CO.edit.job_id=job;coRender();},400);}
-function pdNewPO(){const job=PD.id;showTab("po");setTimeout(()=>{poState.home=job;poState.form={project_id:job,kind:'material',reason:'',vendor:'',cost_code_id:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO();},400);}
+function poBackToProject(){const job=poState.from;poState.from=null;poState.form=null;
+  showTab("projects");setTimeout(()=>{PD.id=job;PD.data=null;PD.tab="pos";PD.open={};PD.drawForm=null;renderProjDetail();},0);}
+function poClose(){if(poState.from)return poBackToProject();poState.form=null;renderPO();}
+function pdNewPO(){const job=PD.id;showTab("po");setTimeout(()=>{poState.from=job;poState.home=job;poState.form={project_id:job,kind:'material',reason:'',vendor:'',cost_code_id:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO();},400);}
 async function pdTestFill(){if(!await uiConfirm("Put test numbers on this test home?\n\nIt sets it as a custom build with a 20% builder fee, adds a budget on 10 cost codes, 16 sample costs (with a duplicate pair, a vendor credit and one with no cost code) and 4 crew hours lines. Running it again resets the test costs that aren't invoiced.",false))return;
   const {data,error}=await sb.rpc("bt_test_fill",{p_job:PD.id});if(error)return uiAlert(error.message);uiAlert(`Added ${data} test lines. Open the Billing tab to try it.`);projOpen(PD.id);}
 function pdStartInvoice(){PD.tab="bill";BL.view="tobill";BL.msg="";buildProjDetail();setTimeout(()=>document.getElementById("bl-make")?.scrollIntoView({block:"center",behavior:"smooth"}),80);}

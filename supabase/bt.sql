@@ -2011,6 +2011,15 @@ begin
     execute format('revoke insert, update, delete on public.%I from authenticated, anon', t);
     execute format('grant select on public.%I to authenticated', t);
   end loop;
+  -- A home's PM can read its billing and customer invoices (to look over and approve what's sent to them).
+  foreach t in array array['bt_bill_homes','bt_bill_job_rates','bt_bill_prices','bt_bill_costs','bt_cust_invoices','bt_cust_invoice_lines'] loop
+    execute format('drop policy if exists %I on public.%I', t || '_pm_read', t);
+    execute format('create policy %I on public.%I for select to authenticated using (exists (select 1 from public.jobs j where j.id = %I.job_id and j.pm_id = public.hub_person_id()))', t || '_pm_read', t, t);
+  end loop;
+  foreach t in array array['bt_bill_people','bt_bill_code_rules'] loop
+    execute format('drop policy if exists %I on public.%I', t || '_pm_read', t);
+    execute format('create policy %I on public.%I for select to authenticated using (coalesce(public.my_role(), '''') = ''project_manager'')', t || '_pm_read', t);
+  end loop;
 end $$;
 
 -- Make an invoice. p = {job_id, number?, inv_date, due_date?, customer_name?, note?, fee_pct, fee_on_hours,
@@ -2156,17 +2165,23 @@ alter table public.bt_cust_invoices add column if not exists qb_invoice_id text;
 alter table public.bt_cust_invoices add column if not exists qb_sending_at timestamptz;   -- being sent right now
 alter table public.bt_cust_invoices add column if not exists qb_sent_at    timestamptz;
 alter table public.bt_cust_invoices add column if not exists qb_sent_by    uuid;
+alter table public.bt_cust_invoices add column if not exists review_sent_at timestamptz;  -- sent to the home's PM to look over
+alter table public.bt_cust_invoices add column if not exists review_sent_to uuid;
 create or replace function public.bt_cust_invoice_status(p_id uuid, p_status text) returns void
 language plpgsql security definer set search_path = public as $$
 declare i public.bt_cust_invoices;
 begin
-  if not public.can_edit_books() then raise exception 'Only Operations and accounting can change customer invoices.'; end if;
   if p_status is null or p_status not in ('draft','approved','sent','paid','void') then raise exception 'Unknown status.'; end if;
   select * into i from public.bt_cust_invoices where id = p_id for update;
+  -- the home's PM may approve an invoice sent to them to look over; everything else is Operations and accounting
+  if not public.can_edit_books() and not (p_status = 'approved' and i.job_id is not null
+     and exists (select 1 from public.jobs j where j.id = i.job_id and j.pm_id = public.hub_person_id())) then
+    raise exception 'Only Operations and accounting can change customer invoices.'; end if;
   if i.id is null then raise exception 'That invoice is gone. Refresh the page.'; end if;
   if i.status = 'void' then raise exception 'That invoice is voided. Make a new one.'; end if;
   if i.qb_invoice_id is null and i.qb_sending_at > now() - interval '3 minutes' then raise exception 'It''s being sent to QuickBooks right now. Try again in a few minutes.'; end if;
-  if p_status = 'approved' and coalesce(public.my_role(), '') <> 'admin' then raise exception 'Only Operations can approve a customer invoice.'; end if;
+  if p_status = 'approved' and coalesce(public.my_role(), '') <> 'admin'
+     and not exists (select 1 from public.jobs j where j.id = i.job_id and j.pm_id = public.hub_person_id()) then raise exception 'Only Operations or the home''s PM can approve a customer invoice.'; end if;
   if p_status in ('sent','paid') and i.approved_at is null then raise exception 'Operations has to approve this invoice first.'; end if;
   if p_status = 'draft' and i.qb_invoice_id is not null then raise exception 'It''s already in QuickBooks, so it can''t go back to a draft. Void it instead.'; end if;
   update public.bt_cust_invoices set status = p_status,

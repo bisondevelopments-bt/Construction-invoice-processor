@@ -5,11 +5,13 @@
 //   costs       refresh customer billing: custom homes' costs and every home's hours
 //   customers   QuickBooks customer names, to link a home by hand
 //   invoice_check, invoice_send   an approved customer invoice: who it goes to, then create it in QuickBooks
+//   review_send a customer invoice as a PDF to the home's PM to look over (Notifications + home documents)
 //   disconnect  forget the connection (and tell QuickBooks)
 import { admin, CLIENT_ID, cors, json, REDIRECT, requirePerson } from "../_shared/qbo.ts";
 import { syncBills } from "../_shared/billsync.ts";
 import { customers, syncCosts } from "../_shared/jobcosts.ts";
 import { checkInvoice, nextInvoiceNumber, pushInvoice, syncPaid } from "../_shared/invoicepush.ts";
+import { sendForReview } from "../_shared/invoicereview.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -54,6 +56,10 @@ Deno.serve(async (req) => {
     if (a.action === "invoice_check" || a.action === "invoice_send") {
       try { return json(a.action === "invoice_check" ? await checkInvoice(String(a.id)) : await pushInvoice(String(a.id), me.id, String(a.number || ""))); }
       catch (e) { return json({ message: String((e as any).message || e) }, 400); }
+    }
+
+    if (a.action === "review_send") {
+      try { return json(await sendForReview(String(a.id), me)); } catch (e) { return json({ message: String((e as any).message || e) }, 400); }
     }
 
     if (a.action === "disconnect") {
