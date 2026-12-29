@@ -2546,7 +2546,7 @@ function blInvOverview(i){const B=PD.data.bill,ls=B.lines.filter(l=>l.invoice_id
     <div style="display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-top:16px">
       <div style="flex:1;min-width:220px;font-size:13px;color:var(--text2);white-space:pre-wrap">${i.note?esc(i.note):""}</div>
       <div style="width:300px;font-size:14px">${tr("Subtotal",num(i.subtotal))}${num(i.fee)?tr(`Builder fee (${num(i.fee_pct)}%)`,num(i.fee)):""}${tr("Total",num(i.total),1)}
-        <button class="btn btn-sm" style="width:100%;margin-top:10px" onclick="blPrint('${i.id}')"><i class="ti ti-printer" style="margin-right:4px"></i>Print / PDF</button></div></div>
+        <button class="btn btn-sm" style="width:100%;margin-top:10px" onclick="blPrint('${i.id}')"><i class="ti ti-file-type-pdf" style="margin-right:4px"></i>View PDF</button></div></div>
    </div></div>`;}
 function blInvAct(i){
   if(i.status==="void")return`<span class="pill pill-red">Void</span>`;
@@ -2572,18 +2572,74 @@ function blInvLines(id){
 }
 // The next invoice as the customer would see it, before it's made.
 function blPreview(){const f=blFee(),d=blDraft(),{lines}=blLines(),s=blSums(),F=BL.form||{},v=id=>document.getElementById(id)?.value.trim()||"";
-  const ls=[...lines.map(l=>({d:l.description,h:null,r:null,a:l.amount})),...blSetRows().map(r=>({d:blCode(r.k),h:null,r:null,a:Math.min(r.left,num(BL.set[r.k]))})).filter(x=>x.a>0),...d.other.filter(o=>num(o.amount)).map(o=>({d:o.description,h:null,r:null,a:num(o.amount)}))];
-  blPrint(null,{number:v("bl-num")||"(next number)",inv_date:v("bl-date")||F.date,due_date:v("bl-due")||F.due,customer_name:v("bl-cust"),note:v("bl-note"),fee:s.fee,fee_pct:f.pct||0,total:s.total,hide_amounts:!!d.hideAmts,preview:true},ls);}
+  const ls=[...lines.map(l=>({description:l.description,amount:l.amount})),...blSetRows().map(r=>({description:blCode(r.k),amount:Math.min(r.left,num(BL.set[r.k]))})).filter(x=>x.amount>0),...d.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount)}))];
+  blPrint(null,{number:v("bl-num")||"(next number)",inv_date:v("bl-date")||F.date,due_date:v("bl-due")||F.due,customer_name:v("bl-cust"),note:v("bl-note"),subtotal:s.sub,fee:s.fee,fee_pct:f.pct||0,total:s.total,hide_amounts:!!d.hideAmts,preview:true},ls);}
 function blPrint(id,pv,pvLines){
-  const i=pv||PD.data.bill.invs.find(x=>x.id===id),j=PD.data.job||{},w=window.open("","_blank");if(!w)return uiAlert("Allow pop-ups for this site to print the invoice.");
-  const addr=[j.street||j.name,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(", "),m=n=>fmt(n,2);
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Invoice ${esc(i.number)}</title><style>body{font:14px/1.45 Arial,sans-serif;color:#1D2733;max-width:760px;margin:32px auto;padding:0 20px}h1{font-size:26px;margin:0}table{width:100%;border-collapse:collapse;margin:22px 0 10px}th{text-align:left;border-bottom:2px solid #1D2733;padding:7px 6px;font-size:12px}td{border-bottom:1px solid #D2D8D5;padding:7px 6px;vertical-align:top}.r{text-align:right;white-space:nowrap}tr{break-inside:avoid}.t{margin-left:auto;width:300px}.t div{display:flex;justify-content:space-between;padding:4px 6px}.t .b{border-top:2px solid #1D2733;font-size:18px;font-weight:700;margin-top:4px;padding-top:8px}.h{display:flex;justify-content:space-between;gap:20px}button{padding:8px 16px;margin-bottom:20px}@media print{button{display:none}body{margin:0 auto}}</style>
-  <button onclick="print()">Print or save as PDF</button>${i.preview?'<p style="color:#B83227;font-weight:700">PREVIEW, not made yet</p>':i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':i.approved_at?"":'<p style="color:#B83227;font-weight:700">DRAFT, not approved</p>'}
-  <div class="h"><div><b style="font-size:18px">Bison Developments, LLC</b></div><div class="r"><h1>Invoice</h1>No. ${esc(i.number)}<br>Date ${blDate(i.inv_date)}${i.due_date?`<br>Due ${blDate(i.due_date)}`:""}</div></div>
-  <p style="margin-top:20px"><b>Bill to</b><br>${esc(i.customer_name||"")}</p><p><b>Progress billing</b><br>${esc(addr)}</p>
-  ${i.hide_amounts?`<table><thead><tr><th>Description</th></tr></thead><tbody>${(pvLines||blInvLines(id)).map(l=>`<tr><td>${esc(l.d)}</td></tr>`).join("")}</tbody></table>`:`<table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(pvLines||blInvLines(id)).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>`}
-  <div class="t"><div class="b"><span>Total due</span><span>${m(i.total)}</span></div></div>${i.note?`<p style="white-space:pre-wrap">${esc(i.note)}</p>`:""}`);w.document.close();
+  const B=PD.data.bill,inv=pv||B.invs.find(x=>x.id===id);if(!inv)return;
+  const lines=pvLines||B.lines.filter(l=>l.invoice_id===id&&!l.part_of).sort((a,b)=>(a.sort||0)-(b.sort||0));
+  blPdfModal(inv,lines);}
+// Invoice PDF, made in the browser (same layout as the one sent to PMs), shown in a pop-up with Download / Email / Text.
+let blPdfLib=null;
+function blLoadPdfLib(){if(window.PDFLib)return Promise.resolve(window.PDFLib);if(blPdfLib)return blPdfLib;
+  blPdfLib=new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";s.onload=()=>ok(window.PDFLib);s.onerror=()=>{blPdfLib=null;no(new Error("Couldn't load the PDF maker. Check your connection and try again."));};document.head.appendChild(s);});return blPdfLib;}
+async function blInvPdf(inv,lines,job){
+  const {PDFDocument,rgb,StandardFonts}=await blLoadPdfLib();
+  const wa=s=>String(s??"").replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,"-").replace(/[^\x20-\x7E\xA0-\xFF]/g,"");
+  const money=n=>"$"+(Number(n)||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const day=d=>d?new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}):"";
+  const pdf=await PDFDocument.create(),f=await pdf.embedFont(StandardFonts.Helvetica),b=await pdf.embedFont(StandardFonts.HelveticaBold);
+  const ink=rgb(.11,.15,.2),soft=rgb(.4,.45,.5),ln=rgb(.82,.85,.84);let page=pdf.addPage([612,792]),y=740;
+  const text=(t,x,size=11,font=f,color=ink)=>page.drawText(wa(t),{x,y,size,font,color});
+  const right=(t,xr,size=11,font=f)=>text(t,xr-font.widthOfTextAtSize(wa(t),size),size,font);
+  const wrap=(t,w,size=11)=>{const out=[];let cur="";for(const word of wa(t).split(/\s+/)){const n=cur?cur+" "+word:word;if(f.widthOfTextAtSize(n,size)>w&&cur){out.push(cur);cur=word;}else cur=n;}if(cur)out.push(cur);return out.length?out:[""];};
+  const need=h=>{if(y-h<60){page=pdf.addPage([612,792]);y=740;}};
+  text("Bison Developments, LLC",54,16,b);right("Invoice",558,24,b);y-=22;right("No. "+inv.number,558);y-=15;right("Date "+day(inv.inv_date),558);y-=15;
+  if(inv.due_date){right("Due "+day(inv.due_date),558);y-=15;}
+  const flag=inv.preview?"PREVIEW - not made yet":inv.status==="void"?"VOID":!inv.approved_at?"DRAFT - not approved":"";
+  if(flag){y-=4;text(flag,54,11,b,rgb(.72,.2,.15));y-=10;}
+  y-=16;text("Bill to",54,10,b,soft);y-=14;text(inv.customer_name||"",54);y-=22;
+  const addr=[job.street||job.name,[job.city,job.state].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+  text("Progress billing",54,10,b,soft);y-=14;text(addr,54);y-=28;
+  const hide=!!inv.hide_amounts;text("Description",54,10,b);if(!hide)right("Amount",558,10,b);y-=6;
+  page.drawLine({start:{x:54,y},end:{x:558,y},thickness:1.5,color:ink});y-=16;
+  for(const l of lines){const desc=l.kind==="hours"&&l.hours?`${l.description} (${Number(l.hours).toFixed(2)} hrs at ${money(l.rate)})`:l.description;
+    const rows=wrap(desc||"",hide?500:400);need(rows.length*14+10);rows.forEach((r,k)=>{text(r,54);if(k===0&&!hide)right(money(l.amount),558);y-=14;});
+    y-=2;page.drawLine({start:{x:54,y:y+6},end:{x:558,y:y+6},thickness:.5,color:ln});y-=8;}
+  need(90);y-=6;
+  if(!hide){text("Subtotal",380,11,f,soft);right(money(inv.subtotal),558);y-=16;if(Number(inv.fee)){text(`Builder Fee (${Number(inv.fee_pct)}%)`,380,11,f,soft);right(money(inv.fee),558);y-=16;}}
+  page.drawLine({start:{x:380,y:y+8},end:{x:558,y:y+8},thickness:1.5,color:ink});y-=8;text("Total due",380,14,b);right(money(inv.total),558,14,b);y-=28;
+  if(inv.note)for(const r of String(inv.note).split("\n").flatMap(p=>wrap(p,500))){need(16);text(r,54,10,f,soft);y-=13;}
+  return await pdf.save();}
+let BLPDF=null;
+async function blPdfModal(inv,lines){
+  const j=PD.data.job||{},m=document.createElement("div");BLPDF&&BLPDF.close();
+  m.style.cssText="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  m.innerHTML=`<div role="dialog" aria-label="Invoice ${esc(inv.number)}" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(860px,100%);height:min(92vh,1100px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border)">
+      <b style="font-size:15px">Invoice ${esc(inv.number)}</b><span style="color:var(--text2);font-size:13px">${fmt(num(inv.total),2)}</span><span style="flex:1"></span>
+      <button class="btn btn-sm" style="margin:0" data-a="email"><i class="ti ti-mail" style="margin-right:4px"></i>Email</button>
+      <button class="btn btn-sm" style="margin:0" data-a="text"><i class="ti ti-message" style="margin-right:4px"></i>Text</button>
+      <button class="btn btn-sm" style="margin:0" data-a="dl"><i class="ti ti-download" style="margin-right:4px"></i>Download</button>
+      <button class="btn btn-sm" style="margin:0" data-a="x" aria-label="Close">✕</button></div>
+    <div data-b style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--text2);font-size:14px">Making the PDF…</div></div>`;
+  document.body.appendChild(m);
+  let url=null,file=null;const close=()=>{m.remove();if(url)URL.revokeObjectURL(url);document.removeEventListener("keydown",esck);BLPDF=null;};
+  const esck=e=>{if(e.key==="Escape")close();};document.addEventListener("keydown",esck);BLPDF={close};
+  m.addEventListener("click",e=>{if(e.target===m)close();});
+  try{const bytes=await blInvPdf(inv,lines,j);const name=`Invoice ${String(inv.number).replace(/[^\w.-]+/g," ").trim()}.pdf`;
+    file=new File([bytes],name,{type:"application/pdf"});url=URL.createObjectURL(file);
+    m.querySelector("[data-b]").outerHTML=`<iframe title="Invoice PDF" src="${url}" style="flex:1;border:0;width:100%;background:#fff"></iframe>`;}
+  catch(e){m.querySelector("[data-b]").textContent=e.message;}
+  const subj=`Invoice ${inv.number} from Bison Developments`,body=`Attached is invoice ${inv.number} for ${j.name||"your home"}, ${fmt(num(inv.total),2)}${inv.due_date?`, due ${new Date(inv.due_date+"T12:00").toLocaleDateString()}`:""}.`;
+  const dl=()=>{const a=document.createElement("a");a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();};
+  // Email / Text: hand the PDF to the device's own Mail or Messages when it can; otherwise download it and open a message to attach it to.
+  const send=async kind=>{if(!file)return;
+    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:subj,text:body});return;}catch(e){if(e.name==="AbortError")return;}}
+    dl();setTimeout(()=>{location.href=kind==="email"?`mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body+"\n\n(The PDF just downloaded: attach it to this email.)")}`:`sms:?&body=${encodeURIComponent(body)}`;},300);
+    if(kind==="text")uiAlert("The PDF downloaded. Most phones can text it from the Share button; on a computer, attach it from your Downloads.");};
+  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=b.dataset.a;if(a==="x")close();else if(a==="dl"&&url)dl();else if(a==="email")send("email");else if(a==="text")send("text");});
 }
+
 const blTh=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
 const blTd=(v,r,x="")=>`<td style="padding:8px 10px;${r?"text-align:right;white-space:nowrap;":""}${x}">${v}</td>`;
 const blHead=(...c)=>`<thead><tr style="background:var(--bg2);border-bottom:1px solid var(--border)">${c.join("")}</tr></thead>`;
@@ -2662,7 +2718,7 @@ function blBillHTML(){
   if(BL.view==="invs"&&BL.open&&B.invs.some(i=>i.id===BL.open)){h+=blInvOverview(B.invs.find(i=>i.id===BL.open));
   }else if(BL.view==="invs"){
     h+=B.invs.length?blTable(blHead(blTh("Number"),blTh("Date"),blTh("Due"),blTh("Total",1),blTh("Status"),blTh(""))+`<tbody>${B.invs.map(i=>{const v=i.status==="void",o=BL.open===i.id;return`<tr style="border-bottom:1px solid var(--border);${v?"opacity:.6":""}">${blTd(`<button class="btn btn-sm" title="Open the invoice" onclick="BL.open='${i.id}';buildProjDetail()">${esc(i.number)}<i class="ti ti-chevron-right" style="margin-left:4px"></i></button>`)}${blTd(blDate(i.inv_date))}${blTd(blDate(i.due_date))}${blTd(fmt(i.total,2),1,"font-weight:600")}
-      ${blTd(blInvAct(i))}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">Print / PDF</button>`,1)}</tr>`
+      ${blTd(blInvAct(i))}${blTd(`<button class="btn btn-sm" onclick="blPrint('${i.id}')">View PDF</button>`,1)}</tr>`
       +(false?blInvLines(i.id).map(l=>`<tr style="background:var(--bg2)"><td colspan="3" style="padding:5px 10px 5px 40px">${esc(l.d)}${l.h==null?"":` · ${blHrs(l.h)} hrs at ${fmt(l.r,2)}`}</td>${blTd(fmt(l.a,2),1)}<td colspan="2"></td></tr>`).join("")+`<tr style="background:var(--bg2);border-bottom:1px solid var(--border)"><td colspan="3" style="padding:5px 10px 8px 40px">Builder Fee (${num(i.fee_pct)}%)</td>${blTd(fmt(i.fee,2),1)}<td colspan="2"></td></tr>`:"");}).join("")}</tbody>`)
       :`<div style="padding:16px;color:var(--text2);font-size:13px">No invoices made here yet.</div>`;
   }else if(BL.view==="rates"){
