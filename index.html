@@ -2472,7 +2472,9 @@ async function blSync(){
   BL.busy=false;await blReload();
 }
 async function blCusts(){try{BL.custs=(await blFn("customers")).customers;}catch(e){BL.custs=[];}if(PD.tab==="bill"&&BL.view==="setup"&&PD.data)buildProjDetail();}
-async function blMake(){
+// Operations: make it, approve it and send it to QuickBooks in one go (QuickBooks still asks to confirm the customer).
+// Everyone else: make it as a draft for Operations to approve.
+async function blMake(push){
   if(BL.busy)return;
   const B=PD.data.bill,f=blFee(),d=blDraft(),{lines}=blLines(),v=id=>document.getElementById(id)?.value.trim()||"";
   if(f.pct==null&&!await uiConfirm("No builder fee % is set for this home. Make the invoice with no fee?",false))return;
@@ -2480,10 +2482,16 @@ async function blMake(){
     combine:lines.map(l=>({description:l.description,amount:l.amount,cost_code_id:l.code||null,cost_ids:l.ids,fee:l.fee})),
     set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:d.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
-  BL.busy=true;
-  try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));BL.form=null;BL.set={};B.home.draft={};BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
+  const sums=blSums();
+  if(push&&!await uiConfirm(`Approve this invoice for ${fmt(sums.total,2)} and push it to QuickBooks?\n\nNext you'll see which QuickBooks customer it goes to before anything is sent.`,false))return;
+  BL.busy=true;let newId=null;
+  try{if(!p.number)p.number=(await blFn("invoice_number")).number;const r=blOk(await sb.rpc("bt_cust_invoice_make",{p}));newId=r.data;BL.form=null;BL.set={};B.home.draft={};BL.view="invs";BL.open=r.data;BL.msg="Invoice made as a draft. Operations looks it over and approves it before it can be sent.";}
   catch(e){uiAlert(e.message);}
-  BL.busy=false;await blReload();
+  BL.busy=false;
+  if(push&&newId){const a=await sb.rpc("bt_cust_invoice_status",{p_id:newId,p_status:"approved"});
+    if(a.error){BL.msg="Invoice made, but it couldn't be approved: "+a.error.message;return blReload();}
+    await blReload();return blToQb(newId);}
+  await blReload();
 }
 async function blStatus(id,s){
   const i=PD.data.bill.invs.find(x=>x.id===id);
@@ -2613,7 +2621,7 @@ function blInvoiceHTML(){
         ${tr("Subtotal",s.sub,"bl-t-sub")}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0"><span style="color:var(--text2);display:flex;align-items:center;gap:6px">Builder fee <input aria-label="Builder fee percent" inputmode="decimal" value="${f.pct==null?"":f.pct}" placeholder="%" style="width:58px;min-height:26px;padding:2px 6px;font-size:13px;text-align:right${f.pct==null?";border-color:var(--amber)":""}" onfocus="this.select()" onchange="blSavePct(this.value)">%</span><b id="bl-t-fee">${fmt(s.fee,2)}</b></div>
         ${tr("Total",s.total,"bl-t-tot",1)}
-        <button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.n?"":"disabled"} onclick="blMake()">Make invoice</button></div></div>
+        <button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.n?"":"disabled"} onclick="blMake(${VIEWER.role==="admin"?1:0})">${VIEWER.role==="admin"?"Approve and push to QuickBooks":"Make invoice for Operations to approve"}</button></div></div>
    </div></div>`;}
 function blStatsLine(){const B=PD.data.bill,bd=blBilled(),live=B.invs.filter(i=>i.status!=="void"),inv=live.reduce((t,i)=>t+num(i.total),0),paid=live.filter(i=>i.status==="paid").reduce((t,i)=>t+num(i.total),0);
   const open=B.costs.filter(c=>c.kind==="cost"&&!blHold(c,bd)),oh=B.costs.filter(c=>c.kind==="hours"&&["","rate"].includes(blHold(c,bd))).reduce((t,c)=>t+num(c.hours),0),b=x=>`<b style="color:var(--text)">${x}</b>`;
