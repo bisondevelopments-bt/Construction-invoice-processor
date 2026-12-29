@@ -2581,7 +2581,7 @@ function blPrint(id,pv,pvLines){
 // Invoice PDF, made in the browser (same layout as the one sent to PMs), shown in a pop-up with Download / Email / Text.
 let blPdfLib=null;
 function blLoadPdfLib(){if(window.PDFLib)return Promise.resolve(window.PDFLib);if(blPdfLib)return blPdfLib;
-  blPdfLib=new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";s.onload=()=>ok(window.PDFLib);s.onerror=()=>{blPdfLib=null;no(new Error("Couldn't load the PDF maker. Check your connection and try again."));};document.head.appendChild(s);});return blPdfLib;}
+  blPdfLib=new Promise((ok,no)=>{const s=document.createElement("script");s.src=new URL("pdf-lib-1.17.1.min.js",location.href).href;s.onload=()=>ok(window.PDFLib);s.onerror=()=>{blPdfLib=null;no(new Error("Couldn't load the PDF maker. Check your connection and try again."));};document.head.appendChild(s);});return blPdfLib;}
 async function blInvPdf(inv,lines,job){
   const {PDFDocument,rgb,StandardFonts}=await blLoadPdfLib();
   const wa=s=>String(s??"").replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,"-").replace(/[^\x20-\x7E\xA0-\xFF]/g,"");
