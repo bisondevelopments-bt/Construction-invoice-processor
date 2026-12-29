@@ -5854,8 +5854,11 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const dup=pdDups(rows,r=>r.kind==="hours"||!r.id||r.billed?null:{name:r.who,date:r.date,amt:r.spent,txn:r.txn});
   if(PD.dupOnly&&!dup.size)PD.dupOnly=false;
   const hasH=rows.some(r=>r.hours!=null);
-  const sorted=[...rows].filter(r=>!PD.dupOnly||dup.has(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn)):byCode?(a,b)=>(lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")||String(b.date||"").localeCompare(String(a.date||"")):(a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
-  const T=k=>rows.reduce((t,r)=>t+(num(r[k])||0),0);
+  const stage=r=>!showBill?0:r.billed?2:(r.queued||r.inCombo)?1:0;
+  const bv=showBill?(PD.bview||"open"):"all",inView=r=>bv==="all"||(bv==="open"?stage(r)<2:stage(r)===2);
+  const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
+    :(a,b)=>stage(a)-stage(b)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
+  const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
   const box=r=>{if(!showBill)return"";
@@ -5863,21 +5866,24 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     if(r.billed)return`<td></td>`;
     return`<td style="padding:3px 6px;text-align:center"><input type="checkbox" ${PD.bsel.has(r.id)?"checked":""} aria-label="Select ${esc(r.what||"cost")}" onchange="this.checked?PD.bsel.add('${esc(r.id)}'):PD.bsel.delete('${esc(r.id)}');PD.bcomb=null;buildProjDetail()"></td>`;};
   const pushCell=r=>{if(!showBill)return"";const st="min-height:22px;padding:0 7px;font-size:11px;margin:0";
-    if(r.billed)return td(`<span class="pill pill-green" style="font-size:11px" title="Billed on invoice ${esc(r.billed)}">Billed</span>`,1);
+    if(r.billed)return td(`<span class="pill pill-blue" style="font-size:11px;white-space:nowrap" title="On customer invoice ${esc(r.billed)}">Invoiced #${esc(r.billed)}</span>`,1);
     if(!r.id)return td("",1);
     if(r.inCombo)return td(`<button class="btn btn-sm" style="${st};background:var(--green);color:#fff;border-color:var(--green)" title='In the combined line "${esc(r.inCombo)}". Click to take it out.' onclick="pdUncombine('${esc(r.id)}')">Combined</button>`,1);
     if(r.queued)return td(`<button class="btn btn-sm" style="${st};background:var(--green);color:#fff;border-color:var(--green)" title="On the next invoice. Click to take it off." ${can?"":"disabled"} onclick="pdPush(['${esc(r.id)}'],false)">✓ Pushed</button>`,1);
     const why=r.held==="rate"?"Set a billing rate first":r.held==="set"?"Set-price code: type a billing amount first":"";
     return td(`<button class="btn btn-sm" style="${st}" ${why||!can?"disabled":""} title="${why||(r.skip?`Left off invoices${r.skipWhy?` (${esc(r.skipWhy)})`:""}. Push puts it back on and onto the next invoice.`:"Put it on the next invoice")}" onclick="pdPush(['${esc(r.id)}'],true)">Push</button>`,1);};
-  const green=r=>r.billed||r.inCombo||r.queued;
+  const green=r=>!r.billed&&(r.inCombo||r.queued);
   const cell=(r)=>`${box(r)}<td style="padding:3px 6px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;${r.code?"":"color:var(--red-text);font-weight:600"}">${pdBillCode(r,lab)}</td>${td(r.date?new Date(r.date+"T12:00").toLocaleDateString([],{month:"numeric",day:"numeric",year:"2-digit"}):"","","white-space:nowrap;color:var(--text2)")}
     ${td(`<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.what||"")+" · "+(r.type||""))}">${dup.has(r)?`<span class="pill pill-amber" style="font-size:10px;padding:1px 6px;margin-right:4px" title="Same vendor, day and amount as another ${esc(r.type||"transaction")}. It may have been entered in QuickBooks twice.">Possible duplicate</span>`:""}${esc(r.what||"—")} <small style="color:var(--text3)">${esc(r.type||"")}</small></div>`,"","width:100%;max-width:0")}${td(r.kind==="hours"&&!num(r.spent)?`<span style="color:var(--text3)" title="QuickBooks time entries carry hours only. The pay for these hours is in payroll.">—</span>`:fmt(r.spent,2),1)}${hasH?td(r.hours!=null?num(r.hours).toFixed(2):"",1,"color:var(--text2)"):""}
     ${showBill?td(r.kind==="hours"&&!r.billed&&!r.skip?pdRateCell(r):r.kind!=="hours"&&r.id&&!r.billed&&!r.skip?pdBillCell(r):r.billing!=null?fmt(r.billing,2):`<small style="color:var(--text3)">${esc(r.why||"")}</small>`,1)+td(r.total!=null?`<b>${fmt(r.total,2)}</b>`:"",1)+pushCell(r):""}`;
   const nc=(showBill?4:3);
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${nc}" style="padding:3px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700")+"<td></td>":""}</tr>`;};
-  sorted.forEach(r=>{if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
+  let lastStage=-1;const stName=["Not pushed yet","On the next invoice","Already invoiced"];
+  sorted.forEach(r=>{if(showBill&&!PD.dupOnly&&stage(r)!==lastStage){flush();sub=null;last=undefined;lastStage=stage(r);const n=sorted.filter(x=>stage(x)===lastStage).length;
+      body+=`<tr><td colspan="20" style="padding:8px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);background:var(--bg)">${stName[lastStage]} · ${n}</td></tr>`;}
+    if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
+    body+=`<tr style="border-bottom:1px solid var(--border)${r.billed?";background:var(--bg2);color:var(--text2)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
     if(PD.dupOnly){const nx=sorted[sorted.indexOf(r)+1];if(!nx||dup.get(nx)!==dup.get(r))body+=`<tr><td colspan="20" style="padding:3px 8px 8px;text-align:right;font-size:12px"><button class="btn btn-sm" style="min-height:24px;margin:0" onclick="pdDismissDup('${esc(dup.get(r))}')">Not a duplicate</button></td></tr>`;}});flush();
   const dupN=new Set(dup.values()).size;
   const dupBar=dupN?`<div class="alert" style="margin:0 12px 6px;padding:6px 10px;background:var(--row-dup);border:1px solid var(--amber);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><i class="ti ti-alert-triangle" style="color:var(--amber-text)"></i><span><b>${dupN} possible duplicate${dupN===1?"":"s"}</b>: same vendor, same day, same amount. Check QuickBooks before billing them.</span><button class="btn btn-sm" style="min-height:26px;margin:0 0 0 auto" onclick="PD.dupOnly=!PD.dupOnly;buildProjDetail()">${PD.dupOnly?"Show everything":"Show only these"}</button></div>`:"";
@@ -5894,6 +5900,8 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
         <button class="btn btn-sm" title="Bill these as one line, or add them to a line already billed" onclick="PD.bcomb='pick';buildProjDetail()">Combine</button>
         <button class="btn btn-sm" onclick="PD.bsel=new Set();PD.bcomb=null;buildProjDetail()">Clear</button>`}</div>`;
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px 6px">
+      ${showBill?(()=>{const vb=(k,l,n)=>`<button class="btn btn-sm" style="${bv===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.bview='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${n}</b></button>`;
+        return vb("open","Not billed",rows.filter(r=>stage(r)<2).length)+vb("billed","Invoiced",rows.filter(r=>stage(r)===2).length)+vb("all","All",rows.length)+`<span style="width:10px"></span>`;})():""}
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
