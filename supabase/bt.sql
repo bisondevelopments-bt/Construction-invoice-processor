@@ -2240,3 +2240,67 @@ begin
 end $$;
 revoke all on function public.bt_qb_set_code(text, text, text) from public, anon;
 grant execute on function public.bt_qb_set_code(text, text, text) to authenticated;
+
+
+-- Test numbers for a test home (its name has the word "test"): a budget, QuickBooks-style costs and crew hours
+-- so billing, invoices and the budget can be tried. Running it again replaces the test costs that aren't invoiced.
+-- Test costs have ids starting "test:", which the QuickBooks refresh leaves alone.
+create or replace function public.bt_test_fill(p_job text) returns int
+language plpgsql security definer set search_path = public as $$
+declare v_name text; v_n int := 0; r record; c text; d date := current_date;
+begin
+  if not public.can_edit_books() then raise exception 'Only Operations and accounting can do this.'; end if;
+  select name into v_name from public.jobs where id = p_job;
+  if v_name is null or v_name !~* '\mtest\M' then raise exception 'Test numbers only go on a test home (its name must have the word "test").'; end if;
+  -- custom sale, so the Billing tab and customer invoices show
+  insert into public.jt_job_details (job_id, data) values (p_job, '{"opts":{"saleType":"custom"}}'::jsonb)
+    on conflict (job_id) do update set data = jsonb_set(coalesce(public.jt_job_details.data, '{}'::jsonb), '{opts,saleType}', '"custom"', true);
+  insert into public.bt_bill_homes (job_id, fee_pct, fee_on_hours, customer_name) values (p_job, 20, true, 'Test Customer')
+    on conflict (job_id) do update set fee_pct = coalesce(public.bt_bill_homes.fee_pct, 20), customer_name = coalesce(public.bt_bill_homes.customer_name, 'Test Customer');
+  delete from public.bt_bill_costs b where b.job_id = p_job and b.id like 'test:%'
+    and not exists (select 1 from public.bt_cust_invoice_lines l where l.cost_id = b.id);
+  for r in select * from (values
+      ('1202', 1500, null::numeric), ('2201', 18000, null), ('3301', 4200, null), ('3302', 850, null), ('3304', 1200, null),
+      ('4301', 900, null), ('4801', 2400, null), ('4802', 3800, null), ('7003', 1500, null), ('7006', 3000, null)) t(code, amt, x) loop
+    select id into c from public.bt_cost_codes where code = r.code limit 1;
+    if c is not null then
+      insert into public.bt_budget_lines (job_id, cost_code_id, budgeted_amount, original_amount, notes) values (p_job, c, r.amt, r.amt, 'Test number')
+        on conflict (job_id, cost_code_id) do update set budgeted_amount = excluded.budgeted_amount, notes = 'Test number';
+    end if;
+  end loop;
+  for r in select * from (values
+      -- days ago, kind, type, vendor, detail, amount, hours, code
+      (60,'cost','Bill','TN Site Services','Portable toilet rental',110.00,null::numeric,'1202'),
+      (30,'cost','Bill','TN Site Services','Portable toilet rental',110.00,null,'1202'),
+      (45,'cost','Bill','84 Lumber','Framing package',6840.25,null,'2201'),
+      (44,'cost','Bill','84 Lumber','Framing package, 2nd drop',3215.60,null,'2201'),
+      (40,'cost','Bill','Home Depot','Lumber',412.18,null,'2201'),
+      (40,'cost','Bill','Home Depot','Lumber',412.18,null,'2201'),
+      (38,'cost','Vendor Credit','84 Lumber','Returned studs',-286.40,null,'2201'),
+      (20,'cost','Bill','Wholesale Supply Group, Inc.','Tub/shower kit',846.08,null,'3302'),
+      (18,'cost','Bill','Tuck''s Building Center','Plumbing parts',57.03,null,'3304'),
+      (18,'cost','Bill','Tuck''s Building Center','Plumbing parts',8.32,null,'3304'),
+      (12,'cost','Bill','Tuck''s Building Center','Paint',132.78,null,'4301'),
+      (10,'cost','Bill','Lowes','Tile',764.49,null,'4801'),
+      (8,'cost','Bill','Jason Reddy','Tile labor',3100.00,null,'4802'),
+      (25,'cost','Bill','Contain It','Dumpster',409.50,null,'7003'),
+      (5,'cost','Check','TDEC','Septic permit',500.00,null,null),
+      (7,'cost','Bill','Michael Davis','Hours - test week',75.00,null,'7006'),
+      (16,'hours','Time','Test Plumber A','Plumbing rough-in',0,6.50,'3301'),
+      (15,'hours','Time','Test Plumber A','Plumbing rough-in',0,7.25,'3301'),
+      (15,'hours','Time','Test Plumber B','Plumbing rough-in',0,5.00,'3301'),
+      (9,'hours','Time','Test Laborer','Cleanup',0,4.00,'7006')
+    ) t(ago, kind, typ, vend, det, amt, hrs, code) loop
+    v_n := v_n + 1;
+    insert into public.bt_bill_costs (id, job_id, kind, txn_type, txn_id, txn_date, doc_num, name, item, memo, amount, hours, cost_code_id, skip, skip_why)
+    values ('test:' || p_job || ':' || v_n, p_job, r.kind, r.typ, 'test' || v_n, d - r.ago, 'T-' || (1000 + v_n), r.vend, r.det, r.det, r.amt, r.hrs,
+            (select id from public.bt_cost_codes where code = r.code limit 1),
+            r.det like 'Hours -%', case when r.det like 'Hours -%' then 'Pay for hours' end)
+    on conflict (id) do nothing;
+  end loop;
+  insert into public.bt_bill_people (person_key, name, rate) values ('test plumber a','Test Plumber A',65),('test plumber b','Test Plumber B',55)
+    on conflict (person_key) do nothing;
+  return v_n;
+end $$;
+revoke all on function public.bt_test_fill(text) from public;
+grant execute on function public.bt_test_fill(text) to authenticated;

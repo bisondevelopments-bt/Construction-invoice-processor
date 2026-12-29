@@ -67,6 +67,6 @@ export function mergeRows(incoming, have, custom, timeOk) {
     return o;
   });
   const keep = new Set(rows.map((r) => r.id));
-  const gone = have.filter((h) => !keep.has(h.id) && !h.gone && (h.kind === "hours" ? timeOk : custom.has(h.job_id))).map((h) => h.id);
+  const gone = have.filter((h) => !keep.has(h.id) && !h.gone && !String(h.id).startsWith("test:") && (h.kind === "hours" ? timeOk : custom.has(h.job_id))).map((h) => h.id);
   return { rows, gone };
 }

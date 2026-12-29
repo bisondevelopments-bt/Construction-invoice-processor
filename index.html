@@ -2362,6 +2362,7 @@ function buildProjDetail(){
     <div><button class="btn btn-sm" onclick="projBack()" style="margin-bottom:10px"><i class="ti ti-arrow-left" style="margin-right:4px"></i>All projects</button>
       <h1 style="font-size:22px;font-weight:700">${esc(j.name||"")}</h1>
       <p style="font-size:13px;color:var(--text2);margin-top:2px">${esc([j.subdivision,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}${pm?` · PM ${esc(pm.name)}`:""}${j.expected_start?` · Start ${new Date(j.expected_start+"T12:00").toLocaleDateString()}`:""}${j.closing_date?` · Closing ${new Date(j.closing_date+"T12:00").toLocaleDateString()}`:""}</p></div>
+      ${/\btest\b/i.test(j.name||"")&&VIEWER.isOps?`<button class="btn btn-sm" style="margin-top:6px;border-style:dashed" title="Adds a budget, sample QuickBooks-style costs and crew hours so you can try billing and invoices. Only on test homes." onclick="pdTestFill()"><i class="ti ti-flask" style="margin-right:4px"></i>Fill with test numbers</button>`:""}
     <div style="display:flex;gap:8px"><button class="btn btn-sm" onclick="renderProjDetail()"><i class="ti ti-refresh" style="margin-right:4px"></i>Refresh</button>
       <a class="btn btn-sm" style="text-decoration:none" href="https://bisondevelopments-bt.github.io/bison-job-tracker/" target="_blank" rel="noopener">Open Job Tracker</a></div>
   </div>
@@ -6064,6 +6065,8 @@ function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
 // The header button follows the tab: new change order / new PO for this home.
 function pdNewCO(){const job=PD.id;showTab("co");CO.from={job};setTimeout(()=>{coNew();CO.edit.job_id=job;coRender();},400);}
 function pdNewPO(){const job=PD.id;showTab("po");setTimeout(()=>{poState.home=job;poState.form={project_id:job,kind:'material',reason:'',vendor:'',cost_code_id:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO();},400);}
+async function pdTestFill(){if(!await uiConfirm("Put test numbers on this test home?\n\nIt sets it as a custom build with a 20% builder fee, adds a budget on 10 cost codes, 16 sample costs (with a duplicate pair, a vendor credit and one with no cost code) and 4 crew hours lines. Running it again resets the test costs that aren't invoiced.",false))return;
+  const {data,error}=await sb.rpc("bt_test_fill",{p_job:PD.id});if(error)return uiAlert(error.message);uiAlert(`Added ${data} test lines. Open the Billing tab to try it.`);projOpen(PD.id);}
 function pdStartInvoice(){PD.tab="bill";BL.view="tobill";BL.msg="";buildProjDetail();setTimeout(()=>document.getElementById("bl-make")?.scrollIntoView({block:"center",behavior:"smooth"}),80);}
 function pdDrawStart(jobId){
   const rows=[...(PD.data.work?.values()||[])].filter(r=>num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
