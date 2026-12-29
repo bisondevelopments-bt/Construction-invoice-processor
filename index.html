@@ -5947,7 +5947,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
       lastStage=st;}
     if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${stage(r)===2?";background:var(--bg2);color:var(--text2)":r.billed?";background:var(--row-pushed)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
+    body+=`<tr style="border-bottom:1px solid var(--border)${r.billed?";background:var(--bg2);color:var(--text2)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
     if(PD.dupOnly){const nx=sorted[sorted.indexOf(r)+1];if(!nx||dup.get(nx)!==dup.get(r))body+=`<tr><td colspan="20" style="padding:3px 8px 8px;text-align:right;font-size:12px"><button class="btn btn-sm" style="min-height:24px;margin:0" onclick="pdDismissDup('${esc(dup.get(r))}')">Not a duplicate</button></td></tr>`;}});flush();
   const dupN=new Set(dup.values()).size;
   const dupKey=[...new Set(dup.values())].sort().join(",");let dupHid=false;try{dupHid=localStorage.getItem("bt_dupbar_"+PD.id)===dupKey;}catch(_){}
