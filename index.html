@@ -2226,15 +2226,19 @@ function buildProjDetail(){
   const matchedInv=new Set(useQb?D.tx.map(r=>r.invoice_id).filter(Boolean):[]);
   const newInv=approved.filter(i=>!matchedInv.has(i.id));
   const spentBy=new Map();
+  // Custom homes whose QuickBooks expenses come in through Billing: spent by cost code is exactly what the Billing tab shows.
+  const useBill=!useQb&&!!(D.bill&&!D.bill.error&&D.bill.custom&&D.bill.costs.some(c=>c.kind==="cost"));
+  const billRows=useBill?pdCostRows(D,newInv,false):[];
+  if(useBill)billRows.forEach(r=>{if(r.code&&num(r.spent))spentBy.set(r.code,(spentBy.get(r.code)||0)+num(r.spent));});
   if(useQb){D.tx.forEach(r=>{if(r.cost_code_id)spentBy.set(r.cost_code_id,(spentBy.get(r.cost_code_id)||0)+num(r.amount));});
     newInv.forEach(i=>{if(i.cost_code_id)spentBy.set(i.cost_code_id,(spentBy.get(i.cost_code_id)||0)+num(i.amount));});}
-  const bvaS=!useQb?D.bva:[...D.bva.map(r=>({...r,actual:spentBy.get(r.cost_code_id)||0})),
+  const bvaS=!useQb&&!useBill?D.bva:[...D.bva.map(r=>({...r,actual:spentBy.get(r.cost_code_id)||0})),
     ...[...spentBy.keys()].filter(k=>!D.bva.some(r=>r.cost_code_id===k)).map(k=>({cost_code_id:k,cost_code_name:codeName(k),budgeted:0,actual:spentBy.get(k),committed:0}))];
   const budget=D.bva.reduce((t,r)=>t+num(r.budgeted),0);
-  const spent=useQb?D.tx.reduce((t,r)=>t+num(r.amount),0)+newInv.reduce((t,i)=>t+num(i.amount),0):approved.reduce((t,i)=>t+num(i.amount),0);
+  const spent=useBill?billRows.reduce((t,r)=>t+num(r.spent),0):useQb?D.tx.reduce((t,r)=>t+num(r.amount),0)+newInv.reduce((t,i)=>t+num(i.amount),0):approved.reduce((t,i)=>t+num(i.amount),0);
   const committed=D.bva.reduce((t,r)=>t+num(r.committed),0);
   const coSigned=D.cos.filter(c=>c.status==="approved").reduce((t,c)=>t+num(c.total_price),0);
-  const noCode=useQb?D.tx.filter(r=>!r.cost_code_id).reduce((t,r)=>t+num(r.amount),0)+newInv.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0)
+  const noCode=useBill?billRows.filter(r=>!r.code).reduce((t,r)=>t+num(r.spent),0):useQb?D.tx.filter(r=>!r.cost_code_id).reduce((t,r)=>t+num(r.amount),0)+newInv.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0)
     :approved.filter(i=>!i.cost_code_id).reduce((t,i)=>t+num(i.amount),0);
   const left=budget-spent-committed;
   const pct=budget>0?Math.round(spent/budget*100):null;
