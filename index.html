@@ -2373,7 +2373,9 @@ function buildProjDetail(){
   </div>
   ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,useBill||useQb?spent:qbTotal,useBill||useQb?"Spent":"Spent in QuickBooks")}</div>`:""}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}
-    ${D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartInvoice()">Start invoice</button>`
+    ${PD.tab==="cos"?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdNewCO()"><i class="ti ti-plus" style="margin-right:4px"></i>Create change order</button>`
+     :PD.tab==="pos"?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdNewPO()"><i class="ti ti-plus" style="margin-right:4px"></i>Create PO</button>`
+     :D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="${PD.tab==="qb"?"PD.tab='costs';buildProjDetail()":"pdStartInvoice()"}">Start invoice</button>`
       :`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartDraw()">Start draw${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?" · "+fmt(r,2):"";})()}</button>`):""}</div>
   <div class="card" style="padding:0;overflow:hidden">${body}</div>`;
 }
@@ -6029,6 +6031,9 @@ function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
   PD.drawForm={amt:0,lines:[],what:`Draw #${(PD.data.draws||[]).length+1}`,msg:"",lender:null};buildProjDetail();
   drLender(id).then(l=>{if(PD.drawForm&&PD.drawForm.lender==null){PD.drawForm.lender=l;const el=document.getElementById("pd-dr-lender");if(el){el.value=l;el.placeholder=l?"":"No lender in the setup file yet";}}});
   setTimeout(()=>document.getElementById("pd-dr-amt")?.focus(),50);}
+// The header button follows the tab: new change order / new PO for this home.
+function pdNewCO(){const job=PD.id;showTab("co");CO.from={job};setTimeout(()=>{coNew();CO.edit.job_id=job;coRender();},400);}
+function pdNewPO(){const job=PD.id;showTab("po");setTimeout(()=>{poState.home=job;poState.form={project_id:job,kind:'material',reason:'',vendor:'',cost_code_id:'',notes:'',lines:[{description:'',amount:''}]};poState.selId=null;renderPO();},400);}
 function pdStartInvoice(){PD.tab="bill";BL.view="tobill";BL.msg="";buildProjDetail();setTimeout(()=>document.getElementById("bl-make")?.scrollIntoView({block:"center",behavior:"smooth"}),80);}
 function pdDrawStart(jobId){
   const rows=[...(PD.data.work?.values()||[])].filter(r=>num(r.ready_amount)>0&&(DR.pick[jobId]||{})[r.cost_code_id]!==false);if(!rows.length)return;
