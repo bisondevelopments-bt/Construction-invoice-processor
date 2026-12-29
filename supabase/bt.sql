@@ -2319,3 +2319,92 @@ begin
 end $$;
 revoke all on function public.bt_test_fill(text) from public;
 grant execute on function public.bt_test_fill(text) to authenticated;
+
+-------------------------------------------------------------------------------
+-- Budgets section: budgets built ahead of time by cost code, with what past homes really cost as a guide,
+-- then put on a home (bt_budget_lines is still the home's own budget).
+-------------------------------------------------------------------------------
+create table if not exists public.bt_budgets (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  home_type   text check (home_type in ('site','mfg')),
+  sqft        integer check (sqft > 0),
+  lines       jsonb not null default '{}'::jsonb,          -- {cost_code_id: amount}
+  used_job_id text references public.jobs (id) on delete set null,  -- the last home it was put on
+  used_at     timestamptz,
+  created_at  timestamptz not null default now(), created_by uuid,
+  updated_at  timestamptz not null default now(), updated_by uuid
+);
+alter table public.bt_budgets enable row level security;
+drop policy if exists bt_bud_read on public.bt_budgets;
+drop policy if exists bt_bud_add on public.bt_budgets;
+drop policy if exists bt_bud_change on public.bt_budgets;
+drop policy if exists bt_bud_delete on public.bt_budgets;
+create policy bt_bud_read   on public.bt_budgets for select to authenticated using (public.can_see_costs());
+create policy bt_bud_add    on public.bt_budgets for insert to authenticated with check (public.can_see_costs());
+create policy bt_bud_change on public.bt_budgets for update to authenticated using (public.can_see_costs()) with check (public.can_see_costs());
+create policy bt_bud_delete on public.bt_budgets for delete to authenticated using (public.can_edit_books() or created_by = auth.uid());
+grant select, insert, update, delete on public.bt_budgets to authenticated;
+drop trigger if exists bt_budgets_stamp on public.bt_budgets;
+create trigger bt_budgets_stamp before insert or update on public.bt_budgets for each row execute function public.hub_stamp();
+drop trigger if exists bt_budgets_created on public.bt_budgets;
+create trigger bt_budgets_created before insert on public.bt_budgets for each row execute function public.hub_stamp_created();
+drop trigger if exists bt_budgets_log on public.bt_budgets;
+create trigger bt_budgets_log after insert or update or delete on public.bt_budgets for each row execute function public.hub_log();
+
+-- What every home has cost so far by cost code, counted the same way as the home's own breakdown: its QuickBooks expenses
+-- plus approved invoices QuickBooks doesn't have yet. cost_code_id is null for spending nobody has coded.
+-- done = the number is final: the home is closed, or that work is checked off in the Job Tracker.
+create or replace function public.bt_past_costs()
+returns table (job_id text, job_name text, home_type text, stage text, cost_code_id text, amount numeric, done boolean)
+language sql stable security definer set search_path = public as $$
+  with j as (
+    select b.id, b.name, b.stage, coalesce(d.data -> 'opts' ->> 'homeType', b.home_type) home_type,
+           exists (select 1 from public.bt_qb_txn t where t.job_id = b.id and coalesce(t.account,'') !~* '\mincome\M') qb,
+           d.data -> 'opts' ->> 'saleType' = 'custom' and exists (select 1 from public.bt_bill_costs c where c.job_id = b.id and c.kind = 'cost' and not c.gone) bill
+      from public.jobs b left join public.jt_job_details d on d.job_id = b.id
+     where public.can_see_costs() and b.stage in ('active','closed') and b.name !~* '\mtest\M'),
+  q as (select j.id jid, c.cost_code_id, c.amount, c.invoice_id from j cross join lateral public.bt_qb_coded(j.id) c where j.qb and coalesce(c.account,'') !~* '\mincome\M'),
+  s as (
+    select q.jid job_id, q.cost_code_id, q.amount from q
+    union all
+    select c.job_id, c.cost_code_id, c.amount from public.bt_bill_costs c join j on j.id = c.job_id where j.bill and not j.qb and not c.gone
+    union all
+    select i.job_id, i.cost_code_id, i.amount from public.bt_invoices i join j on j.id = i.job_id
+     where i.status = 'approved'
+       and not (j.qb and exists (select 1 from q where q.jid = j.id and q.invoice_id = i.id))
+       and not (j.bill is true and not j.qb and exists (select 1 from public.bt_bill_costs c where c.job_id = j.id and c.kind = 'cost' and not c.gone
+             and abs(abs(c.amount) - abs(i.amount)) < 0.005 and left(public.bt_vnorm(c.name), 6) = left(public.bt_vnorm(i.vendor), 6)
+             and (c.txn_date is null or i.invoice_date is null or abs(c.txn_date - i.invoice_date) <= 45))))
+  select j.id, j.name, j.home_type, j.stage, s.cost_code_id, sum(s.amount), j.stage = 'closed' or coalesce(max(w.pct), 0) >= 100
+    from s join j on j.id = s.job_id
+    left join public.bt_work_progress w on w.job_id = s.job_id and w.cost_code_id = s.cost_code_id
+   group by j.id, j.name, j.home_type, j.stage, s.cost_code_id having sum(s.amount) <> 0
+$$;
+revoke all on function public.bt_past_costs() from public, anon;
+grant execute on function public.bt_past_costs() to authenticated;
+
+-- Put a budget on a home. It replaces the home's budget, so it stops once a signed change order or a draw depends on it.
+create or replace function public.bt_budget_use(p_budget uuid, p_job text) returns numeric
+language plpgsql security definer set search_path = public as $$
+declare b public.bt_budgets; v numeric;
+begin
+  if not public.can_see_costs() or not public.bt_can_manage_job(p_job) then raise exception 'Only Operations, accounting or the home''s PM can set its budget.'; end if;
+  select * into b from public.bt_budgets where id = p_budget;
+  if b.id is null then raise exception 'That budget is gone. Refresh and try again.'; end if;
+  if exists (select 1 from public.bt_change_orders where job_id = p_job) or exists (select 1 from public.bt_co_docs where job_id = p_job and applied_at is not null) then
+    raise exception 'This home has change orders on its budget. Change the lines on the home instead.'; end if;
+  if exists (select 1 from public.bt_draws where job_id = p_job and voided_at is null) then
+    raise exception 'This home has draws taken against its budget. Change the lines on the home instead.'; end if;
+  if not exists (select 1 from jsonb_each_text(b.lines) x join public.bt_cost_codes c on c.id = x.key where x.value::numeric > 0) then
+    raise exception 'This budget has no amounts yet.'; end if;
+  delete from public.bt_budget_lines where job_id = p_job;
+  insert into public.bt_budget_lines (job_id, cost_code_id, budgeted_amount, original_amount, notes)
+    select p_job, x.key, round(x.value::numeric, 2), round(x.value::numeric, 2), 'From budget: ' || b.name
+      from jsonb_each_text(b.lines) x join public.bt_cost_codes c on c.id = x.key where x.value::numeric > 0;
+  update public.bt_budgets set used_job_id = p_job, used_at = now() where id = p_budget;
+  select sum(budgeted_amount) into v from public.bt_budget_lines where job_id = p_job;
+  return v;
+end $$;
+revoke all on function public.bt_budget_use(uuid, text) from public, anon;
+grant execute on function public.bt_budget_use(uuid, text) to authenticated;

@@ -331,6 +331,7 @@ tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;f
       <button class="nav-btn active" id="nav-dashboard" onclick="showTab('dashboard')"><i class="ti ti-chart-bar"></i>Dashboard</button>
       <button class="nav-btn" id="nav-tasks" onclick="showTab('tasks')" hidden><i class="ti ti-checks"></i>Tasks<span class="count" id="tk-count" hidden></span></button>
       <button class="nav-btn" id="nav-projects" onclick="showTab('projects')"><i class="ti ti-home"></i>Projects</button>
+      <button class="nav-btn" id="nav-budget" onclick="BG.mode='list';showTab('budget')"><i class="ti ti-table-import"></i>Budgets</button>
       <div class="sub">Money in and out</div>
       <button class="nav-btn" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoice Processor<span class="count" id="q-count" hidden></span></button>
       <button class="nav-btn" id="nav-ap" onclick="showTab('ap')"><i class="ti ti-cash"></i>Accounts Payable</button>
@@ -338,7 +339,6 @@ tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;f
       <button class="nav-btn" id="nav-co" onclick="showTab('co')"><i class="ti ti-file-diff"></i>Change Orders</button>
       <button class="nav-btn" id="nav-draws" onclick="showTab('draws')"><i class="ti ti-cash"></i>Draws</button>
       <div class="sub">Setup and imports</div>
-      <button class="nav-btn" id="nav-budget" onclick="showTab('budget')"><i class="ti ti-table-import"></i>Budget Importer</button>
       <button class="nav-btn" id="nav-spend" onclick="showTab('spend')"><i class="ti ti-history"></i>Spend Importer</button>
       <button class="nav-btn" id="nav-data" onclick="showTab('data')"><i class="ti ti-database"></i>Data Manager</button>
       <div class="sub">People we pay</div>
@@ -461,7 +461,7 @@ function showTab(tab){
   m.style.animation="none";m.offsetHeight;m.style.animation="fadeIn .2s ease";
   if(tab==="dashboard")renderDashboard();
   else if(tab==="invoice")renderInvoice();
-  else if(tab==="budget")renderBudget();
+  else if(tab==="budget"){if(BG.mode==="import")renderBudget();else renderBudgets();}
   else if(tab==="projects"){PD.id=null;renderProjects();}
   else if(tab==="spend")renderSpend();
   else if(tab==="data")renderData();
@@ -1870,6 +1870,131 @@ function exportInvCSV(){
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// BUDGETS: build a budget by cost code, with what past homes really cost beside each line, then put it on a home
+// ─────────────────────────────────────────────────────────────────────────────
+const BG={mode:"list",id:null,list:[],past:[],homeBud:new Map(),homes:null,pick:false,filled:false,msg:"",seq:0};
+const BG_TYPE={site:"Site built",mfg:"Manufactured"};
+const bgSum=b=>Object.entries(b.lines||{}).reduce((t,[k,v])=>t+(DB.codes.some(c=>c.id===k)?num(v):0),0);
+const bgName=id=>STORE.projects.get(id)?.address||DB.projects.find(p=>p.id===id)?.address||"a home";
+const bgShow=v=>num(v)?num(v).toLocaleString("en-US",{minimumFractionDigits:num(v)%1?2:0,maximumFractionDigits:2}):"";
+const bgCur=()=>BG.list.find(b=>b.id===BG.id);
+async function bgLoad(){
+  const [b,p,h]=await Promise.all([sb.from("bt_budgets").select("*").order("updated_at",{ascending:false}),sb.rpc("bt_past_costs"),sb.from("bt_budget_lines").select("job_id,cost_code_id,budgeted_amount").gt("budgeted_amount",0).limit(10000)]);
+  for(const r of [b,p,h])if(r.error)throw new Error(r.error.message);
+  if(!BG.uid)BG.uid=(await sb.auth.getSession()).data?.session?.user?.id||"";
+  BG.list=b.data||[];BG.past=p.data||[];BG.homeBud=new Map();
+  (h.data||[]).forEach(l=>{if(!BG.homeBud.has(l.job_id))BG.homeBud.set(l.job_id,{});BG.homeBud.get(l.job_id)[l.cost_code_id]=num(l.budgeted_amount);});
+}
+// Homes that can guide a budget: at least one finished, coded line. pct = how much of the home's spending has a cost code.
+function bgHomes(){const m=new Map();
+  BG.past.forEach(r=>{const h=m.get(r.job_id)||{id:r.job_id,name:r.job_name,type:r.home_type,closed:r.stage==="closed",coded:0,all:0,lines:{}};m.set(r.job_id,h);
+    const a=num(r.amount);h.all+=a;if(r.cost_code_id){h.coded+=a;if(r.done&&a>0)h.lines[r.cost_code_id]=a;}});
+  return[...m.values()].filter(h=>Object.keys(h.lines).length).map(h=>({...h,n:Object.keys(h.lines).length,pct:h.all>0?Math.min(100,Math.round(h.coded/h.all*100)):0})).sort((a,b)=>b.pct-a.pct||a.name.localeCompare(b.name));}
+// Start with homes of the same type whose costs are mostly coded; anyone can add or drop homes.
+const bgPickHomes=type=>new Set(bgHomes().filter(h=>h.pct>=80&&(!type||h.type===type)).map(h=>h.id));
+function bgAvg(){const by={};bgHomes().filter(h=>BG.homes.has(h.id)).forEach(h=>Object.entries(h.lines).forEach(([k,v])=>(by[k]=by[k]||[]).push(v)));
+  return Object.fromEntries(Object.entries(by).map(([k,v])=>[k,{n:v.length,avg:Math.round(v.reduce((a,b)=>a+b,0)/v.length),lo:Math.min(...v),hi:Math.max(...v)}]));}
+
+async function renderBudgets(){
+  const m=document.getElementById("main-content"),n=++BG.seq;BG.id=null;BG.mode="list";
+  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+  try{await bgLoad();}catch(e){if(n===BG.seq&&currentTab==="budget")m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>Couldn't load budgets: ${esc(e.message)}</div>`;return;}
+  if(n===BG.seq&&currentTab==="budget"&&BG.mode==="list")bgList();
+}
+function bgList(){
+  document.getElementById("main-content").innerHTML=`
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px"><h1 style="flex:1">Budgets</h1>
+    <button class="btn" onclick="BG.mode='import';showTab('budget')"><i class="ti ti-upload"></i> Upload to a home</button>
+    <button class="btn-primary" onclick="bgNew()"><i class="ti ti-plus"></i> New budget</button></div>
+  ${BG.list.length?`<div class="tbl-wrap"><table><thead><tr><th>Budget</th><th>Home type</th><th style="text-align:right">Total</th><th style="text-align:right">Per sq ft</th><th>Last used on</th></tr></thead><tbody>
+    ${BG.list.map(b=>{const t=bgSum(b);return`<tr style="cursor:pointer" onclick="bgOpen('${b.id}')"><td style="font-weight:600">${esc(b.name)} <i class="ti ti-chevron-right" style="color:var(--text3);font-size:13px"></i></td>
+      <td style="color:var(--text2)">${BG_TYPE[b.home_type]||"—"}</td><td style="text-align:right">${t?fmt(t):"—"}</td><td style="text-align:right">${t&&b.sqft?fmt(t/b.sqft):"—"}</td><td style="color:var(--text2)">${b.used_job_id?esc(bgName(b.used_job_id)):"—"}</td></tr>`;}).join("")}</tbody></table></div>`
+   :`<div class="card" style="text-align:center;padding:2.5rem 1rem"><b>No budgets yet</b><p style="color:var(--text2);margin:6px 0 0">Build one here, then put it on any home. Start blank, from a home's budget, or from what past homes cost.</p></div>`}`;
+}
+function bgDialog(html,onOk){const w=document.createElement("div");w.className="bt-modal";
+  w.innerHTML=`<form class="bt-modal-card" role="dialog" aria-modal="true">${html}<div class="bg-err" role="alert" style="color:var(--red-text);font-size:13px;min-height:18px;margin:6px 0"></div><div class="bt-modal-btns"><button type="button" class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${onOk.label}</button></div></form>`;
+  const close=()=>{w.remove();document.removeEventListener("keydown",key);},key=e=>{if(e.key==="Escape")close();},f=w.querySelector("form"),ok=w.querySelector("[data-ok]");
+  document.addEventListener("keydown",key);w.querySelector("[data-x]").onclick=close;
+  f.onsubmit=async e=>{e.preventDefault();ok.disabled=true;const err=w.querySelector(".bg-err");err.textContent="";try{if(await onOk.run(f)!==false)close();else ok.disabled=false;}catch(x){err.textContent=x.message||String(x);ok.disabled=false;}};
+  document.body.appendChild(w);w.querySelector("input,select")?.focus();return w;}
+function bgNew(){
+  const past=bgHomes().length,hb=[...BG.homeBud.keys()].filter(id=>STORE.projects.has(id)).sort((a,b)=>bgName(a).localeCompare(bgName(b)));
+  bgDialog(`<h2 style="font-size:18px;margin-bottom:12px">New budget</h2>
+    <div class="fw"><label class="lbl" for="bg-n">Name</label><input id="bg-n" maxlength="120" placeholder="e.g. 3 bed ranch, crawl space"></div>
+    <div class="grid2"><div class="fw"><label class="lbl" for="bg-t">Home type</label><select id="bg-t"><option value="site">Site built</option><option value="mfg">Manufactured</option></select></div>
+    <div class="fw"><label class="lbl" for="bg-s">Square feet</label><input id="bg-s" inputmode="numeric" placeholder="Optional"></div></div>
+    <div class="fw"><label class="lbl" for="bg-f">Start from</label><select id="bg-f"><option value="">Blank</option>${past?`<option value="past">What past homes cost</option>`:""}
+      ${BG.list.length?`<optgroup label="A saved budget">${BG.list.map(b=>`<option value="b:${b.id}">${esc(b.name)}</option>`).join("")}</optgroup>`:""}
+      ${hb.length?`<optgroup label="A home's budget">${hb.map(id=>`<option value="h:${esc(id)}">${esc(bgName(id))}</option>`).join("")}</optgroup>`:""}</select></div>`,
+  {label:"Create",run:async f=>{
+    const q=i=>f.querySelector("#"+i).value.trim(),name=q("bg-n"),from=q("bg-f"),type=q("bg-t"),sq=bgInt(q("bg-s"));
+    if(!name)throw new Error("Give it a name.");
+    let lines={};if(from.startsWith("b:"))lines={...(BG.list.find(b=>b.id===from.slice(2))?.lines||{})};else if(from.startsWith("h:"))lines={...(BG.homeBud.get(from.slice(2))||{})};
+    else if(from==="past"){BG.homes=bgPickHomes(type);Object.entries(bgAvg()).forEach(([k,a])=>lines[k]=a.avg);}
+    const r=await sb.from("bt_budgets").insert({name,home_type:type,sqft:sq,lines}).select("*").single();if(r.error)throw new Error(r.error.message);
+    BG.list.unshift(r.data);bgOpen(r.data.id);if(from==="past"&&!Object.keys(lines).length){BG.pick=true;bgEdit();}}});
+}
+const bgInt=v=>{const n=Math.round(parseFloat(String(v||"").replace(/[$,\s]/g,"")));return n>0?n:null;};
+const bgAmt=v=>{const n=parseFloat(String(v||"").replace(/[$,\s]/g,""));return n>0?Math.round(n*100)/100:0;};
+function bgOpen(id){BG.id=id;BG.mode="edit";BG.pick=false;BG.filled=false;BG.msg="";const b=bgCur();if(!b)return;BG.homes=bgPickHomes(b.home_type);bgEdit();window.scrollTo(0,0);}
+async function bgSave(patch){const b=bgCur();if(!b)return;Object.assign(b,patch);const st=document.getElementById("bg-saved");if(st)st.textContent="Saving…";
+  const id=b.id;BG.saving=(BG.saving||Promise.resolve()).then(async()=>{const r=await sb.from("bt_budgets").update(patch).eq("id",id);const el=document.getElementById("bg-saved");
+    if(el){el.textContent=r.error?"Not saved: "+r.error.message:"Saved";el.style.color=r.error?"var(--red-text)":"var(--text3)";}return!r.error;}).catch(e=>{const el=document.getElementById("bg-saved");if(el){el.textContent="Not saved: "+e.message;el.style.color="var(--red-text)";}return false;});
+  return BG.saving;}
+function bgLine(k,v){const b=bgCur();if(!b)return;const lines={...b.lines};if(v>0)lines[k]=v;else delete lines[k];bgSave({lines});bgTotals();}
+function bgTotals(){const b=bgCur();if(!b)return;const t=bgSum(b),T=document.getElementById("bg-total"),S=document.getElementById("bg-psf");if(T)T.textContent=fmt(t);if(S)S.textContent=t&&b.sqft?fmt(t/b.sqft)+" per sq ft":"";
+  DB.categories.forEach(c=>{const e=document.getElementById("bg-c-"+c.id);if(e){const x=DB.codes.filter(k=>k.category_id===c.id).reduce((n,k)=>n+num(b.lines[k.id]),0);e.textContent=x?fmt(x):"";}});}
+function bgTake(k){const a=bgAvg()[k];if(!a)return;const i=document.getElementById("bg-i-"+k);if(i)i.value=a.avg.toLocaleString("en-US");bgLine(k,a.avg);}
+function bgFill(){const b=bgCur(),av=bgAvg(),lines={...b.lines};let n=0;Object.entries(av).forEach(([k,a])=>{if(!num(lines[k])){lines[k]=a.avg;n++;}});if(!n)return;bgSave({lines});bgEdit();}
+function bgEdit(){
+  const b=bgCur();if(!b){renderBudgets();return;}
+  const homes=bgHomes(),av=bgAvg(),used=homes.filter(h=>BG.homes.has(h.id)),blank=Object.keys(av).filter(k=>!num(b.lines[k])).length,past=used.length>0;
+  const td="padding:3px 10px",rows=DB.categories.map(c=>{const cs=DB.codes.filter(k=>k.category_id===c.id&&(!BG.filled||num(b.lines[k.id])));if(!cs.length)return"";
+    return`<tr style="background:var(--bg2)"><td style="padding:7px 10px;font-weight:700">${esc(c.name)}</td><td style="padding:7px 10px;text-align:right;font-weight:700" id="bg-c-${esc(c.id)}"></td>${past?"<td></td>":""}</tr>`+cs.map(k=>{const a=av[k.id];
+      return`<tr><td style="${td}"><label for="bg-i-${esc(k.id)}"><span style="color:var(--text3);font-size:12px">${esc(k.code)}</span> ${esc(k.name)}</label></td>
+        <td style="${td};width:clamp(100px,14vw,150px)"><input id="bg-i-${esc(k.id)}" class="bg-amt" inputmode="decimal" value="${bgShow(b.lines[k.id])}" placeholder="0" style="text-align:right;min-height:36px;padding:5px 8px" onfocus="this.select()" onchange="const v=bgAmt(this.value);this.value=bgShow(v);bgLine('${esc(k.id)}',v)"></td>
+        ${past?`<td style="${td};text-align:right;width:clamp(110px,16vw,190px)">${a?`<button class="btn btn-sm" title="Use this amount" onclick="bgTake('${esc(k.id)}')">${fmt(a.avg)}</button><small style="display:block;color:var(--text3)">${a.n===1?"1 home":`${a.n} homes · ${fmt(a.lo)} to ${fmt(a.hi)}`}</small>`:""}</td>`:""}</tr>`;}).join("");}).join("");
+  const own=VIEWER.isOps||VIEWER.role==="accounting"||(!!BG.uid&&b.created_by===BG.uid);
+  document.getElementById("main-content").innerHTML=`
+  <button class="btn btn-sm" onclick="renderBudgets()" style="margin-bottom:12px"><i class="ti ti-arrow-left"></i> Budgets</button>
+  ${BG.msg?`<div class="alert alert-ok" style="margin-bottom:12px"><i class="ti ti-circle-check"></i><div style="flex:1">${esc(BG.msg)}</div>${b.used_job_id?`<button class="btn btn-sm" onclick="bgHome('${esc(b.used_job_id)}')">Open the home</button>`:""}</div>`:""}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+    <div style="flex:1;min-width:220px"><label class="lbl" for="bg-name">Budget</label><input id="bg-name" maxlength="120" value="${esc(b.name)}" style="font-weight:700" onchange="const v=this.value.trim();if(v)bgSave({name:v});else this.value=bgCur().name"></div>
+    <div style="width:160px"><label class="lbl" for="bg-type">Home type</label><select id="bg-type" onchange="bgSave({home_type:this.value});BG.homes=bgPickHomes(this.value);bgEdit()">${b.home_type?"":`<option value="">Choose…</option>`}${Object.entries(BG_TYPE).map(([v,l])=>`<option value="${v}"${b.home_type===v?" selected":""}>${l}</option>`).join("")}</select></div>
+    <div style="width:110px"><label class="lbl" for="bg-sq">Sq ft</label><input id="bg-sq" inputmode="numeric" value="${b.sqft||""}" onchange="const v=bgInt(this.value);this.value=v||'';bgSave({sqft:v}).then(bgTotals);bgTotals()"></div>
+    <button class="btn-primary" onclick="bgUse({budget:'${b.id}'})">Put on a home</button></div>
+  <div class="card" style="margin-bottom:14px;padding:12px 16px">
+    ${homes.length?`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px;font-size:14px">${past?`Past costs from <b>${used.length} home${used.length===1?"":"s"}</b>. Click an amount to use it.`:"No past homes picked yet."}</div>
+      ${blank?`<button class="btn btn-sm" onclick="bgFill()">Fill ${blank} blank line${blank===1?"":"s"}</button>`:""}<button class="btn btn-sm" onclick="BG.pick=!BG.pick;bgEdit()">${BG.pick?"Done":"Choose homes"}</button></div>
+      ${BG.pick?`<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">${homes.map(h=>`<label style="display:flex;gap:8px;align-items:center;padding:5px 0;font-size:14px;cursor:pointer"><input type="checkbox" style="width:auto;min-height:0" ${BG.homes.has(h.id)?"checked":""} onchange="this.checked?BG.homes.add('${esc(h.id)}'):BG.homes.delete('${esc(h.id)}');bgEdit()"><span style="flex:1">${esc(h.name)} <small style="color:var(--text2)">${[BG_TYPE[h.type],h.closed?"closed":"building",h.n+" finished line"+(h.n===1?"":"s")].filter(Boolean).join(" · ")}</small></span><span class="pill ${h.pct>=80?"pill-green":"pill-amber"}">${h.pct}% coded</span></label>`).join("")}
+        <p style="font-size:12px;color:var(--text2);margin:6px 0 0">A line counts once its work is checked off in the Job Tracker or the home is closed. Spending with no cost code is left out, so a home under 80% coded can read low.</p></div>`:""}`
+    :`<div style="font-size:14px;color:var(--text2)">Past costs will show beside each line once homes have finished work with cost codes on their expenses.</div>`}</div>
+  <div class="tbl-wrap"><table style="font-size:14px"><thead><tr><th><label style="font-weight:inherit;cursor:pointer"><input type="checkbox" style="width:auto;min-height:0;vertical-align:middle" ${BG.filled?"checked":""} onchange="BG.filled=this.checked;bgEdit()"> Only filled lines</label></th><th style="text-align:right">Budget</th>${past?`<th style="text-align:right">Past homes</th>`:""}</tr></thead><tbody>${rows||`<tr><td colspan="3" style="padding:18px;text-align:center;color:var(--text2)">No filled lines yet.</td></tr>`}</tbody></table></div>
+  <div style="position:sticky;bottom:0;background:var(--bg);border-top:2px solid var(--border);padding:12px 10px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><b>Total</b><b id="bg-total" style="font-size:20px"></b><span id="bg-psf" style="color:var(--text2)"></span><span style="flex:1"></span><small id="bg-saved" role="status" style="color:var(--text3)"></small>${own?`<button class="btn btn-sm" onclick="bgDelete()">Delete</button>`:""}</div>`;
+  bgTotals();
+}
+document.addEventListener("keydown",e=>{if(e.key!=="Enter"||!e.target.classList?.contains("bg-amt"))return;e.preventDefault();const a=[...document.querySelectorAll(".bg-amt")],n=a[a.indexOf(e.target)+1];n?n.focus():e.target.blur();});
+async function bgDelete(){const b=bgCur();if(!b||!await uiConfirm(`Delete "${b.name}"? Homes already using it keep their budgets.`))return;
+  const r=await sb.from("bt_budgets").delete().eq("id",b.id).select("id");if(r.error||!(r.data||[]).length){uiAlert("Couldn't delete it"+(r.error?": "+r.error.message:". Only Operations, accounting or the person who made it can."));return;}renderBudgets();}
+function bgHome(id){showTab("projects");projOpen(id);}
+// Put a saved budget on a home, from the budget or from the home.
+async function bgUse({budget="",job=""}){
+  if(!BG.list.length||job)try{await bgLoad();}catch(e){uiAlert("Couldn't load budgets: "+e.message);return;}
+  if(!BG.list.length){if(await uiDialog("No saved budgets yet. Build one in Budgets first.",{ok:"Go to Budgets",cancel:"Cancel"})){BG.mode="list";showTab("budget");}return;}
+  const mine=DB.projects.filter(p=>VIEWER.isOps||VIEWER.role==="accounting"||STORE.projects.get(p.id)?.pm_id===VIEWER.id);
+  const w=bgDialog(`<h2 style="font-size:18px;margin-bottom:12px">Put a budget on a home</h2>
+    <div class="fw"><label class="lbl" for="bg-ub">Budget</label><select id="bg-ub"><option value="">Choose…</option>${BG.list.map(b=>`<option value="${b.id}"${b.id===budget?" selected":""}>${esc(b.name)} · ${fmt(bgSum(b))}</option>`).join("")}</select></div>
+    <div class="fw"><label class="lbl" for="bg-uj">Home</label><select id="bg-uj"><option value="">Choose…</option>${homeOpts(mine,job)}</select></div><div id="bg-un"></div>`,
+  {label:"Put it on",run:async f=>{const bid=f.querySelector("#bg-ub").value,j=f.querySelector("#bg-uj").value;if(!bid||!j)throw new Error("Pick a budget and a home.");
+    if(BG.saving&&await BG.saving===false)throw new Error("Your last change didn't save. Fix that first.");
+    const r=await sb.rpc("bt_budget_use",{p_budget:bid,p_job:j});if(r.error)throw new Error(r.error.message);
+    if(job){projOpen(j);return;}
+    const b=BG.list.find(x=>x.id===bid);b.used_job_id=j;BG.homeBud.set(j,{...b.lines});BG.msg=`${b.name} is now the budget for ${bgName(j)}: ${fmt(r.data)}.`;bgEdit();window.scrollTo(0,0);}});
+  const note=()=>{const h=BG.homeBud.get(w.querySelector("#bg-uj").value),t=h?Object.values(h).reduce((a,x)=>a+num(x),0):0;w.querySelector("#bg-un").innerHTML=t?`<div class="alert alert-warn"><i class="ti ti-alert-triangle"></i><div>This home already has a ${fmt(t)} budget. This replaces it.</div></div>`:"";};
+  w.addEventListener("change",note);note();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BUDGET IMPORTER
 // ─────────────────────────────────────────────────────────────────────────────
 let budState={step:0,fileName:"",sheetNames:[],selSheet:"",rawRows:[],headers:[],colCode:"",colAmt:"",colDesc:"",selProjId:"",reviewRows:[],wb:null,importing:false,result:null};
@@ -1885,7 +2010,7 @@ function renderBudget(){
   </div>`).join("")}</div>`;
 
   if(b.step===0){
-    m.innerHTML=stepBar+`
+    m.innerHTML=`<button class="btn btn-sm" onclick="BG.mode='list';showTab('budget')" style="margin-bottom:12px"><i class="ti ti-arrow-left"></i> Budgets</button>`+stepBar+`
     <div class="card" style="margin-bottom:14px">
       <p class="section-label">Project</p>
       <div class="fw"><label class="lbl">Which project is this estimate for? *</label>
@@ -2192,7 +2317,7 @@ function pdBvsLine(budget,spentAmt,label){
   if(!(budget>0))return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font-size:14px"><b>${fmt(spentAmt)}</b> <span style="color:var(--text2)">${label.toLowerCase()}</span></div></div>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px;padding:12px 14px;border:1.5px solid var(--yellow);background:var(--yellow-soft);border-radius:10px">
       <i class="ti ti-table-import" style="font-size:22px"></i><div style="flex:1;min-width:200px"><b>No budget for this home yet</b><div style="font-size:13px;color:var(--text2)">Upload its estimate so spending can be compared against it.</div></div>
-      <button class="btn-primary" onclick="pdUploadBudget()"><i class="ti ti-upload"></i> Upload budget</button></div>`;
+      <button class="btn" onclick="bgUse({job:PD.id})">Use a saved budget</button><button class="btn-primary" onclick="pdUploadBudget()"><i class="ti ti-upload"></i> Upload budget</button></div>`;
   const pct=spentAmt/budget*100,over=spentAmt>budget,left=budget-spentAmt;
   return`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px">
     <div style="font-size:14px"><span style="color:var(--text2)">Budgeted</span> <b>${fmt(budget)}</b> &nbsp;·&nbsp; <span style="color:var(--text2)">${label}</span> <b>${fmt(spentAmt)}</b></div>
@@ -2357,7 +2482,7 @@ function buildProjDetail(){
       ${noCode?`<tr style="border-top:2px solid var(--border);background:var(--red-bg)">${td(`<b style="color:var(--red-text)">Needs a cost code</b>${useQb?` <a href="#" style="font-size:12px" onclick="PD.tab='all';PD.kind='nocode';buildProjDetail();return false">Code them</a>`:""}`)}${td("—",1)}${td(fmt(noCode),1,"font-weight:700;color:var(--red-text)")}<td colspan="4"></td></tr>`:""}
       </tbody></table></div>
       <p style="font-size:12px;color:var(--text3);margin:0;padding:8px 12px;border-top:1px solid var(--border)">${pdTwinKey()} &nbsp;·&nbsp; Click a cost code to see what's in it.${useQb?" Spent is every QuickBooks expense on this home by cost code, plus approved invoices QuickBooks doesn't have yet.":""}</p>`
-      :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Import an estimate with the Budget Importer.</div>`;
+      :`<div style="text-align:center;padding:2rem;color:var(--text2);font-size:13px">No budget or spending on this home yet. Put one on from Budgets.</div>`;
   }else if(PD.tab==="inv"){
     const pill=s=>({approved:"pill-green",pending:"pill-amber",rejected:"pill-red"}[s]||"");
     body=D.q.length?`<div class="alert" style="background:var(--yellow-soft);margin:12px"><i class="ti ti-clock"></i>${D.q.length} invoice${D.q.length>1?"s":""} waiting for approval in the Invoice Processor (${fmt(D.q.reduce((t,x)=>t+num(x.amount),0),2)}).</div>`:"";
@@ -6182,7 +6307,7 @@ function pdReadyHTML(jobId){
     </tbody></table></div>`:`<p style="padding:0 14px 14px;margin:0;color:var(--text2);font-size:13px">Nothing waiting. As tasks are checked off in the Job Tracker, the matching budget lines show up here.</p>`}</div>`;
 }
 // The button by the tabs: spec homes start a draw, custom homes start a customer invoice.
-function pdUploadBudget(){const id=PD.id;showTab("budget");budState.selProjId=id;renderBudget();window.scrollTo(0,0);}
+function pdUploadBudget(){const id=PD.id;BG.mode="import";showTab("budget");budState.selProjId=id;renderBudget();window.scrollTo(0,0);}
 function pdStartDraw(){const id=PD.data.job?.id||PD.id;PD.tab="draws";
   const ready=[...(PD.data.work?.values()||[])].some(r=>num(r.ready_amount)>0&&(DR.pick[id]||{})[r.cost_code_id]!==false);
   if(ready)return pdDrawStart(id);
