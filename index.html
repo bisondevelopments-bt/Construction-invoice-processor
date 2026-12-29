@@ -5914,7 +5914,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const gDate=r=>gid(r)?gMax.get(gid(r)):r.date;
   const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?!r.billed:!!r.billed);
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
-    :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(gid(a)).localeCompare(String(gid(b))):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
+    :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(gid(a)).localeCompare(String(gid(b)))||(a.invId?0:1)-(b.invId?0:1):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
