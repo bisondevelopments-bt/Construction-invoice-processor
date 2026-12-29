@@ -2755,6 +2755,7 @@ async function renderProjects(){
       const f={};(sm.data||[]).forEach(r=>{f[r.id]={budget:num(r.total_budget),bt:num(r.total_spent),qb:null};});
       (qb.data||[]).forEach(r=>{if(!r.job_id)return;(f[r.job_id]=f[r.job_id]||{budget:0,bt:0,qb:null}).qb=(f[r.job_id].qb||0)+num(r.amount);});
       projState.fin=f;}catch(_){projState.fin={};}
+    try{const r=await sb.from("bt_cust_invoices").select("job_id,status").in("status",["draft","approved","sent"]);const m=new Map();(r.data||[]).forEach(i=>m.set(i.job_id,(m.get(i.job_id)||0)+1));projState.openInv=m;}catch(_){projState.openInv=new Map();}
     try{const r=await sb.rpc("bt_custom_jobs");projState.custom=new Set((r.data||[]).map(x=>typeof x==="string"?x:x.bt_custom_jobs));}catch(_){projState.custom=new Set();}
     buildProjects();
   }catch(e){
@@ -2810,10 +2811,10 @@ function buildProjects(){
   <div class="tbl-wrap">
     <table>
       <thead><tr>
-        <th>Home</th><th>Subdivision</th><th style="text-align:right">Budgeted</th><th style="text-align:right">Spent (QuickBooks)</th><th style="min-width:110px"></th><th>Status</th><th>PM</th>
+        <th>Home</th><th>Subdivision</th><th style="text-align:right">Budgeted</th><th style="text-align:right">Spent (QuickBooks)</th><th style="min-width:110px"></th><th>Status</th><th>PM</th><th></th>
       </tr></thead>
       <tbody>
-      ${shown.length===0?`<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text2)">${allProjects.length?(K==="custom"?"No custom builds. A home is custom when its sale type is Custom in the Job Tracker.":"No spec homes."):"No homes yet. Homes are added in the Job Tracker."}</td></tr>`
+      ${shown.length===0?`<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text2)">${allProjects.length?(K==="custom"?"No custom builds. A home is custom when its sale type is Custom in the Job Tracker.":"No spec homes."):"No homes yet. Homes are added in the Job Tracker."}</td></tr>`
       :shown.map(p=>{
         const st=STATUSES.find(s=>s.v===p.status)||STATUSES[0];
         return`<tr style="cursor:pointer" onclick="projOpen('${p.id}')" title="See the breakdown">
@@ -2825,6 +2826,7 @@ function buildProjects(){
               <td>${pc==null?"":`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1">${pdTwin(b,q,5)}</div><span style="font-size:11px;color:${pc>100?"var(--red-text)":"var(--text2)"}">${Math.round(pc)}%</span></div>`}</td>`;})()}
           <td><span class="pill ${st.cls}">${st.l}</span></td>
           <td style="color:var(--text2);white-space:nowrap">${esc(p.pm_name||"No PM")}</td>
+          <td style="text-align:right;white-space:nowrap">${(()=>{const n=(projState.openInv||new Map()).get(p.id)||0;return n?`<button class="btn btn-sm" style="border:2px solid var(--yellow);background:transparent;margin:0" title="Customer invoices not paid yet (draft, approved or sent)" onclick="event.stopPropagation();projOpen('${p.id}');PD.tab='bill';BL.view='invs';BL.open=null">${n} open invoice${n===1?"":"s"}</button>`:"";})()}</td>
         </tr>`;
       }).join("")}
       </tbody>
