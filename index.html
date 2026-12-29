@@ -1975,14 +1975,15 @@ function renderBudget(){
     b.reviewRows.forEach((row,i)=>{
       const tr=document.createElement("tr");
       tr.id=`bud-row-${i}`;
-      tr.style.cssText=`opacity:${row.skip?0.4:1};background:${!row.skip&&!row.codeId?"var(--red-bg)":"transparent"}`;
+      const chk=!row.skip&&row.codeId&&(row.how==="guess"||row.how==="conflict");
+      tr.style.cssText=`opacity:${row.skip?0.4:1};background:${!row.skip&&!row.codeId?"var(--red-bg)":chk?"var(--row-dup)":"transparent"}`;
       tr.innerHTML=`
         <td><input type="checkbox" ${row.skip?"checked":""} style="width:auto;padding:0;cursor:pointer" onchange="onBudSkip(${i},this.checked)"></td>
-        <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px" title="${row.rawCode}">${row.rawCode||"—"}</td>
+        <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px" title="${esc(row.rawCode+" "+row.rawDesc)}">${esc(row.rawCode||"—")} ${row.rawDesc&&row.rawDesc!==row.rawCode?`<span style="color:var(--text2)">${esc(row.rawDesc)}</span>`:""}${chk?`<div style="font-size:11px;font-weight:700;color:var(--amber-text)">Check: best guess</div>`:row.how==="old"?`<div style="font-size:11px;color:var(--text3)">from the old template</div>`:""}</td>
         <td><input type="number" step="0.01" value="${row.parsedAmt}" style="width:110px" onchange="budState.reviewRows[${i}].parsedAmt=parseFloat(this.value)||0;updateBudBtn()"></td>
         <td style="min-width:240px"><select onchange="onBudCodeChange(${i},this.value,this)" style="font-size:12px;color:${row.codeId?"var(--text)":"var(--red)"}">
           <option value="">— Assign cost code —</option>
-          ${DB.categories.map(cat=>`<optgroup label="${cat.name}">${DB.codes.filter(c=>c.category_id===cat.id).map(c=>`<option value="${c.id}"${c.id===row.codeId?" selected":""}>${c.name}</option>`).join("")}</optgroup>`).join("")}
+          ${DB.categories.map(cat=>`<optgroup label="${cat.name}">${DB.codes.filter(c=>c.category_id===cat.id).map(c=>`<option value="${c.id}"${c.id===row.codeId?" selected":""}>${c.code} ${c.name}</option>`).join("")}</optgroup>`).join("")}
         </select></td>`;
       tbody.appendChild(tr);
     });
@@ -2033,8 +2034,24 @@ function loadBudSheet(name){
   budState.colCode=budState.headers[lower.findIndex(h=>h.includes("code")||h.includes("item"))]||"";
   budState.colAmt=budState.headers[lower.findIndex(h=>h.includes("amount")||h.includes("budget")||h.includes("total")||h.includes("price"))]||"";
   budState.colDesc=budState.headers[lower.findIndex(h=>h.includes("desc")||h.includes("name"))]||"";
+  const w=budState.headers.length,cnt=i=>budState.rawRows.filter(r=>/^\d{4}$/.test(String(r[i]??"").trim())).length;
+  let best=-1,bn=0;for(let i=0;i<w;i++){const n=cnt(i);if(n>bn){bn=n;best=i;}}
+  if(best>=0&&bn>=3){budState.colCode=budState.headers[best];
+    const txt=i=>budState.rawRows.filter(r=>/^\d{4}$/.test(String(r[best]??"").trim())&&isNaN(parseFloat(String(r[i]??"").replace(/[$,]/g,"")))&&String(r[i]??"").trim()).length;
+    let di=-1,dn=0;for(let i=best+1;i<Math.min(w,best+4);i++){const n=txt(i);if(n>dn){dn=n;di=i;}}if(di>=0)budState.colDesc=budState.headers[di];}
+  const bi=lower.findIndex(h=>h.includes("budget"));if(bi>=0)budState.colAmt=budState.headers[bi];
 }
 
+// The old Master Construction Budget Template used its own numbers (its 1101 is Building Permits, BuildTrack's 1101 is Blueprints).
+// Its line names are translated to BuildTrack's codes here, so a budget made from either template lands on the right lines.
+const BUD_OLD={"blueprints":"1101","site plans and surveys":"1102","building permits":"1001","dumpsters":"1201","portable toilets":"1202","fuel":"1204","insurance":"1203","security fencing":"7003","security cameras":"7003","demolition":"2113","lot clearing":"2101","preliminary site grading - machine":"2101","preliminary site grading - manual":"2102","fill dirt and material":"2115","earth hauling":"2115","rough grading - machine":"2115","rough grading - manual":"2116","finish grading - machine":"2104","finish grading - manual":"2105","driveway materials":"2108","driveway installation - machine":"2109","driveway installation - manual":"2110","culvert installation":"2107","asphalt":"2112","equipment rental":"7003","temporary electric":"2301","nes fees (pole sets)":"2308","electric service fees":"2310","water connection fees":"2302","water line install":"2303","septic systems install":"2304","interceptor drain install":"2304","sewer connection fees":"2306","sewer line install":"2307","gas service install":"2309","other utility connections":"2310","footers material":"2001","footers installation":"2002","foundation material":"2003","foundation installation":"2004","fill piers":"2006","crawlspace prep":"2005","waterproofing":"2005","retainer wall installation":"2007","structural slab material":"2201","structural slab instalation":"2202","structural slab installation":"2202","front patio materials":"2203","front patio instalation":"2204","front patio installation":"2204","back patio materials":"2203","back patio instalation":"2204","back patio installation":"2204","hvac slab":"2203","garage/carport material":"2205","garage/carport installation":"2206","concrete steps":"2210","sidewalks":"2210","steel stairs":"3001","steel beams":"3001","steal posts":"3001","steel posts":"3001","metal handrail (verticle)":"3001","framing material":"3101","framing labor":"3102","deck material":"3110","deck labor":"3111","windows":"3104","exterior doors":"3106","garage doors":"3106","roofing material":"3201","roofing installation":"3202","plumbing material":"3304","plumbing installation":"3301","tubs/shower kits":"3302","plumbing package":"3304","electrical install":"3401","electrical service":"3401","lighting package":"3403","hvac material":"3501","hvac labor":"3502","insulation material":"4101","insulation installation":"4103","drywall material":"4201","drywall installation":"4202","interior paint material":"4301","interior paint installation":"4302","door/trim package":"4601","door/trim installation":"4602","baluster railing material":"4606","baluster railing installation":"4607","punchout material":"4912","punchout installation":"4913","flooring material":"4701","flooring installation":"4702","tile material":"4801","tile installation":"4802","bathroom shower glass":"4901","cabinets":"4401","countertops":"4402","vanities":"4403","appliance package":"4921","appliance installation":"4922","brick material":"5102","brick installation":"5103","fireplace installation":"3602","chimney installation":"3605","stone material":"5102","stone installation":"5103","masonry other":"3604","siding installation":"5101","gutters installation":"5107","exterior trim material":"5101","exterior trim install":"5101","exterior paint/stain material":"5201","exterior paint/stain installation":"5202","fence material":"6401","fence installation":"6402","landscaping material":"6101","landscaping installation":"6102","mailbox":"6103","termite protection":"6301","pest control":"6302","construction clean-up":"6201","cleaning - final":"6203","walk through inspection costs":"1001","general labor":"7001","management":"7006"};
+const budNorm=t=>String(t||"").toLowerCase().replace(/&/g,"and").replace(/\s+/g," ").trim();
+// Match one budget row by its name first; trust the number only when the name agrees with BuildTrack's line.
+function matchBudRow(code,desc){const c=String(code||"").trim(),d=budNorm(desc),byCode=c&&DB.codes.find(x=>x.code===c);
+  if(d){const exact=DB.codes.find(x=>budNorm(x.name)===d);if(exact)return{m:exact,how:"name"};
+    const old=BUD_OLD[d];if(old){const x=DB.codes.find(y=>y.code===old);if(x)return{m:x,how:"old"};}}
+  if(byCode&&(!d||budNorm(byCode.name).split(" ").some(w=>w.length>3&&d.includes(w))))return{m:byCode,how:"code"};
+  const g=matchBudCode(desc||code);return g?{m:g,how:byCode?"conflict":"guess"}:{m:null,how:""};}
 function matchBudCode(raw){
   if(!raw)return null;
   const s=String(raw).trim();
@@ -2050,8 +2067,8 @@ function buildBudReview(){
   budState.reviewRows=budState.rawRows.map((row,i)=>{
     const rc=ci>=0?row[ci]:"",ra=ai>=0?row[ai]:"",rd=di>=0?row[di]:"";
     const amt=parseFloat(String(ra).replace(/[$,]/g,""))||0;
-    const matched=matchBudCode(rc||rd);
-    return{idx:i,rawCode:String(rc||rd||"").trim(),parsedAmt:amt,rawDesc:String(rd||"").trim(),matched,codeId:matched?.id||"",skip:amt===0};
+    const {m:matched,how}=matchBudRow(rc,rd);
+    return{idx:i,rawCode:String(rc||rd||"").trim(),parsedAmt:amt,rawDesc:String(rd||"").trim(),matched,how,codeId:matched?.id||"",skip:amt===0};
   }).filter(r=>r.rawCode||r.parsedAmt>0);
   budState.step=2;renderBudget();
 }
