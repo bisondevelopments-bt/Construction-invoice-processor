@@ -6812,5 +6812,43 @@ async function vnAddPayee(name,kind){
   });
 }
 </script>
+<script>
+// Every cost code dropdown becomes a search box: type part of the number or name and pick from the list.
+// The original dropdown stays (hidden) underneath, so everything that reads it keeps working.
+(function(){
+  let n=0;
+  const isCode=sel=>{if(sel.dataset.ccs||sel.multiple)return false;const f=sel.options[0];return /cost code/i.test(sel.getAttribute("aria-label")||"")||(f&&f.value===""&&/cost code/i.test(f.textContent));};
+  const norm=t=>String(t||"").trim().toLowerCase();
+  function fill(sel,inp,dl){const opts=[...sel.options].filter(o=>o.value);const sig=opts.length+":"+(opts[0]?.value||"")+":"+(opts.at(-1)?.value||"");
+    if(dl.dataset.sig!==sig){dl.innerHTML=opts.map(o=>`<option value="${o.textContent.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;")}">`).join("");dl.dataset.sig=sig;}
+    if(document.activeElement!==inp){const o=sel.selectedOptions[0];inp.value=o&&o.value?o.textContent.trim():"";}
+    inp.disabled=sel.disabled;}
+  function wire(sel){
+    sel.dataset.ccs="1";const id="ccs-dl-"+(++n),dl=document.createElement("datalist");dl.id=id;
+    const inp=document.createElement("input");inp.type="text";inp.setAttribute("list",id);inp.autocomplete="off";
+    inp.placeholder=(sel.options[0]&&!sel.options[0].value?sel.options[0].textContent:"Cost code").replace(/[—-]/g,"").trim()+" (type to search)";
+    inp.setAttribute("aria-label",sel.getAttribute("aria-label")||"Cost code");inp.className=sel.className;inp.style.cssText=sel.style.cssText;if(!sel.style.width)inp.style.width="100%";
+    if(sel.id&&!document.querySelector(`label[for="${sel.id}"] ~ input[list]`)){}
+    const pick=()=>{const v=norm(inp.value),opts=[...sel.options];
+      if(!v){if(opts.some(o=>o.value==="")&&sel.value!==""){sel.value="";sel.dispatchEvent(new Event("change",{bubbles:true}));}return;}
+      let o=opts.find(x=>x.value&&norm(x.textContent)===v);
+      if(!o){const m=opts.filter(x=>x.value&&norm(x.textContent).includes(v));if(m.length===1)o=m[0];}
+      if(!o){inp.style.borderColor="var(--red)";return;}
+      inp.style.borderColor="";inp.value=o.textContent.trim();
+      if(sel.value!==o.value){sel.value=o.value;sel.dispatchEvent(new Event("input",{bubbles:true}));sel.dispatchEvent(new Event("change",{bubbles:true}));}};
+    inp.addEventListener("change",pick);
+    inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();pick();}});
+    inp.addEventListener("focus",()=>inp.select());
+    inp.addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==inp){const o=sel.selectedOptions[0];if(!inp.style.borderColor)inp.value=o&&o.value?o.textContent.trim():"";}},150));
+    sel.style.display="none";sel.after(inp,dl);sel._ccs=[inp,dl];fill(sel,inp,dl);}
+  const scan=()=>{document.querySelectorAll("select").forEach(sel=>{if(sel._ccs){if(sel.isConnected)fill(sel,...sel._ccs);return;}if(isCode(sel))wire(sel);});};
+  let q=false;const later=()=>{if(q)return;q=true;requestAnimationFrame(()=>{q=false;scan();});};
+  const start=()=>{scan();new MutationObserver(later).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});};
+  document.readyState==="loading"?document.addEventListener("DOMContentLoaded",start):start();
+  // Code that sets a dropdown's value directly (no event) is picked up here too.
+  const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value");
+  Object.defineProperty(HTMLSelectElement.prototype,"value",{get(){return d.get.call(this);},set(v){d.set.call(this,v);if(this._ccs)later();},configurable:true});
+})();
+</script>
 </body>
 </html>
