@@ -2473,7 +2473,7 @@ async function blMake(){
   if(BL.busy)return;
   const B=PD.data.bill,f=blFee(),d=blDraft(),{lines}=blLines(),v=id=>document.getElementById(id)?.value.trim()||"";
   if(f.pct==null&&!await uiConfirm("No builder fee % is set for this home. Make the invoice with no fee?",false))return;
-  const p={job_id:PD.id,number:v("bl-num"),inv_date:v("bl-date"),due_date:v("bl-due")||null,customer_name:v("bl-cust"),note:v("bl-note"),fee_pct:f.pct||0,fee_on_hours:f.hours,cost_ids:[],
+  const p={job_id:PD.id,hide_amounts:!!d.hideAmts,number:v("bl-num"),inv_date:v("bl-date"),due_date:v("bl-due")||null,customer_name:v("bl-cust"),note:v("bl-note"),fee_pct:f.pct||0,fee_on_hours:f.hours,cost_ids:[],
     combine:lines.map(l=>({description:l.description,amount:l.amount,cost_code_id:l.code||null,cost_ids:l.ids,fee:l.fee})),
     set:blSetRows().map(r=>({cost_code_id:r.k,amount:Math.min(r.left,num(BL.set[r.k]))})).filter(r=>r.amount>0),other:d.other.filter(o=>num(o.amount)).map(o=>({description:o.description,amount:num(o.amount),fee:!!o.fee}))};
   if(!p.inv_date)return uiAlert("Pick the invoice date.");
@@ -2524,7 +2524,7 @@ function blPrint(id){
   <button onclick="print()">Print or save as PDF</button>${i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':i.approved_at?"":'<p style="color:#B83227;font-weight:700">DRAFT, not approved</p>'}
   <div class="h"><div><b style="font-size:18px">Bison Developments, LLC</b></div><div class="r"><h1>Invoice</h1>No. ${esc(i.number)}<br>Date ${blDate(i.inv_date)}${i.due_date?`<br>Due ${blDate(i.due_date)}`:""}</div></div>
   <p style="margin-top:20px"><b>Bill to</b><br>${esc(i.customer_name||"")}</p><p><b>Progress billing</b><br>${esc(addr)}</p>
-  <table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>
+  ${i.hide_amounts?`<table><thead><tr><th>Description</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td></tr>`).join("")}</tbody></table>`:`<table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>`}
   <div class="t"><div class="b"><span>Total due</span><span>${m(i.total)}</span></div></div>${i.note?`<p style="white-space:pre-wrap">${esc(i.note)}</p>`:""}`);w.document.close();
 }
 const blTh=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
@@ -2571,7 +2571,9 @@ function blInvoiceHTML(){
     <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--bg2)"><th style="text-align:left;padding:6px 8px">Description</th><th style="text-align:right;padding:6px 8px">Amount</th><th></th></tr></thead>
       <tbody>${lines.map(lineRow).join("")}${sets.filter(r=>r.left>0).map(setRow).join("")}${d.other.map(otherRow).join("")}
       ${!lines.length&&!d.other.length?`<tr><td colspan="3" style="padding:18px 8px;color:var(--text2);text-align:center">Nothing pushed yet. On the home's <a href="#" onclick="event.preventDefault();PD.tab='costs';buildProjDetail()">Billing tab</a>, click <b>Push</b> on the costs to bill.</td></tr>`:""}</tbody></table>
-    <button class="btn btn-sm" style="margin-top:8px" onclick="blDraft().other.push({description:'',amount:'',fee:false});blDraftSave(true);buildProjDetail()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" style="margin:0" onclick="blDraft().other.push({description:'',amount:'',fee:false});blDraftSave(true);buildProjDetail()"><i class="ti ti-plus" style="margin-right:4px"></i>Add a line</button>
+      <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-left:auto;cursor:pointer"><input type="checkbox" ${d.hideAmts?"":"checked"} onchange="blDraft().hideAmts=!this.checked;blDraftSave(true);buildProjDetail()"> Show the amount on each line</label></div>
+    ${d.hideAmts?`<p style="font-size:12px;color:var(--text2);margin:6px 0 0">The customer's copy lists the lines without amounts and shows only the total.</p>`:""}
     ${held.length?`<p style="font-size:12px;color:var(--amber-text);margin:8px 0 0">${held.length} pushed cost${held.length===1?"":"s"} can't go on yet (${[...new Set(held.map(x=>x.w==="rate"?"no billing rate":x.w==="set"?"set-price code":x.w==="skip"?"left off":x.w))].join(", ")}). Fix them on the Billing tab.</p>`:""}
     <div style="display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-top:18px">
       <div style="flex:1;min-width:240px"><label style="font-size:12px;color:var(--text2)">Note to the customer<textarea id="bl-note" rows="3" style="width:100%;font-size:13px;padding:6px 8px" oninput="BL.form.note=this.value">${esc(F.note)}</textarea></label></div>

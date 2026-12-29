@@ -1972,6 +1972,7 @@ create table if not exists public.bt_cust_invoices (
   created_at    timestamptz not null default now(), created_by uuid,
   voided_at     timestamptz, voided_by uuid
 );
+alter table public.bt_cust_invoices add column if not exists hide_amounts boolean not null default false;  -- print only the total, not each line's amount
 create unique index if not exists bt_ci_num_idx on public.bt_cust_invoices (number) where status <> 'void';
 create index if not exists bt_ci_job_idx on public.bt_cust_invoices (job_id, inv_date desc);
 create table if not exists public.bt_cust_invoice_lines (
@@ -2029,8 +2030,8 @@ begin
      where not exists (select 1 from public.bt_cust_invoices i where i.status <> 'void' and i.number = to_char(v_date, 'MMDDYY') || lpad(n::text, 2, '0')) order by n limit 1;
   elsif exists (select 1 from public.bt_cust_invoices i where i.status <> 'void' and i.number = v_num) then raise exception 'Invoice number % is already used.', v_num;
   end if;
-  insert into public.bt_cust_invoices (job_id, number, inv_date, due_date, customer_name, note, fee_pct, subtotal, fee, total, created_by)
-  values (v_job, v_num, v_date, coalesce((p->>'due_date')::date, v_date + 30), nullif(btrim(p->>'customer_name'), ''), nullif(btrim(p->>'note'), ''), v_pct, 0, 0, 0, public.hub_person_id())
+  insert into public.bt_cust_invoices (job_id, number, inv_date, due_date, customer_name, note, fee_pct, subtotal, fee, total, created_by, hide_amounts)
+  values (v_job, v_num, v_date, coalesce((p->>'due_date')::date, v_date + 30), nullif(btrim(p->>'customer_name'), ''), nullif(btrim(p->>'note'), ''), v_pct, 0, 0, 0, public.hub_person_id(), coalesce((p->>'hide_amounts')::boolean, false))
   returning id into v_id;
 
   select count(distinct e) into v_want from jsonb_array_elements_text(coalesce(p->'cost_ids', '[]'::jsonb)) e;
