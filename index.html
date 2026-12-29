@@ -5933,7 +5933,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const gid=r=>r.invId||twin.get(r)||"";
   const gMax=new Map();rows.forEach(r=>{const g=gid(r);if(g&&String(r.date||"")>String(gMax.get(g)||""))gMax.set(g,r.date);});
   const gDate=r=>gid(r)?gMax.get(gid(r)):r.date;
-  const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?!r.billed:!!r.billed);
+  const bv=showBill&&PD.hideInv?"open":"all",inView=r=>bv==="all"||!r.billed;
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
     :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(gid(a)).localeCompare(String(gid(b)))||(a.invId?0:1)-(b.invId?0:1):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
@@ -5991,8 +5991,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
         <button class="btn btn-sm" title="Bill these as one line, or add them to a line already billed" onclick="PD.bcomb='pick';buildProjDetail()">Combine</button>
         <button class="btn btn-sm" onclick="PD.bsel=new Set();PD.bcomb=null;buildProjDetail()">Clear</button>`}</div>`;
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px 6px">
-      ${showBill?(()=>{const vb=(k,l,n)=>`<button class="btn btn-sm" style="${bv===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.bview='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${n}</b></button>`;
-        return vb("all","Everything",rows.length)+vb("open","Not on an invoice",rows.filter(r=>!r.billed).length)+vb("billed","On an invoice",rows.filter(r=>r.billed).length)+`<span style="width:10px"></span>`;})():""}
+      ${showBill&&rows.some(r=>r.billed)?`<label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;cursor:pointer;margin-right:10px"><input type="checkbox" ${PD.hideInv?"checked":""} onchange="PD.hideInv=this.checked;buildProjDetail()"> Hide invoiced (${rows.filter(r=>r.billed).length})</label>`:""}
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
