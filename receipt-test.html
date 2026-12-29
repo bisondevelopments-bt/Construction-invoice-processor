@@ -202,8 +202,8 @@ async function refreshMe(){try{const j=await call({action:"me",test:TEST});S.hom
 // Charge account questions, one per screen, then the PO number to give at the counter.
 const FLOWS={
   material:{title:"Job material",steps:["homes","vendor","reason"]},
-  truck:{title:"Truck fuel",steps:["vendor","reason"]},
-  equipment:{title:"Equipment fuel",steps:["vendor","reason"]}};
+  truck:{title:"Truck fuel",steps:["vendor"]},
+  equipment:{title:"Equipment fuel",steps:["vendor"]}};
 function gpSteps(){return FLOWS[GP.flow].steps;}
 function gpStart(flow){Object.assign(GP,{on:true,flow,step:0,homes:[],kind:"material",vendor:"",reason:"",amount:"",find:"",busy:false,msg:"",made:null});render();window.scrollTo(0,0);}
 function gpBack(){GP.msg="";if(GP.made){GP.on=false;S.mode="";}else if(GP.step===0){GP.on=false;S.mode=GP.flow==="material"?"charge":"fuel";}else GP.step--;render();}
@@ -218,8 +218,8 @@ function gpNext(){GP.msg="";const k=gpSteps()[GP.step];
   GP.step++;render();}
 async function gpMake(){
   GP.busy=true;render();
-  // "What's it for" is required on every PO; fuel POs keep the fuel label in front of it.
-  const reason=GP.flow==="truck"?"Truck fuel: "+GP.reason.trim():GP.flow==="equipment"?"Equipment fuel: "+GP.reason.trim():GP.reason.trim();
+  // "What's it for" is required on every PO: job material asks for it; fuel POs fill it in themselves.
+  const reason=GP.flow==="truck"?"Truck fuel":GP.flow==="equipment"?"Equipment fuel":GP.reason.trim();
   try{const j=await call({action:"po",job_id:GP.homes[0]||null,job_ids:GP.homes,kind:"material",vendor:GP.vendor,reason,amount:"",charge:true,fuel:GP.flow==="material"?null:GP.flow});GP.made=j;}
   catch(e){GP.msg="Couldn't make the PO: "+e.message;}
   GP.busy=false;render();
