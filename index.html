@@ -2482,7 +2482,7 @@ async function blStatus(id,s){
   const i=PD.data.bill.invs.find(x=>x.id===id);
   if(s==="void"&&!await uiConfirm("Void this invoice? Its costs and hours go back on the Not invoiced list."+(i.qb_invoice_id?" It's also in QuickBooks: void it there too.":"")))return buildProjDetail();
   if(s==="approved"&&!await uiConfirm(`Approve invoice ${i.number} for ${fmt(i.total,2)}?`,false))return;
-  blDo(async()=>blOk(await sb.rpc("bt_cust_invoice_status",{p_id:id,p_status:s})));
+  BL.msg="";blDo(async()=>blOk(await sb.rpc("bt_cust_invoice_status",{p_id:id,p_status:s})));
 }
 // Create an approved invoice in QuickBooks: say who it goes to, wait for a yes, then send it once.
 async function blToQb(id){
@@ -2499,9 +2499,11 @@ function blInvAct(i){
   const b=(l,f,p)=>`<button class="btn btn-sm" ${BL.busy?"disabled":""} style="${p?"background:var(--yellow);border-color:var(--yellow);color:#1D2733":""}" onclick="${f}">${l}</button>`,st=(l,s,p)=>b(l,`blStatus('${i.id}','${s}')`,p);
   const row=(...x)=>`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.filter(Boolean).join("")}</div>`,qb=i.qb_invoice_id?`<span class="pill pill-blue">In QuickBooks</span>`:b("Send to QuickBooks",`blToQb('${i.id}')`,1);
   if(i.status==="draft")return row(`<span class="pill pill-amber">Draft</span>`,VIEWER.role==="admin"?st("Approve","approved",1):`<small style="color:var(--text2)">Waiting for Operations to approve</small>`,st("Void","void"));
-  const who=PEOPLE.get(i.approved_by)?.name,ok=`<small style="color:var(--text2)">Approved${who?" by "+esc(who):""}</small>`;
-  if(i.status==="approved")return row(`<span class="pill pill-green">Approved</span>`,qb,st("Mark sent","sent"),st("Mark paid","paid"),i.qb_invoice_id?"":st("Back to draft","draft"),st("Void","void"))+ok;
-  return row(`<span class="pill pill-green">${i.status==="paid"?"Paid":"Sent"}</span>`,qb,i.status==="sent"?st("Mark paid","paid"):st("Not paid","sent"),st("Void","void"))+ok;
+  const who=PEOPLE.get(i.approved_by)?.name,ok=`<small style="display:block;margin-top:3px;color:var(--text2)">Approved${who?" by "+esc(who):""}</small>`;
+  // Less-used actions go in one "More" menu so the row stays short (on a phone too).
+  const more=(...o)=>`<select aria-label="More actions" ${BL.busy?"disabled":""} style="width:auto;min-height:32px;padding:2px 8px;font-size:13px" onchange="const v=this.value;this.value='';if(v)blStatus('${i.id}',v)"><option value="">More…</option>${o.filter(Boolean).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select>`;
+  if(i.status==="approved")return row(`<span class="pill pill-green">Approved</span>`,qb,more(["sent","Mark sent"],["paid","Mark paid"],i.qb_invoice_id?null:["draft","Back to draft"],["void","Void"]))+ok;
+  return row(`<span class="pill pill-green">${i.status==="paid"?"Paid":"Sent"}</span>`,qb,more(i.status==="sent"?["paid","Mark paid"]:["sent","Not paid"],["void","Void"]))+ok;
 }
 // Invoice lines as the customer sees them: hours add up to one line per person.
 function blInvLines(id){
