@@ -5905,10 +5905,10 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   if(PD.dupOnly&&!dup.size)PD.dupOnly=false;
   const hasH=rows.some(r=>r.hours!=null);
   // Lines stay with the open work until their invoice is in QuickBooks; only then do they drop to "Invoiced".
-  const stage=r=>!showBill?0:r.billed&&r.inQb?2:0;
+  const stage=r=>!showBill?0:r.billed&&(r.inQb||["approved","sent","paid"].includes(r.invSt))?2:0;
   // By date, costs on the same customer invoice stay together, placed by that invoice's newest cost.
   // A possible duplicate of an invoiced cost sits right beside it, in that invoice's batch.
-  const twin=new Map();rows.forEach(r=>{if(!r.billed&&dup.has(r)){const o=rows.find(x=>x!==r&&x.invId&&dup.get(x)===dup.get(r));if(o)twin.set(r,o.invId);}});
+  const twin=new Map();rows.forEach(r=>{if(!r.billed&&dup.has(r)){const o=rows.find(x=>x!==r&&x.invId&&stage(x)===0&&dup.get(x)===dup.get(r));if(o)twin.set(r,o.invId);}});
   const gid=r=>r.invId||twin.get(r)||"";
   const gMax=new Map();rows.forEach(r=>{const g=gid(r);if(g&&String(r.date||"")>String(gMax.get(g)||""))gMax.set(g,r.date);});
   const gDate=r=>gid(r)?gMax.get(gid(r)):r.date;
@@ -5943,11 +5943,11 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
       if(st===0&&!byCode&&gid(r)&&gid(r)!==lastInv){lastInv=gid(r);const g=sorted.filter(x=>x.invId===lastInv);const iv=PD.data.bill.invs.find(i=>i.id===lastInv)||{};body+=`<tr><td colspan="20" style="padding:6px 10px 2px;font-size:12px;font-weight:700;color:var(--amber-text);background:var(--bg)">On invoice #${esc(iv.number||"")} (${iv.status==="draft"?"draft":"not in QuickBooks yet"}) · ${g.length} line${g.length===1?"":"s"}</td></tr>`;}
       else if(st===0&&!gid(r)&&lastInv&&!byCode){lastInv=null;body+=`<tr><td colspan="20" style="padding:2px;background:var(--bg)"></td></tr>`;}
       if(st===2&&r.invId!==lastInv){flush();sub=null;last=undefined;lastInv=r.invId;const g=sorted.filter(x=>stage(x)===2&&x.invId===r.invId),inv=PD.data.bill.invs.find(i=>i.id===r.invId);
-        body+=hdr(`<i class="ti ti-lock" style="margin-right:4px"></i>Invoiced ${r.invDate?new Date(r.invDate+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):""} on invoice #${esc(r.billed)} · ${g.length} line${g.length===1?"":"s"}${inv?` · ${fmt(num(inv.total),2)}`:""}`);}
+        body+=hdr(`<i class="ti ti-lock" style="margin-right:4px"></i>Invoiced ${r.invDate?new Date(r.invDate+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):""} on invoice #${esc(r.billed)}${r.inQb?"":" (approved, not in QuickBooks yet)"} · ${g.length} line${g.length===1?"":"s"}${inv?` · ${fmt(num(inv.total),2)}`:""}`);}
       lastStage=st;}
     if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
-    body+=`<tr style="border-bottom:1px solid var(--border)${r.billed&&r.inQb?";background:var(--bg2);color:var(--text2)":r.billed?";background:var(--row-pushed)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
+    body+=`<tr style="border-bottom:1px solid var(--border)${stage(r)===2?";background:var(--bg2);color:var(--text2)":r.billed?";background:var(--row-pushed)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
     if(PD.dupOnly){const nx=sorted[sorted.indexOf(r)+1];if(!nx||dup.get(nx)!==dup.get(r))body+=`<tr><td colspan="20" style="padding:3px 8px 8px;text-align:right;font-size:12px"><button class="btn btn-sm" style="min-height:24px;margin:0" onclick="pdDismissDup('${esc(dup.get(r))}')">Not a duplicate</button></td></tr>`;}});flush();
   const dupN=new Set(dup.values()).size;
   const dupKey=[...new Set(dup.values())].sort().join(",");let dupHid=false;try{dupHid=localStorage.getItem("bt_dupbar_"+PD.id)===dupKey;}catch(_){}
