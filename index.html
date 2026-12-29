@@ -2559,14 +2559,18 @@ function blInvLines(id){
     const k=l.person+"|"+l.rate;let g=per.get(k);if(!g){g={d:l.description,h:0,r:num(l.rate),a:0};per.set(k,g);out.push(g);}g.h+=num(l.hours);g.a+=num(l.amount);});
   return out;
 }
-function blPrint(id){
-  const i=PD.data.bill.invs.find(x=>x.id===id),j=PD.data.job||{},w=window.open("","_blank");if(!w)return uiAlert("Allow pop-ups for this site to print the invoice.");
+// The next invoice as the customer would see it, before it's made.
+function blPreview(){const f=blFee(),d=blDraft(),{lines}=blLines(),s=blSums(),F=BL.form||{},v=id=>document.getElementById(id)?.value.trim()||"";
+  const ls=[...lines.map(l=>({d:l.description,h:null,r:null,a:l.amount})),...blSetRows().map(r=>({d:blCode(r.k),h:null,r:null,a:Math.min(r.left,num(BL.set[r.k]))})).filter(x=>x.a>0),...d.other.filter(o=>num(o.amount)).map(o=>({d:o.description,h:null,r:null,a:num(o.amount)}))];
+  blPrint(null,{number:v("bl-num")||"(next number)",inv_date:v("bl-date")||F.date,due_date:v("bl-due")||F.due,customer_name:v("bl-cust"),note:v("bl-note"),fee:s.fee,fee_pct:f.pct||0,total:s.total,hide_amounts:!!d.hideAmts,preview:true},ls);}
+function blPrint(id,pv,pvLines){
+  const i=pv||PD.data.bill.invs.find(x=>x.id===id),j=PD.data.job||{},w=window.open("","_blank");if(!w)return uiAlert("Allow pop-ups for this site to print the invoice.");
   const addr=[j.street||j.name,[j.city,j.state].filter(Boolean).join(", ")].filter(Boolean).join(", "),m=n=>fmt(n,2);
   w.document.write(`<!doctype html><meta charset="utf-8"><title>Invoice ${esc(i.number)}</title><style>body{font:14px/1.45 Arial,sans-serif;color:#1D2733;max-width:760px;margin:32px auto;padding:0 20px}h1{font-size:26px;margin:0}table{width:100%;border-collapse:collapse;margin:22px 0 10px}th{text-align:left;border-bottom:2px solid #1D2733;padding:7px 6px;font-size:12px}td{border-bottom:1px solid #D2D8D5;padding:7px 6px;vertical-align:top}.r{text-align:right;white-space:nowrap}tr{break-inside:avoid}.t{margin-left:auto;width:300px}.t div{display:flex;justify-content:space-between;padding:4px 6px}.t .b{border-top:2px solid #1D2733;font-size:18px;font-weight:700;margin-top:4px;padding-top:8px}.h{display:flex;justify-content:space-between;gap:20px}button{padding:8px 16px;margin-bottom:20px}@media print{button{display:none}body{margin:0 auto}}</style>
-  <button onclick="print()">Print or save as PDF</button>${i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':i.approved_at?"":'<p style="color:#B83227;font-weight:700">DRAFT, not approved</p>'}
+  <button onclick="print()">Print or save as PDF</button>${i.preview?'<p style="color:#B83227;font-weight:700">PREVIEW, not made yet</p>':i.status==="void"?'<p style="color:#B83227;font-weight:700">VOID</p>':i.approved_at?"":'<p style="color:#B83227;font-weight:700">DRAFT, not approved</p>'}
   <div class="h"><div><b style="font-size:18px">Bison Developments, LLC</b></div><div class="r"><h1>Invoice</h1>No. ${esc(i.number)}<br>Date ${blDate(i.inv_date)}${i.due_date?`<br>Due ${blDate(i.due_date)}`:""}</div></div>
   <p style="margin-top:20px"><b>Bill to</b><br>${esc(i.customer_name||"")}</p><p><b>Progress billing</b><br>${esc(addr)}</p>
-  ${i.hide_amounts?`<table><thead><tr><th>Description</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td></tr>`).join("")}</tbody></table>`:`<table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${blInvLines(id).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>`}
+  ${i.hide_amounts?`<table><thead><tr><th>Description</th></tr></thead><tbody>${(pvLines||blInvLines(id)).map(l=>`<tr><td>${esc(l.d)}</td></tr>`).join("")}</tbody></table>`:`<table><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(pvLines||blInvLines(id)).map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${l.h==null?"":blHrs(l.h)}</td><td class="r">${l.r==null?"":m(l.r)}</td><td class="r">${m(l.a)}</td></tr>`).join("")}${num(i.fee)?`<tr><td>Builder Fee</td><td></td><td></td><td class="r">${m(i.fee)}</td></tr>`:""}</tbody></table>`}
   <div class="t"><div class="b"><span>Total due</span><span>${m(i.total)}</span></div></div>${i.note?`<p style="white-space:pre-wrap">${esc(i.note)}</p>`:""}`);w.document.close();
 }
 const blTh=(t,r)=>`<th style="padding:8px 10px;text-align:${r?"right":"left"};font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${t}</th>`;
@@ -2623,6 +2627,7 @@ function blInvoiceHTML(){
         ${tr("Subtotal",s.sub,"bl-t-sub")}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0"><span style="color:var(--text2);display:flex;align-items:center;gap:6px">Builder fee <input aria-label="Builder fee percent" inputmode="decimal" value="${f.pct==null?"":f.pct}" placeholder="%" style="width:58px;min-height:26px;padding:2px 6px;font-size:13px;text-align:right${f.pct==null?";border-color:var(--amber)":""}" onfocus="this.select()" onchange="blSavePct(this.value)">%</span><b id="bl-t-fee">${fmt(s.fee,2)}</b></div>
         ${tr("Total",s.total,"bl-t-tot",1)}
+        <button class="btn btn-sm" style="width:100%;margin-top:12px" onclick="blPreview()"><i class="ti ti-file-type-pdf" style="margin-right:4px"></i>View PDF</button>
         <button id="bl-make" class="btn-primary" style="width:100%;margin-top:12px" ${s.n?"":"disabled"} onclick="blMake(${VIEWER.role==="admin"?1:0})">${VIEWER.role==="admin"?"Approve and push to QuickBooks":"Make invoice for Operations to approve"}</button></div></div>
    </div></div>`;}
 function blStatsLine(){const B=PD.data.bill,bd=blBilled(),live=B.invs.filter(i=>i.status!=="void"),inv=live.reduce((t,i)=>t+num(i.total),0),paid=live.filter(i=>i.status==="paid").reduce((t,i)=>t+num(i.total),0);
