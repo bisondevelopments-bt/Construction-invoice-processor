@@ -5903,9 +5903,12 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const hasH=rows.some(r=>r.hours!=null);
   // Lines stay with the open work until their invoice is in QuickBooks; only then do they drop to "Invoiced".
   const stage=r=>!showBill?0:r.billed&&r.inQb?2:0;
+  // By date, costs on the same customer invoice stay together, placed by that invoice's newest cost.
+  const gMax=new Map();rows.forEach(r=>{if(r.invId&&String(r.date||"")>String(gMax.get(r.invId)||""))gMax.set(r.invId,r.date);});
+  const gDate=r=>r.invId?gMax.get(r.invId):r.date;
   const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?stage(r)<2:stage(r)===2);
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
-    :(a,b)=>stage(a)-stage(b)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
+    :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(a.invId||"").localeCompare(String(b.invId||"")):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
@@ -5931,6 +5934,8 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
     let lastInv=null;const hdr=t=>`<tr><td colspan="20" style="padding:10px 10px 4px;font-size:12px;font-weight:700;color:var(--text2);background:var(--bg);border-bottom:1px solid var(--border)">${t}</td></tr>`;
   sorted.forEach(r=>{if(showBill&&!PD.dupOnly){const st=stage(r);
       if(st===0&&lastStage!==0&&sorted.some(x=>stage(x)===2)){flush();sub=null;last=undefined;body+=hdr(`Not invoiced yet · ${sorted.filter(x=>stage(x)===0).length}`);}
+      if(st===0&&!byCode&&r.invId&&r.invId!==lastInv){lastInv=r.invId;const g=sorted.filter(x=>x.invId===r.invId);body+=`<tr><td colspan="20" style="padding:6px 10px 2px;font-size:12px;font-weight:700;color:var(--amber-text);background:var(--bg)">On invoice #${esc(r.billed)} (${r.invSt==="draft"?"draft":"not in QuickBooks yet"}) · ${g.length} line${g.length===1?"":"s"}</td></tr>`;}
+      else if(st===0&&!r.invId&&lastInv&&!byCode){lastInv=null;body+=`<tr><td colspan="20" style="padding:2px;background:var(--bg)"></td></tr>`;}
       if(st===2&&r.invId!==lastInv){flush();sub=null;last=undefined;lastInv=r.invId;const g=sorted.filter(x=>stage(x)===2&&x.invId===r.invId),inv=PD.data.bill.invs.find(i=>i.id===r.invId);
         body+=hdr(`<i class="ti ti-lock" style="margin-right:4px"></i>Invoiced ${r.invDate?new Date(r.invDate+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):""} on invoice #${esc(r.billed)} · ${g.length} line${g.length===1?"":"s"}${inv?` · ${fmt(num(inv.total),2)}`:""}`);}
       lastStage=st;}
@@ -6003,6 +6008,9 @@ async function blAddWorker(){const n=document.getElementById("bl-wn"),r=document
 function pdSelRows(){const D=PD.data;return pdCostRows(D,[],true).filter(r=>r.id&&PD.bsel.has(r.id));}
 // Push / take off the next invoice. Pushed costs stay pushed until the invoice is made.
 async function pdPush(ids,on){const B=PD.data.bill,bd=blBilled();
+  if(on){const rows=pdCostRows(PD.data,[],false),dup=pdDups(rows,r=>r.kind==="hours"||!r.id?null:{name:r.who,date:r.date,amt:r.spent,txn:r.txn});
+    const hits=rows.filter(r=>ids.includes(r.id)&&dup.has(r)).map(r=>({r,o:rows.find(x=>x!==r&&dup.get(x)===dup.get(r)&&(x.billed||x.queued||x.inCombo||ids.includes(x.id)))})).filter(h=>h.o);
+    if(hits.length&&!await uiConfirm(hits.map(({r,o})=>`${r.who} ${fmt(num(r.spent),2)} on ${r.date} looks like a copy of one ${o.billed?`already on invoice #${o.billed}`:"already going on the next invoice"}.`).join("\n")+"\n\nPush anyway?",false))return;}
   const back=on?ids.filter(id=>{const c=B.costs.find(x=>x.id===id);return c&&c.skip&&!c.gone&&!bd.has(id);}):[];
   if(back.length){const {error}=await sb.from("bt_bill_costs").update({skip:false,skip_set:true,skip_why:null}).in("id",back);if(error)return uiAlert("Couldn't put it back: "+error.message);back.forEach(id=>{const c=B.costs.find(x=>x.id===id);c.skip=false;c.skip_why=null;});}
   const ok=ids.filter(id=>{const c=B.costs.find(x=>x.id===id);return c&&!bd.has(id)&&(!on||!blHold(c,bd));}),skipped=ids.length-ok.length;
