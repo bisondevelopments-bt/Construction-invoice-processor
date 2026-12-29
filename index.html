@@ -2293,7 +2293,7 @@ function buildProjDetail(){
   }else if(PD.tab==="qb"){
     const rows=[...(D.qb||[])].sort((a,b)=>num(b.amount)-num(a.amount));
     const acct=rows[0]?.qb_account_name||"",asOf=rows[0]?.as_of,sold=rows.some(r=>r.sold);
-    body=`<div style="padding:16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}
+    body=`<div style="padding:16px">${pdBvsLine(budget,useBill||useQb?spent:qbTotal,useBill||useQb?"Spent":"Spent in QuickBooks")}
       <p style="font-size:12px;color:var(--text2);margin:6px 0 0">BuildTrack approved invoices: <b>${fmt(approved.reduce((t,i)=>t+num(i.amount),0))}</b>${coSigned?` · Budget includes ${fmt(coSigned)} in signed change orders`:""}</p></div>`;
     {const cr=bvaS.filter(r=>num(r.budgeted)||num(r.actual));const gm=new Map();
       cr.forEach(r=>{const c=catOf(r.cost_code_id),k=c?.id||"_";if(!gm.has(k))gm.set(k,{k,name:c?.name||"Other",sort:c?.sort_order??999,rows:[]});gm.get(k).rows.push(r);});
@@ -2371,7 +2371,7 @@ function buildProjDetail(){
     ${tile("On open POs",fmt(committed),"committed, not invoiced yet")}
     ${tile("Left",fmt(left),"budget − spent − POs",left<0?"var(--red-bg)":"")}
   </div>
-  ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,qbTotal,"Spent in QuickBooks")}</div>`:""}
+  ${D.qb&&D.qb.length&&PD.tab!=="qb"?`<div class="card" style="margin-bottom:12px;padding:12px 16px">${pdBvsLine(budget,useBill||useQb?spent:qbTotal,useBill||useQb?"Spent":"Spent in QuickBooks")}</div>`:""}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center">${tabs.map(([k,l])=>`<button class="btn btn-sm" style="${PD.tab===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.tab='${k}';buildProjDetail()">${l}</button>`).join("")}
     ${D.bill&&!D.bill.error?(D.bill.custom?`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartInvoice()">Start invoice</button>`
       :`<button class="btn-primary" style="margin-left:auto;min-height:34px;padding:6px 14px;font-size:14px" onclick="pdStartDraw()">Start draw${(()=>{const r=[...(D.work?.values()||[])].reduce((t,w)=>t+Math.max(0,num(w.ready_amount)),0);return r>0?" · "+fmt(r,2):"";})()}</button>`):""}</div>
