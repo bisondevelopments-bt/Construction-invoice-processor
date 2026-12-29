@@ -2408,3 +2408,87 @@ begin
 end $$;
 revoke all on function public.bt_budget_use(uuid, text) from public, anon;
 grant execute on function public.bt_budget_use(uuid, text) to authenticated;
+
+-------------------------------------------------------------------------------
+-- Home library: the purchase orders and costs each layout needs (the layouts themselves are the Job Tracker's
+-- "library" records, which everyone on staff can read; prices live here so field supervisors never see them).
+-- One list makes both the POs and the budget: a PO's total is the budget for its cost code.
+--   kind  po   a purchase order that goes on the home as a draft
+--         cost a budget amount with no PO (permits, insurance)
+--         lot  depends on the lot (grading, septic): a budget line that says "Needs a number"
+--   fd / ev = only for that foundation (slab / crawl) and/or that elevation; '' = every home
+--   replaces = used instead of that item when this one applies
+-------------------------------------------------------------------------------
+create table if not exists public.bt_layout_items (
+  id           uuid primary key default gen_random_uuid(),
+  layout_id    text not null,
+  kind         text not null default 'po' check (kind in ('po','cost','lot')),
+  name         text not null,
+  vendor       text,
+  po_kind      text not null default 'material' check (po_kind in ('labor','material')),
+  cost_code_id text references public.bt_cost_codes (id),
+  lines        jsonb not null default '[]'::jsonb,        -- [{description, qty, unit, price, amount}]
+  amount       numeric(12,2) not null default 0,
+  notes        text,
+  fd           text not null default '' check (fd in ('','slab','crawl')),
+  ev           text not null default '',
+  replaces     uuid references public.bt_layout_items (id) on delete set null,
+  price_on     date,                                       -- when the prices were last changed
+  sort         double precision not null default 0,
+  created_at   timestamptz not null default now(), created_by uuid,
+  updated_at   timestamptz not null default now(), updated_by uuid
+);
+create index if not exists bt_li_layout_idx on public.bt_layout_items (layout_id);
+alter table public.bt_layout_items enable row level security;
+drop policy if exists bt_li_all on public.bt_layout_items;
+create policy bt_li_all on public.bt_layout_items for all to authenticated using (public.can_see_costs()) with check (public.can_see_costs());
+grant select, insert, update, delete on public.bt_layout_items to authenticated;
+drop trigger if exists bt_layout_items_stamp on public.bt_layout_items;
+create trigger bt_layout_items_stamp before insert or update on public.bt_layout_items for each row execute function public.hub_stamp();
+drop trigger if exists bt_layout_items_created on public.bt_layout_items;
+create trigger bt_layout_items_created before insert on public.bt_layout_items for each row execute function public.hub_stamp_created();
+drop trigger if exists bt_layout_items_log on public.bt_layout_items;
+create trigger bt_layout_items_log after insert or update or delete on public.bt_layout_items for each row execute function public.hub_log();
+
+-- A draft PO came from the layout and hasn't been ordered: it isn't open, so it doesn't count as committed.
+alter table public.bt_purchase_orders drop constraint if exists bt_purchase_orders_status_check;
+alter table public.bt_purchase_orders add constraint bt_purchase_orders_status_check check (status in ('draft','requested','open','closed','void'));
+alter table public.bt_purchase_orders add column if not exists layout_item_id uuid references public.bt_layout_items (id) on delete set null;
+alter table public.bt_purchase_orders add column if not exists layout_amount numeric(12,2);   -- what the layout said, so a change shows
+
+-- Put a layout's budget and draft POs on a home. Safe to run again: a budget that's already there is left alone,
+-- and a PO already made from an item isn't made twice.
+create or replace function public.bt_layout_use(p_layout text, p_job text, p_found text, p_ev text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare i record; n_pos int := 0; n_bud int := 0; n_void int := 0; v_kept boolean; v_me uuid := public.hub_person_id();
+begin
+  if not public.can_see_costs() or not public.bt_can_manage_job(p_job) then raise exception 'Only Operations, accounting or the home''s PM can add its budget and purchase orders.'; end if;
+  perform 1 from public.jobs where id = p_job for update;
+  if not found then raise exception 'That home is gone. Refresh and try again.'; end if;
+  create temp table if not exists _li (like public.bt_layout_items) on commit drop;
+  truncate _li;
+  insert into _li select * from public.bt_layout_items where layout_id = p_layout and fd in ('', coalesce(p_found,'')) and ev in ('', coalesce(p_ev,''));
+  delete from _li a using _li b where b.replaces = a.id and b.id <> a.id;
+  v_kept := exists (select 1 from public.bt_budget_lines where job_id = p_job and budgeted_amount > 0);
+  if not v_kept then
+    insert into public.bt_budget_lines (job_id, cost_code_id, budgeted_amount, original_amount, notes)
+      select p_job, cost_code_id, sum(case when kind = 'lot' then 0 else amount end), sum(case when kind = 'lot' then 0 else amount end),
+             case when bool_or(kind = 'lot') then 'Needs a number' else 'From the layout' end
+        from _li where cost_code_id is not null group by cost_code_id having bool_or(kind = 'lot') or sum(amount) > 0
+      on conflict (job_id, cost_code_id) do update set budgeted_amount = excluded.budgeted_amount, original_amount = excluded.original_amount, notes = excluded.notes;
+    get diagnostics n_bud = row_count;
+  end if;
+  -- the home changed layout, foundation or elevation: drafts it no longer needs go away (anything approved stays)
+  update public.bt_purchase_orders set status = 'void', updated_at = now()
+   where job_id = p_job and status = 'draft' and layout_item_id is not null and layout_item_id not in (select id from _li);
+  get diagnostics n_void = row_count;
+  for i in select * from _li where kind = 'po' order by sort, name loop
+    if exists (select 1 from public.bt_purchase_orders where job_id = p_job and layout_item_id = i.id and status <> 'void') then continue; end if;
+    insert into public.bt_purchase_orders (po_number, job_id, kind, vendor, cost_code_id, reason, lines, amount, status, requested_by, notes, source, layout_item_id, layout_amount)
+    values (public.bt_po_number_for(p_job, i.po_kind), p_job, i.po_kind, coalesce(nullif(btrim(i.vendor),''), 'To be filled in'), i.cost_code_id, i.name, i.lines, greatest(i.amount,0), 'draft', v_me, i.notes, 'layout', i.id, i.amount);
+    n_pos := n_pos + 1;
+  end loop;
+  return jsonb_build_object('budget_lines', n_bud, 'budget_kept', v_kept, 'pos', n_pos, 'voided', n_void);
+end $$;
+revoke all on function public.bt_layout_use(text, text, text, text) from public, anon;
+grant execute on function public.bt_layout_use(text, text, text, text) to authenticated;
