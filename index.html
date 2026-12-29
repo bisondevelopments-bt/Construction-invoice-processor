@@ -5906,7 +5906,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   // By date, costs on the same customer invoice stay together, placed by that invoice's newest cost.
   const gMax=new Map();rows.forEach(r=>{if(r.invId&&String(r.date||"")>String(gMax.get(r.invId)||""))gMax.set(r.invId,r.date);});
   const gDate=r=>r.invId?gMax.get(r.invId):r.date;
-  const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?stage(r)<2:stage(r)===2);
+  const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?!r.billed:!!r.billed);
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
     :(a,b)=>stage(a)-stage(b)||(!byCode&&showBill?String(gDate(b)).localeCompare(String(gDate(a)))||String(a.invId||"").localeCompare(String(b.invId||"")):0)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
@@ -5959,7 +5959,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
         <button class="btn btn-sm" onclick="PD.bsel=new Set();PD.bcomb=null;buildProjDetail()">Clear</button>`}</div>`;
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px 6px">
       ${showBill?(()=>{const vb=(k,l,n)=>`<button class="btn btn-sm" style="${bv===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.bview='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${n}</b></button>`;
-        return vb("all","Everything",rows.length)+vb("open","Not invoiced",rows.filter(r=>stage(r)<2).length)+vb("billed","Invoiced",rows.filter(r=>stage(r)===2).length)+`<span style="width:10px"></span>`;})():""}
+        return vb("all","Everything",rows.length)+vb("open","Not on an invoice",rows.filter(r=>!r.billed).length)+vb("billed","On an invoice",rows.filter(r=>r.billed).length)+`<span style="width:10px"></span>`;})():""}
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
