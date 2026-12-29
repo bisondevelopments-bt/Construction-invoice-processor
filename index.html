@@ -5846,7 +5846,7 @@ function pdCostRows(D,newInv,useQb){
   const bd=B&&B.lines?blBilled():new Map(),invNo=id=>(B&&B.invs||[]).find(i=>i.id===id)?.number||"";
   const combos=B?blDraft().combine:[];
   if(B&&B.costs.length){B.costs.filter(c=>!c.gone).forEach(c=>{const l=bd.get(c.id),g=combos.find(x=>x.ids.includes(c.id));
-    add({id:c.id,txn:(c.txn_type||"")+":"+(c.txn_id||c.id),ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,skipWhy:c.skip_why,billed:l?invNo(l.invoice_id)||"an invoice":"",inQb:!!(l&&(B.invs||[]).find(i=>i.id===l.invoice_id)?.qb_invoice_id),invSt:l?(B.invs||[]).find(i=>i.id===l.invoice_id)?.status||"":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
+    add({id:c.id,txn:(c.txn_type||"")+":"+(c.txn_id||c.id),ov:c.bill_amount,held:blHold(c,bd),queued:!!c.pushed&&!l,skip:c.skip,skipWhy:c.skip_why,billed:l?invNo(l.invoice_id)||"an invoice":"",inQb:!!(l&&(B.invs||[]).find(i=>i.id===l.invoice_id)?.qb_invoice_id),invId:l?l.invoice_id:"",invDate:l?(B.invs||[]).find(i=>i.id===l.invoice_id)?.inv_date||"":"",invSt:l?(B.invs||[]).find(i=>i.id===l.invoice_id)?.status||"":"",inCombo:g?g.description:"",date:c.txn_date,code:c.cost_code_id,kind:c.kind,who:c.name,what:pdWhat(c.name,c.item||c.memo,c.cost_code_id),type:c.kind==="hours"?"Hours":c.txn_type,spent:num(c.amount),hours:c.kind==="hours"?num(c.hours):null,skip:c.skip});});}
   else(D.tx||[]).forEach(t=>add({date:t.txn_date,code:t.cost_code_id,kind:"cost",who:t.name,what:pdWhat(t.name,t.memo,t.cost_code_id),type:t.txn_type,spent:num(t.amount),hours:null}));
   const vn=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,6),inQb=i=>B&&B.costs.some(c=>c.kind==="cost"&&Math.abs(Math.abs(num(c.amount))-Math.abs(num(i.amount)))<0.005&&vn(c.name)===vn(i.vendor)&&(!c.txn_date||!i.invoice_date||Math.abs(Date.parse(c.txn_date)-Date.parse(i.invoice_date))<45*86400000));
   (useQb||B?newInv:[]).filter(i=>!inQb(i)).forEach(i=>add({date:i.invoice_date,code:i.cost_code_id,kind:"cost",who:i.vendor,what:`${i.vendor||"Invoice"}${i.invoice_number?" · #"+i.invoice_number:""}`,type:"BuildTrack invoice",spent:num(i.amount),hours:null}));
@@ -5862,9 +5862,9 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const hasH=rows.some(r=>r.hours!=null);
   // Lines stay with the open work until their invoice is in QuickBooks; only then do they drop to "Invoiced".
   const stage=r=>!showBill?0:r.billed&&r.inQb?2:0;
-  const bv=showBill?(PD.bview||"open"):"all",inView=r=>bv==="all"||(bv==="open"?stage(r)<2:stage(r)===2);
+  const bv=showBill?(PD.bview||"all"):"all",inView=r=>bv==="all"||(bv==="open"?stage(r)<2:stage(r)===2);
   const sorted=[...rows].filter(r=>(!PD.dupOnly||dup.has(r))&&inView(r)).sort(PD.dupOnly?(a,b)=>dup.get(a).localeCompare(dup.get(b))||String(a.txn).localeCompare(String(b.txn))
-    :(a,b)=>stage(a)-stage(b)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
+    :(a,b)=>stage(a)-stage(b)||(stage(a)===2?String(b.invDate).localeCompare(String(a.invDate))||String(b.billed).localeCompare(String(a.billed)):0)||(byCode?((lab(a.code)||"zzz").localeCompare(lab(b.code)||"zzz")):0)||String(b.date||"").localeCompare(String(a.date||"")));
   const T=k=>sorted.reduce((t,r)=>t+(num(r[k])||0),0);
   PD.bsel=PD.bsel||new Set();
   const can=VIEWER.isOps||VIEWER.role==="accounting";
@@ -5887,8 +5887,12 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
   const nc=(showBill?4:3);
   let body="",last=null,sub=null;const flush=()=>{if(sub&&byCode)body+=`<tr style="background:var(--bg2);font-size:12px"><td colspan="${nc}" style="padding:3px 10px;text-align:right;color:var(--text2)">${esc(sub.name)} total</td>${td(fmt(sub.s,2),1,"font-weight:700")}${hasH?td(sub.h?sub.h.toFixed(2):"",1):""}${showBill?td(fmt(sub.b,2),1,"font-weight:700")+td(fmt(sub.t,2),1,"font-weight:700")+"<td></td>":""}</tr>`;};
   let lastStage=-1;const stName=["Not invoiced in QuickBooks yet","","Invoiced in QuickBooks"];
-  sorted.forEach(r=>{if(showBill&&!PD.dupOnly&&bv==="all"&&stage(r)!==lastStage){flush();sub=null;last=undefined;lastStage=stage(r);const n=sorted.filter(x=>stage(x)===lastStage).length;
-      body+=`<tr><td colspan="20" style="padding:8px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);background:var(--bg)">${stName[lastStage]} · ${n}</td></tr>`;}
+    let lastInv=null;const hdr=t=>`<tr><td colspan="20" style="padding:10px 10px 4px;font-size:12px;font-weight:700;color:var(--text2);background:var(--bg);border-bottom:1px solid var(--border)">${t}</td></tr>`;
+  sorted.forEach(r=>{if(showBill&&!PD.dupOnly){const st=stage(r);
+      if(st===0&&lastStage!==0&&sorted.some(x=>stage(x)===2)){flush();sub=null;last=undefined;body+=hdr(`Not invoiced yet · ${sorted.filter(x=>stage(x)===0).length}`);}
+      if(st===2&&r.invId!==lastInv){flush();sub=null;last=undefined;lastInv=r.invId;const g=sorted.filter(x=>stage(x)===2&&x.invId===r.invId),inv=PD.data.bill.invs.find(i=>i.id===r.invId);
+        body+=hdr(`<i class="ti ti-lock" style="margin-right:4px"></i>Invoiced ${r.invDate?new Date(r.invDate+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):""} on invoice #${esc(r.billed)} · ${g.length} line${g.length===1?"":"s"}${inv?` · ${fmt(num(inv.total),2)}`:""}`);}
+      lastStage=st;}
     if(byCode&&r.code!==last){flush();last=r.code;sub={name:r.code?lab(r.code):"Needs a cost code",s:0,h:0,b:0,t:0};}
     if(sub){sub.s+=num(r.spent);sub.h+=num(r.hours);sub.b+=num(r.billing);sub.t+=num(r.total);}
     body+=`<tr style="border-bottom:1px solid var(--border)${r.billed&&r.inQb?";background:var(--bg2);color:var(--text2)":r.billed?";background:var(--row-pushed)":green(r)?";background:var(--row-pushed)":r.id&&PD.bsel.has(r.id)?";background:var(--row-sel)":dup.has(r)?";background:var(--row-dup)":""}">${cell(r)}</tr>`;
@@ -5909,7 +5913,7 @@ function pdCostsHTML(D,{newInv,useQb,th,td}){
         <button class="btn btn-sm" onclick="PD.bsel=new Set();PD.bcomb=null;buildProjDetail()">Clear</button>`}</div>`;
   return`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px 6px">
       ${showBill?(()=>{const vb=(k,l,n)=>`<button class="btn btn-sm" style="${bv===k?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.bview='${k}';buildProjDetail()">${l} <b style="margin-left:3px">${n}</b></button>`;
-        return vb("open","Not billed",rows.filter(r=>stage(r)<2).length)+vb("billed","Invoiced in QuickBooks",rows.filter(r=>stage(r)===2).length)+vb("all","All",rows.length)+`<span style="width:10px"></span>`;})():""}
+        return vb("all","Everything",rows.length)+vb("open","Not invoiced",rows.filter(r=>stage(r)<2).length)+vb("billed","Invoiced",rows.filter(r=>stage(r)===2).length)+`<span style="width:10px"></span>`;})():""}
       <span style="font-size:13px;color:var(--text2)">Sort by</span>
       <button class="btn btn-sm" style="${byCode?"background:var(--yellow-soft);border-color:var(--yellow)":""}" onclick="PD.costSort='code';buildProjDetail()">Cost code</button>
       <button class="btn btn-sm" style="${byCode?"":"background:var(--yellow-soft);border-color:var(--yellow)"}" onclick="PD.costSort='date';buildProjDetail()">Date</button>
@@ -6853,6 +6857,10 @@ async function vnAddPayee(name,kind){
   const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value");
   Object.defineProperty(HTMLSelectElement.prototype,"value",{get(){return d.get.call(this);},set(v){d.set.call(this,v);if(this._ccs)later();},configurable:true});
 })();
+</script>
+<script>
+// Enter in any cost code search box picks the match (the only one left, or the exact one).
+document.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.isComposing)return;const t=e.target;if(!(t instanceof HTMLInputElement)||!t.getAttribute("list"))return;e.preventDefault();t.dispatchEvent(new Event("change",{bubbles:true}));},true);
 </script>
 </body>
 </html>
