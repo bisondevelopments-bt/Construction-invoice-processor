@@ -1850,6 +1850,9 @@ end $$;
 
 -- What the billing inbox reader thinks a document is: invoice, receipt, payment (a paid confirmation for a bill we already have), credit.
 alter table public.bt_inbox_queue add column if not exists doc_kind text;
+alter table public.bt_inbox_queue add column if not exists sent_back_note text;   -- why an approved invoice was sent back to the queue (cleared when it's approved again)
+alter table public.bt_inbox_queue add column if not exists sent_back_by uuid references public.people (id);
+alter table public.bt_inbox_queue add column if not exists sent_back_at timestamptz;
 
 -- ── Lender on each draw ──
 -- The lender is set once per home in the Job Tracker's Setup File (jt_job_details.data.setup.info.lender).

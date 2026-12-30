@@ -4556,13 +4556,13 @@ function renderQueue(){
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
         ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
         ${qApr?`<td style="white-space:nowrap">${q.invoice_number?esc(q.invoice_number):'<span style="color:var(--text2)">—</span>'}</td>`:`<td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>`}
-        <td><b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
+        <td>${q.status==="queued"&&q.sent_back_at?`<div class="q-sentback" style="display:flex;align-items:center;gap:5px;color:var(--red-text);font-weight:800;font-size:13px;margin-bottom:2px" title="${esc("Sent back: "+(q.sent_back_note||""))}">${qBang()} Sent back</div>`:""}<b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
         <td>${projName(q.project_id)}</td>
         <td>${codeName(q.cost_code_id)}</td>
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}${old?`<small style="display:block;color:var(--red-text);font-weight:600" title="${esc(qApNote(old))}">Old invoice · in A/P</small>`:""}${q.doc_kind==="payment"?`<small style="display:block;color:var(--blue,#185FA5);font-weight:600" title="Confirms a payment on a bill we already had. Not a new bill.">Paid confirmation</small>`:""}</td>
         ${qApr?"":`<td>${qConf(q.confidence)}</td>`}
         <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.filed_at?`<span class="pill">Filed</span> ${qFmtDate(q.filed_at)}`:q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
-        ${qApr&&!qFil?`<td style="text-align:right">${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
+        ${qApr&&!qFil?`<td style="text-align:right;white-space:nowrap">${qCanSendBack(q)?`<button class="btn btn-sm" title="Undo the approval and put it back in Waiting with a note" onclick="event.stopPropagation();qSendBackAsk('${esc(q.id)}')"><i class="ti ti-arrow-back-up"></i> Send back to queue</button> `:""}${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
       </tr>`;}).join("")}
     </tbody></table>${qState.filter==="filed"&&oldFiledN?`<p style="margin:10px 0 0;font-size:14px;color:var(--text2)">${qState.oldFiled?"Showing everything filed.":"Showing what was filed in the last 48 hours."} <a href="#" onclick="qState.oldFiled=!qState.oldFiled;renderQueue();return false">${qState.oldFiled?"Show only the last 48 hours":`Show ${oldFiledN} filed earlier`}</a></p>`:""}
   </div>`;
@@ -4602,7 +4602,9 @@ function qReviewHTML(q){
   const codes=e.cat_id?DB.codes.filter(c=>c.category_id===e.cat_id):DB.codes;
   const dis=open?"":" disabled";
   const projOpts=adminOpt(e.project_id)+homeOpts([...STORE.projects.values()].filter(p=>p.status!=="completed"&&!NONHOME(p.id)),e.project_id);
-  return`
+  return`${open&&q.sent_back_at?`<div style="display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 14px;border:2px solid var(--red);border-radius:10px;background:var(--red-bg)">
+    <span style="flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;border:2px solid var(--red);color:var(--red-text);font-weight:900">!</span>
+    <div><b style="color:var(--red-text)">Sent back</b> <small style="color:var(--text2)">by ${esc(PEOPLE.get(q.sent_back_by)?.name||"someone")} · ${qFmtDate(q.sent_back_at)}</small><div style="margin-top:2px;white-space:pre-wrap">${esc(q.sent_back_note||"")}</div><small style="color:var(--text2)">Fix it and approve it again to clear this.</small></div></div>`:""}
   <div class="q-review card" id="q-review">
     <div class="q-file-wrap">${q.file?.asset_id?`<button class="btn btn-sm q-dl" title="Download ${esc(qFileName(q))}" onclick="qDownload('${esc(q.id)}')"><i class="ti ti-download"></i> Download</button>`:""}
     <div class="q-file" id="q-file"><p style="color:var(--text2);text-align:center;padding:2rem">Loading the invoice…</p></div></div>
@@ -4837,7 +4839,7 @@ async function qApprove(id){
       [inv]=await sbPost("invoices",{...base,project_id:e.project_id,cost_code_id:e.cost_code_id,amount,notes:e.notes.trim()||null,po_id:poId});
     }
     await btWrite("inbox_queue",{...q,vendor:e.vendor.trim(),invoice_number:e.invoice_number.trim(),invoice_date:e.invoice_date,due_date:e.due_date,
-      amount,project_id:e.project_id,cost_code_id:e.cost_code_id,notes:e.notes,status:"approved",invoice_id:inv?.id||null,po_id:poId,decided_by:VIEWER.id,decided_at:now});
+      amount,project_id:e.project_id,cost_code_id:e.cost_code_id,notes:e.notes,status:"approved",invoice_id:inv?.id||null,po_id:poId,decided_by:VIEWER.id,decided_at:now,sent_back_note:null,sent_back_by:null,sent_back_at:null});
     const p=STORE.projects.get(e.project_id);
     const poTxt=newPO?` Created ${newPO.po_number} for it.`:linkPO?` Linked to ${linkPO.po_number}.`:"";
     qState.msg=splits?`Approved ${e.vendor||"invoice"} for ${fmt(amount,2)}, split ${splits.length} ways across ${new Set(splits.map(r=>r.project_id)).size} home${new Set(splits.map(r=>r.project_id)).size>1?"s":""}.${poTxt} It's now in Accounts Payable.`
@@ -4847,6 +4849,33 @@ async function qApprove(id){
   qState.busy=false;renderQueue();
 }
 
+// Send back to queue: undo an approval (its invoice comes off the books) and put it back in Waiting with a note.
+// The red "Sent back" mark stays until it's approved again.
+const qBang=()=>`<span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;border:2px solid var(--red);color:var(--red-text);font-size:11px;font-weight:900;line-height:1">!</span>`;
+function qCanSendBack(q){return q.status==="approved"&&!q.filed_at&&(VIEWER.isOps||VIEWER.role==="accounting"||q.decided_by===VIEWER.id);}
+function qSendBackInvs(q){const i=q.invoice_id&&STORE.invoices.get(q.invoice_id);if(!i)return[];return i.invoice_group_id?[...STORE.invoices.values()].filter(x=>x.invoice_group_id===i.invoice_group_id):[i];}
+function qSendBackAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;
+  const invs=qSendBackInvs(q);
+  if(invs.some(i=>i.qb_id))return uiAlert("This one is already in QuickBooks as a bill, so it can't come back here. Fix it in QuickBooks, or ask accounting.");
+  if(invs.some(i=>i.payment_status==="paid"&&q.paid_by!=="debit"))return uiAlert("This one is already marked paid. Undo the payment in Accounts Payable first.");
+  const m=document.createElement("div");m.style.cssText="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  m.innerHTML=`<div role="dialog" aria-labelledby="sb-h" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(480px,100%);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+    <h3 id="sb-h" style="margin:0 0 4px;font-size:18px">Why is it being sent back?</h3>
+    <p style="margin:0 0 10px;font-size:13px;color:var(--text2)">${esc(q.vendor||"Invoice")}${q.invoice_number?" #"+esc(q.invoice_number):""} · ${fmt(num(q.amount),2)}. It comes off the books and goes back to Waiting with this note.</p>
+    <textarea id="sb-note" rows="4" style="width:100%;font-size:14px;padding:8px" placeholder="e.g. Wrong cost code, should be 3304 Plumbing Package"></textarea>
+    <p id="sb-err" style="color:var(--red-text);font-size:13px;margin:6px 0 0;min-height:1em"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-sm" data-x>Cancel</button><button class="btn-primary" style="min-height:34px;padding:4px 16px" data-go>Send</button></div></div>`;
+  document.body.appendChild(m);const ta=m.querySelector("#sb-note");ta.focus();
+  const close=()=>m.remove();m.querySelector("[data-x]").onclick=close;m.addEventListener("click",e=>{if(e.target===m)close();});
+  m.querySelector("[data-go]").onclick=async()=>{const note=ta.value.trim();if(note.length<3){m.querySelector("#sb-err").textContent="Say why, so whoever fixes it knows what to change.";return;}
+    m.querySelector("[data-go]").disabled=true;close();await qSendBack(id,note);};}
+async function qSendBack(id,note){const q=STORE.inbox_queue.get(id);if(!q)return;
+  qState.busy=true;renderQueue();
+  try{for(const i of qSendBackInvs(q))await btDelete("invoices",i.id);
+    await btWrite("inbox_queue",{...q,status:"queued",invoice_id:null,decided_by:null,decided_at:null,sent_back_note:note,sent_back_by:VIEWER.id,sent_back_at:new Date().toISOString()});
+    qState.msg=`Sent ${q.vendor||"the invoice"} back to Waiting. It's off the books until it's approved again.`;if(qState.selId===id){qState.selId=null;qState.edit=null;}}
+  catch(err){qState.msg="!Couldn't send it back: "+err.message;}
+  qState.busy=false;renderQueue();}
 async function qReject(id){
   const q=STORE.inbox_queue.get(id);if(!q)return;
   const reason=(document.getElementById("qe-rej")?.value||"").trim();
