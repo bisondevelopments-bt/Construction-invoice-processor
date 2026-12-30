@@ -248,6 +248,14 @@ async function start(session) {
     VIEWER = { isOps: ["admin", "accounting"].includes(me.role), name: me.name || "", id: me.id, role: me.role, ready: true };
     login.close();
     const ppl = await fetchAll("people"); ppl.forEach(p => PEOPLE.set(p.id, p));
+    // View as someone else (masters and Operations), like the Job Tracker's "Switch to". The screens show what they'd see;
+    // anything saved is still saved as the real person, because the database checks the real login.
+    if (me.master || me.master_permanent || me.role === "admin") {
+      VIEWER.canSwitch = true;
+      let as = null; try { as = localStorage.getItem("bt_view_as"); } catch (_) {}
+      const p = as && as !== me.id ? PEOPLE.get(as) : null;
+      if (p && p.active) VIEWER = { isOps: ["admin", "accounting"].includes(p.role), name: p.name || "", id: p.id, role: p.role, ready: true, canSwitch: true, viewAs: true, real: { id: me.id, name: me.name, role: me.role } };
+    }
     BTDB = sb;
     await Promise.all(BT_TABLES.map(t => loadTable(t).catch(e => { console.warn("load", t, e); })));
     readyResolve();

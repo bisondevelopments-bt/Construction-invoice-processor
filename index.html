@@ -5380,10 +5380,28 @@ function pmMode(){
 // Whose homes the PM view shows: the PM signed in, or the PM Operations picked in the Job Tracker.
 function pmId(){if(VIEWER.role==="project_manager")return VIEWER.id;try{return sessionStorage.getItem("bt-pm");}catch(_){return null;}}
 function pmName(){const id=pmId();for(const p of STORE.projects.values())if(p.pm_id===id&&p.pm_name)return p.pm_name;return "";}
+// Switch to another person's view (masters and Operations), like the Job Tracker.
+const BT_ROLE={admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor",crew:"Crew"};
+function btSwitchMenu(){document.getElementById("bt-switch")?.remove();
+  const me=VIEWER.real||{id:VIEWER.id,name:VIEWER.name,role:VIEWER.role};
+  const ppl=[...PEOPLE.values()].filter(p=>p.active&&p.id!==me.id&&["admin","accounting","project_manager","field_supervisor"].includes(p.role)).sort((a,b)=>a.name.localeCompare(b.name));
+  const m=document.createElement("div");m.id="bt-switch";m.setAttribute("role","menu");
+  m.style.cssText="position:fixed;left:12px;bottom:70px;z-index:1000;width:260px;max-height:60vh;overflow:auto;background:var(--bg,#fff);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:6px";
+  const item=(id,name,role,on)=>`<button role="menuitemradio" aria-checked="${on}" style="display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:${on?"var(--yellow-soft)":"transparent"};border:0;border-radius:8px;padding:8px 10px;cursor:pointer;color:inherit" onclick="btViewAs('${id}')"><span><b style="display:block;font-size:14px">${esc(name)}</b><small style="color:var(--text2)">${esc(BT_ROLE[role]||role||"")}</small></span>${on?"✓":""}</button>`;
+  m.innerHTML=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);padding:6px 10px">Switch to</div>${item("",me.name+" (you)",me.role,!VIEWER.viewAs)}<div style="height:1px;background:var(--border);margin:4px 6px"></div>${ppl.map(p=>item(p.id,p.name,p.role,VIEWER.viewAs&&VIEWER.id===p.id)).join("")}`;
+  document.body.appendChild(m);setTimeout(()=>document.addEventListener("click",function f(e){if(!m.contains(e.target)){m.remove();document.removeEventListener("click",f);}}),0);}
+function btViewAs(id){try{id?localStorage.setItem("bt_view_as",id):localStorage.removeItem("bt_view_as");}catch(_){}location.reload();}
+function btViewAsBanner(){document.getElementById("bt-viewas")?.remove();if(!VIEWER.viewAs)return;
+  const b=document.createElement("div");b.id="bt-viewas";
+  b.style.cssText="position:sticky;top:0;z-index:50;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 12px;background:var(--yellow-soft);border-bottom:2px solid var(--yellow);font-size:14px";
+  b.innerHTML=`<span>Viewing as <b>${esc(VIEWER.name)}</b> (${esc(BT_ROLE[VIEWER.role]||VIEWER.role||"")}). Anything you change is still saved as ${esc(VIEWER.real.name)}.</span><button class="btn btn-sm" style="margin:0" onclick="btViewAs('')">Back to me</button>`;
+  document.querySelector(".content-col")?.prepend(b);}
 function applyRoleNav(){
   const rail=document.querySelector("#rail nav");if(!rail)return;
   const who=document.getElementById("bt-who");
-  if(who)who.textContent=(VIEWER.name||"Signed in")+" · "+({admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor"}[VIEWER.role]||"");
+  if(who){who.textContent=(VIEWER.name||"Signed in")+" · "+({admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor"}[VIEWER.role]||"");
+    if(VIEWER.canSwitch){who.style.cursor="pointer";who.title="Switch to another person's view";who.setAttribute("role","button");who.tabIndex=0;who.onclick=btSwitchMenu;who.onkeydown=e=>{if(e.key==="Enter")btSwitchMenu();};who.insertAdjacentHTML("beforeend",' <span style="opacity:.6">▾</span>');}
+    btViewAsBanner();}
   if(pmMode()){
     rail.innerHTML=`<div class="sub">Project manager</div>
     <button class="nav-btn active" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoices to approve</button>
