@@ -6439,14 +6439,14 @@ async function wkSet(jobId,codeId,cur){
 // MESSAGES (test): the admin team's message board. General channel, plus a thread on any home.
 // ─────────────────────────────────────────────────────────────────────────────
 const MS={ch:"general",msgs:[],reads:new Map(),jobs:new Map(),loaded:false,mention:null,open:false};
-const msMe=()=>VIEWER.real?.id||VIEWER.id;
+const msMe=()=>VIEWER.id;   // the person on screen: when switched to someone, their unread messages
 const msMembers=()=>[...PEOPLE.values()].filter(p=>p.active&&["admin","accounting"].includes(p.role)).sort((a,b)=>a.name.localeCompare(b.name));
 const msName=id=>PEOPLE.get(id)?.goes_by||PEOPLE.get(id)?.name||"Someone";
 const msChName=ch=>ch==="general"?"General":(MS.jobs.get(ch.slice(5))?.name||"A home");
 async function msLoad(){
   const [m,r,j]=await Promise.all([
     sb.from("bt_messages").select("*").order("created_at").limit(5000),
-    sb.from("bt_msg_reads").select("channel,read_at"),
+    sb.from("bt_msg_reads").select("channel,read_at").eq("person_id",VIEWER.id),
     MS.jobs.size?{data:null}:sb.from("jobs").select("id,name,stage")]);
   if(m.error)throw m.error;
   MS.msgs=m.data||[];MS.reads=new Map((r.data||[]).map(x=>[x.channel,x.read_at]));

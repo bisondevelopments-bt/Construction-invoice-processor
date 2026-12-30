@@ -2565,3 +2565,6 @@ do $$ begin
     execute 'alter publication supabase_realtime add table public.bt_messages';
   end if;
 exception when undefined_object then null; end $$;
+-- Operations can see who has read what, so "Switch to" shows that person's unread messages.
+drop policy if exists bt_msg_reads_ops on public.bt_msg_reads;
+create policy bt_msg_reads_ops on public.bt_msg_reads for select to authenticated using (public.my_role() = 'admin');
