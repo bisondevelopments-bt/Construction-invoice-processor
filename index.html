@@ -4897,7 +4897,7 @@ function qChecksHTML(rows,projName,codeName){
         <td style="white-space:nowrap">${qFmtDate(q.invoice_date||q.received_at)}</td>
         <td style="white-space:nowrap">${q.invoice_number?esc(q.invoice_number):'<span style="color:var(--text2)">—</span>'}</td>
         <td><b>${esc(q.vendor||"")}</b><small style="display:block;color:var(--text2)">${esc([what,who?"by "+who:""].filter(Boolean).join(" · "))}</small></td>
-        <td>${projName(q.project_id)}</td><td>${codeName(q.cost_code_id)}</td>
+        <td>${projName(q.project_id)}${(q.source?.split_homes||[]).length>1?`<small style="display:block;color:var(--text2)">+ ${q.source.split_homes.length-1} more, split evenly</small>`:""}</td><td>${codeName(q.cost_code_id)}</td>
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b></td>
         <td>${st(q)}</td>
         <td style="text-align:right;white-space:nowrap">${q.status==="approved"&&!q.filed_at?qQbCell(q):""}</td></tr>`;}).join("")

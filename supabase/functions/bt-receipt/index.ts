@@ -143,8 +143,12 @@ Deno.serve(async (req) => {
       if (payee.length < 2) return json({ error: "Who was the check written to?" }, 400);
       if (amount === null || !(amount > 0)) return json({ error: "How much was the check for?" }, 400);
       if (note.length < 3) return json({ error: "Say what it was for." }, 400);
-      const { data: job } = await sb.from("jobs").select("id,name").eq("id", String(body.job_id || "admin")).maybeSingle();
-      if (!job) return json({ error: "Pick the project again." }, 400);
+      // One or more homes; several means it's split evenly between them, like a receipt.
+      const want = (Array.isArray(body.job_ids) && body.job_ids.length ? [...new Set(body.job_ids.map(String))] : [String(body.job_id || "admin")]).slice(0, 20);
+      const { data: found } = await sb.from("jobs").select("id,name").in("id", want);
+      const split: Row[] = want.map((id) => (found || []).find((j: Row) => j.id === id)).filter(Boolean);
+      if (!split.length || split.length !== want.length) return json({ error: "Pick the projects again." }, 400);
+      const job = split[0];
       const f = decode(body.file, body.type);
       const ext = f.type === "application/pdf" ? "pdf" : (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
       const path = `bt/${crypto.randomUUID()}.${ext}`;
@@ -153,15 +157,15 @@ Deno.serve(async (req) => {
       const today = new Date().toISOString().slice(0, 10);
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "check", submitted_by: person.id, received_at: new Date().toISOString(),
-        source: { from: person.name, subject: "Check sent from a phone", via: "receipt link", what: "Check" },
+        source: { from: person.name, subject: "Check sent from a phone", via: "receipt link", what: "Check", ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
         file_asset_id: path, file_name: `check${num ? "-" + num : ""}.${ext}`, file_type: f.type,
         vendor: payee, invoice_number: num || null, invoice_date: today, amount, job_id: job.id,
         line_items: [{ description: note, amount }], confidence: "high", reason: null,
-        notes: [`Check written by ${person.name}${num ? `, check #${num}` : ""}.`, job.id === "admin" ? "Shop / office (no home)." : "", `For: ${note}`].filter(Boolean).join(" "),
+        notes: [`Check written by ${person.name}${num ? `, check #${num}` : ""}.`, job.id === "admin" ? "Shop / office (no home)." : "", split.length > 1 ? `Split evenly between ${split.length} homes: ${split.map((j: Row) => j.name).join(", ")}.` : "", `For: ${note}`].filter(Boolean).join(" "),
       }).select("id").single();
       if (ins.error) throw ins.error;
       await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString(), sent_count: (link.sent_count || 0) + 1 }).eq("person_id", person.id);
-      return json({ ok: true, id: ins.data.id, payee, amount, home: job.id === "admin" ? "Shop / office" : job.name, number: num || null });
+      return json({ ok: true, id: ins.data.id, payee, amount, home: split.map((j: Row) => j.id === "admin" ? "Shop / office" : j.name).join(", "), number: num || null });
     }
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.

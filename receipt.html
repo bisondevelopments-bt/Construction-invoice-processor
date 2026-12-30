@@ -88,7 +88,7 @@ const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{mi
 const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
 async function demoCall(b){await new Promise(r=>setTimeout(r,b.action==="read"?1200:400));
   if(b.action==="me")return{name:"Practice",goes_by:"there",homes:DEMO_HOMES,pos:[],can_check:true};
-  if(b.action==="check")return{ok:true,payee:b.payee,amount:num(b.amount),number:b.number||null,home:b.job_id==="admin"?"Shop / office":DEMO_HOMES.find(h=>h.id===b.job_id)?.name};
+  if(b.action==="check")return{ok:true,payee:b.payee,amount:num(b.amount),number:b.number||null,home:(b.job_ids||[b.job_id]).map(id=>id==="admin"?"Shop / office":DEMO_HOMES.find(h=>h.id===id)?.name).join(", ")};
   if(b.action==="po"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,po:b.fuel?"AD01-M014":"AH07-M003",home:b.fuel?"Administrative (not a home)":n.join(", ")};}
   if(b.action==="read")return{read:{isReceipt:true,vendor:S.rkind==="Fuel"?"Pilot":"Home Depot",amount:S.rkind==="Fuel"?84.12:236.48,date:new Date().toISOString().slice(0,10)}};
   if(b.action==="send"){const n=(b.job_ids||[]).map(id=>DEMO_HOMES.find(h=>h.id===id)?.name).filter(Boolean);return{ok:true,vendor:b.vendor,amount:num(b.amount),home:n.join(", ")||"Shop / office"};}
@@ -189,10 +189,12 @@ function render(){
     <div class="sendbar">${S.msg?`<p class="err" style="margin:0 0 8px">${esc(S.msg)}</p>`:""}${S.rkind==="Fuel"?`<div style="margin-bottom:10px"><label for="tk">Which truck?<span style="color:#F5B700;font-weight:700"> *</span></label><input id="tk" value="${esc(S.truck)}" oninput="S.truck=this.value" placeholder="White F-250" autocomplete="off"></div>`:`<div style="margin-bottom:10px"><label for="n">What was it for?<span style="color:#F5B700;font-weight:700"> *</span></label><input id="n" value="${esc(S.note)}" oninput="S.note=this.value" placeholder="Lumber for the porch" autocomplete="off"></div>`}<div class="qnav"><button class="ghost" ${S.busy?"disabled":""} onclick="retake()">Back</button><button class="big" ${S.busy?"disabled":""} onclick="send()">${S.busy?"Sending…":S.homes_on.length>1?`Send for ${S.homes_on.length} homes`:"Send"}</button></div></div>`;
 }
 // ── Submit check: who it was written to, how much, which project, what for; then a photo of the check ──
-const CK={step:"form",payee:"",amount:"",number:"",home:"",note:"",find:"",b64:"",type:"",preview:"",busy:false,msg:"",sent:null};
-function ckStart(){Object.assign(CK,{step:"form",payee:"",amount:"",number:"",home:"",note:"",find:"",b64:"",type:"",preview:"",busy:false,msg:"",sent:null});S.mode="check";render();}
+const CK={step:"form",payee:"",amount:"",number:"",homes:[],note:"",find:"",b64:"",type:"",preview:"",busy:false,msg:"",sent:null};
+function ckStart(){Object.assign(CK,{step:"form",payee:"",amount:"",number:"",homes:[],note:"",find:"",b64:"",type:"",preview:"",busy:false,msg:"",sent:null});S.mode="check";render();}
 const ckReq=`<span style="color:#F5B700;font-weight:700"> *</span>`;
-function ckHomeName(){return CK.home==="admin"?"Administrative (shop / office)":(S.homes.find(h=>h.id===CK.home)?.name||"");}
+function ckHomeName(){return CK.homes.map(id=>id==="admin"?"Administrative (shop / office)":(S.homes.find(h=>h.id===id)?.name||"")).join(", ")+(CK.homes.length>1?` (split ${CK.homes.length} ways)`:"");}
+// Tap to add or take off a home; Administrative goes alone.
+function ckPick(id){const h=CK.homes;CK.homes=h.includes(id)?h.filter(x=>x!==id):id==="admin"?["admin"]:h.filter(x=>x!=="admin").concat(id);CK.msg="";ckKeep();}
 function ckHTML(){
   if(CK.sent)return head()+`<div class="done"><div class="tick"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#5DCAA5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
       <b style="font-size:20px">Check sent</b><p class="dim">${esc(CK.sent.payee)} · ${money(CK.sent.amount)}${CK.sent.number?" · #"+esc(CK.sent.number):""}<br>${esc(CK.sent.home||"")}</p></div>
@@ -211,26 +213,28 @@ function ckHTML(){
       <button class="ghost" ${CK.busy?"disabled":""} onclick="CK.step='photo';CK.b64='';CK.preview='';render()">Retake</button></div>`;
   const f=CK.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
   const mine=list.filter(h=>h.mine),rest=list.filter(h=>!h.mine);
-  const btn=h=>`<button type="button" class="home ${CK.home===h.id?"on":""}" aria-pressed="${CK.home===h.id}" onclick="CK.home='${esc(h.id)}';CK.msg='';ckKeep()"><span class="chk">${CK.home===h.id?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
+  const on=id=>CK.homes.includes(id);
+  const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="ckPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   return head()+`<div class="q"><p class="qh">Submit check</p>
     <div><label for="ck-p">Who was it written to?${ckReq}</label><input id="ck-p" value="${esc(CK.payee)}" oninput="CK.payee=this.value" autocomplete="off" placeholder="Smith Concrete"></div>
     <div class="row"><div><label for="ck-a">How much?${ckReq}</label><input id="ck-a" inputmode="decimal" value="${esc(CK.amount)}" oninput="CK.amount=this.value" placeholder="$0.00"></div>
       <div style="max-width:140px"><label for="ck-n">Check #</label><input id="ck-n" inputmode="numeric" value="${esc(CK.number)}" oninput="CK.number=this.value" placeholder="Optional"></div></div>
-    <div><label>What project?${ckReq}</label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(CK.find)}" oninput="CK.find=this.value;ckKeep(this)" id="ck-find">`:""}
+    <div><label>What project?${ckReq} <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(CK.find)}" oninput="CK.find=this.value;ckKeep(this)" id="ck-find">`:""}
       <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
-      <button type="button" class="home shop ${CK.home==="admin"?"on":""}" aria-pressed="${CK.home==="admin"}" onclick="CK.home='admin';CK.msg='';ckKeep()"><span class="chk">${CK.home==="admin"?"✓":""}</span>Administrative (shop / office)</button></div></div>
+      <button type="button" class="home shop ${on("admin")?"on":""}" aria-pressed="${on("admin")}" onclick="ckPick('admin')"><span class="chk">${on("admin")?"✓":""}</span>Administrative (shop / office)</button></div>
+      ${CK.homes.length>1?`<p class="split">Split evenly between ${CK.homes.length} homes${num(CK.amount)?` · about ${money(num(CK.amount)/CK.homes.length)} each`:""}</p>`:""}</div>
     <div><label for="ck-w">What was it for?${ckReq}</label><input id="ck-w" value="${esc(CK.note)}" oninput="CK.note=this.value" autocomplete="off" placeholder="Footer pour"></div>
     ${err}<div class="qnav"><button class="ghost" onclick="S.mode='';render()">Back</button><button class="big" style="margin:0" onclick="ckSubmit()">Submit</button></div></div>`;
 }
 function ckKeep(el){const y=window.scrollY,l=document.querySelector(".homes"),ly=l?l.scrollTop:0,p=el?el.selectionStart:null;render();window.scrollTo(0,y);const n=document.querySelector(".homes");if(n)n.scrollTop=ly;
   if(el){const i=$("ck-find");if(i){i.focus();try{i.setSelectionRange(p,p)}catch(_){}}}}
 function ckSubmit(){
-  CK.msg=CK.payee.trim().length<2?"Who was the check written to?":!(num(CK.amount)>0)?"How much was the check for?":!CK.home?"Pick the project.":CK.note.trim().length<3?"Say what it was for, like \"footer pour\".":"";
+  CK.msg=CK.payee.trim().length<2?"Who was the check written to?":!(num(CK.amount)>0)?"How much was the check for?":!CK.homes.length?"Pick the project.":CK.note.trim().length<3?"Say what it was for, like \"footer pour\".":"";
   if(!CK.msg){CK.step="photo";window.scrollTo(0,0);}render();}
 async function ckGot(file){if(!file)return;CK.msg="";
   try{const d=await shrink(file);Object.assign(CK,{b64:d.b64,type:d.type,preview:d.preview,step:"review"});}catch(e){CK.msg=e.message;}render();}
 async function ckSend(){CK.busy=true;CK.msg="";render();
-  try{CK.sent=await call({action:"check",file:CK.b64,type:CK.type,payee:CK.payee.trim(),amount:CK.amount,number:CK.number.trim(),job_id:CK.home,note:CK.note.trim()});}
+  try{CK.sent=await call({action:"check",file:CK.b64,type:CK.type,payee:CK.payee.trim(),amount:CK.amount,number:CK.number.trim(),job_id:CK.homes[0],job_ids:CK.homes,note:CK.note.trim()});}
   catch(e){CK.msg="Didn't send: "+e.message+" Try again.";}
   CK.busy=false;render();}
 // ── Generate PO: a few quick questions, one per screen, then the PO number to give at the store ──
