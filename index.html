@@ -6441,19 +6441,23 @@ async function wkSet(jobId,codeId,cur){
 // ─────────────────────────────────────────────────────────────────────────────
 // MESSAGES (test): the admin team's message board. General channel, plus a thread on any home.
 // ─────────────────────────────────────────────────────────────────────────────
-const MS={ch:"general",msgs:[],reads:new Map(),jobs:new Map(),loaded:false,mention:null,open:false};
+const MS={ch:"general",msgs:[],reads:new Map(),jobs:new Map(),chans:[],loaded:false,mention:null,open:false,adding:null,list:true};
 const msMe=()=>VIEWER.id;   // the person on screen: when switched to someone, their unread messages
 const msMembers=()=>[...PEOPLE.values()].filter(p=>p.active&&["admin","accounting"].includes(p.role)).sort((a,b)=>a.name.localeCompare(b.name));
 const msName=id=>PEOPLE.get(id)?.goes_by||PEOPLE.get(id)?.name||"Someone";
-const msChName=ch=>ch==="general"?"General":(MS.jobs.get(ch.slice(5))?.name||"A home");
+const msDm=id=>"dm:"+[msMe(),id].sort().join(":");
+const msDmWho=ch=>ch.slice(3).split(":").find(x=>x!==msMe())||msMe();
+const msChName=ch=>ch==="general"?"# General":ch.startsWith("ch:")?"# "+(MS.chans.find(c=>"ch:"+c.id===ch)?.name||"channel")
+  :ch.startsWith("dm:")?msName(msDmWho(ch)):(MS.jobs.get(ch.slice(5))?.name||"A home");
 async function msLoad(){
-  const [m,r,j]=await Promise.all([
+  const [m,r,j,c]=await Promise.all([
     sb.from("bt_messages").select("*").order("created_at").limit(5000),
     sb.from("bt_msg_reads").select("channel,read_at").eq("person_id",VIEWER.id),
-    MS.jobs.size?{data:null}:sb.from("jobs").select("id,name,stage")]);
+    MS.jobs.size?{data:null}:sb.from("jobs").select("id,name,stage"),
+    sb.from("bt_msg_channels").select("id,name").order("name")]);
   if(m.error)throw m.error;
   MS.msgs=m.data||[];MS.reads=new Map((r.data||[]).map(x=>[x.channel,x.read_at]));
-  if(j.data)MS.jobs=new Map(j.data.map(x=>[x.id,x]));
+  if(j.data)MS.jobs=new Map(j.data.map(x=>[x.id,x]));if(c.data)MS.chans=c.data;
   MS.loaded=true;msBadge();
 }
 function msUnread(ch){const at=MS.reads.get(ch)||"",me=msMe();return MS.msgs.filter(x=>x.channel===ch&&x.person_id!==me&&x.created_at>at).length;}
@@ -6470,7 +6474,7 @@ function msFab(){
   const nav=document.getElementById("nav-messages");if(nav)nav.hidden=!VIEWER.isOps;const nw=document.getElementById("ms-navwrap");if(nw)nw.hidden=!VIEWER.isOps;
   if(!VIEWER.isOps){document.getElementById("ms-panel")?.remove();return;}
   if(document.getElementById("ms-panel"))return;
-  document.body.insertAdjacentHTML("beforeend",`<div id="ms-panel" role="dialog" aria-label="Messages" hidden style="display:none;position:fixed;z-index:901;width:min(400px,calc(100vw - 24px));background:var(--bg,#fff);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);flex-direction:column;overflow:hidden"></div>`);
+  document.body.insertAdjacentHTML("beforeend",`<div id="ms-panel" role="dialog" aria-label="Messages" hidden style="display:none;position:fixed;z-index:901;width:min(720px,calc(100vw - 24px));background:var(--bg,#fff);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);flex-direction:row;overflow:hidden"></div>`);
   setTimeout(msLive,1500);
 }
 function msPlace(){const p=document.getElementById("ms-panel"),b=document.getElementById("nav-messages");if(!p||!b)return;
@@ -6487,38 +6491,60 @@ async function msToggle(open){
 addEventListener("resize",()=>{if(MS.open)msPlace();});
 // Clicking anywhere else closes it, like a dropdown (not while a confirm box is up).
 document.addEventListener("mousedown",e=>{if(MS.open&&!e.target.closest("#ms-panel,#nav-messages,.bt-modal"))msToggle(false);});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&MS.open&&!MS.mention&&!document.querySelector(".bt-modal"))msToggle(false);});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&MS.open&&!MS.mention&&!MS.adding&&!document.querySelector(".bt-modal"))msToggle(false);});
+const MS_I={hash:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M10 7l-1.5 10M15.5 7L14 17M7 10h11M6 14h11"/></svg>`,
+  dm:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20l1.3-3.9A9 8 0 1 1 7.7 19L3 20"/></svg>`,
+  home:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>`};
 async function renderMessages(){
   const m=document.getElementById("ms-panel");if(!m||!MS.open)return;
-  const draft=document.getElementById("ms-text")?.value||"";
-  if(!MS.loaded){m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+  const draft=document.getElementById("ms-text")?.value||"",addVal=document.getElementById("ms-add")?.value||"";
+  if(!MS.loaded){m.innerHTML=`<div style="text-align:center;padding:4rem;width:100%"><div class="spinner"></div></div>`;
     try{await msLoad();}catch(e){m.innerHTML=`<div class="alert alert-err" style="margin:12px"><i class="ti ti-circle-x"></i>Couldn't load messages: ${esc(e.message)}</div>`;return;}}
   const last=new Map();MS.msgs.forEach(x=>last.set(x.channel,x.created_at));
-  const homes=[...last.keys()].filter(c=>c!=="general");if(MS.ch!=="general"&&!homes.includes(MS.ch))homes.push(MS.ch);
-  homes.sort((a,b)=>(last.get(b)||"9").localeCompare(last.get(a)||"9"));
-  const lab=ch=>{const n=msUnread(ch);return (ch==="general"?"# General":msChName(ch))+(n?` (${n} new)`:"");};
-  const others=["general",...homes].filter(c=>c!==MS.ch).reduce((n,c)=>n+msUnread(c),0);
+  const recent=(a,b)=>(last.get(b)||"").localeCompare(last.get(a)||"");
+  const homes=[...last.keys()].filter(c=>c.startsWith("home:"));if(MS.ch.startsWith("home:")&&!homes.includes(MS.ch))homes.push(MS.ch);homes.sort(recent);
+  const dms=msMembers().filter(p=>p.id!==msMe()).map(p=>msDm(p.id)).sort((a,b)=>recent(a,b)||msChName(a).localeCompare(msChName(b)));
+  const item=(ch,label)=>{const n=msUnread(ch),on=ch===MS.ch;
+    return `<button onclick="msOpen('${ch}')" style="display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;border-radius:6px;padding:5px 8px 5px 30px;margin:0;cursor:pointer;background:${on?"var(--yellow)":"transparent"};color:${on?"#1D2733":"inherit"};font-weight:${n||on?700:400};font-size:14px">
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(label)}</span>${n?`<span style="min-width:20px;padding:0 6px;border-radius:10px;background:#D93025;color:#fff;font:700 11px/18px var(--font);text-align:center">${n}</span>`:""}</button>`;};
+  const head=(icon,label)=>`<div style="display:flex;align-items:center;gap:8px;padding:12px 8px 4px;font-weight:700;font-size:14px;opacity:.9">${icon}${label}</div>`;
+  const addBtn=(what,label)=>`<button onclick="msAddStart('${what}')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-radius:6px;padding:5px 8px 5px 26px;margin:0;cursor:pointer;background:transparent;color:inherit;opacity:.85;font-size:14px"><span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:rgba(255,255,255,.14)">+</span>${label}</button>`;
   const jobOpts=[...MS.jobs.values()].filter(j=>!["closed","archived"].includes(j.stage)).sort((a,b)=>a.name.localeCompare(b.name)).map(j=>`<option value="${esc(j.name)}">`).join("");
-  m.innerHTML=`<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)">
-      <select id="ms-ch" onchange="msOpen(this.value)" aria-label="Conversation" style="flex:1;min-width:0;font-weight:700;font-size:15px;margin:0">
-        <option value="general"${MS.ch==="general"?" selected":""}>${esc(lab("general"))}</option>
-        ${homes.length?`<optgroup label="Homes">${homes.map(c=>`<option value="${c}"${c===MS.ch?" selected":""}>${esc(lab(c))}</option>`).join("")}</optgroup>`:""}
-        <option value="+">+ Talk about a home…</option></select>
-      ${others?`<span title="New messages in other conversations" style="min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#D93025;color:#fff;font:700 12px/22px var(--font);text-align:center">${others}</span>`:""}
+  const addBox=MS.adding==="channel"?`<div style="padding:4px 8px 4px 26px"><input id="ms-add" placeholder="Channel name, e.g. Payables" maxlength="60" style="width:100%;margin:0;font-size:14px" onkeydown="if(event.key==='Enter')msAddChannel();if(event.key==='Escape'){event.stopPropagation();MS.adding=null;renderMessages();}"></div>`
+    :MS.adding==="home"?`<div style="padding:4px 8px 4px 26px"><input id="ms-add" list="ms-homes" placeholder="Type a home's name…" style="width:100%;margin:0;font-size:14px" onchange="msPickHome(this)" onkeydown="if(event.key==='Escape'){event.stopPropagation();MS.adding=null;renderMessages();}"><datalist id="ms-homes">${jobOpts}</datalist></div>`:"";
+  const narrow=innerWidth<640,showList=!narrow||MS.list,showConv=!narrow||!MS.list;
+  const side=`<div style="width:${narrow?"100%":"220px"};flex:none;background:var(--rail,#1D2733);color:#E9EDF0;overflow:auto;padding:6px 8px 14px;display:${showList?"block":"none"}">
+    ${head(MS_I.hash,"Channels")}${item("general","General")}${MS.chans.map(c=>item("ch:"+c.id,c.name)).join("")}
+    ${MS.adding==="channel"?addBox:addBtn("channel","Add channels")}
+    ${head(MS_I.home,"Homes")}${homes.map(c=>item(c,msChName(c))).join("")}
+    ${MS.adding==="home"?addBox:addBtn("home","Talk about a home")}
+    ${head(MS_I.dm,"Direct messages")}${dms.map(c=>item(c,msChName(c))).join("")}</div>`;
+  const isDm=MS.ch.startsWith("dm:");
+  const conv=`<div style="flex:1;min-width:0;display:${showConv?"flex":"none"};flex-direction:column">
+    <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)">
+      ${narrow?`<button aria-label="All conversations" onclick="MS.list=true;renderMessages()" style="margin:0;border:0;background:none;font-size:20px;cursor:pointer;color:var(--text2);padding:2px 6px">‹</button>`:""}
+      <b style="flex:1;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(msChName(MS.ch))}${isDm?` <small style="font-weight:400;color:var(--text3)">· private</small>`:""}</b>
+      ${MS.ch.startsWith("home:")?`<a href="#" style="font-size:13px;white-space:nowrap" onclick="event.preventDefault();msToggle(false);showTab('projects');setTimeout(()=>projOpen('${esc(MS.ch.slice(5))}'),0)">Open the home →</a>`:""}
       <button aria-label="Close messages" onclick="msToggle(false)" style="margin:0;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:var(--text2);padding:4px 6px">✕</button></div>
-    <div id="ms-pick" hidden style="padding:8px 12px;border-bottom:1px solid var(--border)"><input list="ms-homes" id="ms-newhome" placeholder="Type a home's name…" style="width:100%;margin:0" onchange="msPickHome(this)" onkeydown="if(event.key==='Escape'){event.stopPropagation();renderMessages();}"><datalist id="ms-homes">${jobOpts}</datalist></div>
-    ${MS.ch!=="general"?`<div style="padding:6px 12px;border-bottom:1px solid var(--border);font-size:13px"><a href="#" onclick="event.preventDefault();msToggle(false);showTab('projects');setTimeout(()=>projOpen('${esc(MS.ch.slice(5))}'),0)">Open this home →</a></div>`:""}
     <div id="ms-list" style="flex:1;overflow:auto;padding:8px 14px">${msListHTML()}</div>
     <div style="position:relative;padding:10px;border-top:1px solid var(--border)">
       <div id="ms-mention" hidden style="position:absolute;bottom:100%;left:10px;width:240px;background:var(--bg,#fff);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px;z-index:5"></div>
       ${VIEWER.viewAs?`<p style="color:var(--text2);margin:4px">Switch back to yourself to send messages.</p>`:`<div style="display:flex;gap:8px;align-items:flex-end">
-      <textarea id="ms-text" rows="2" style="flex:1;resize:none;font-size:15px;padding:8px 10px;margin:0" placeholder="Message… (@ to mention someone)" oninput="msMentionCheck(this)" onkeydown="msKey(event)"></textarea>
+      <textarea id="ms-text" rows="2" style="flex:1;resize:none;font-size:15px;padding:8px 10px;margin:0" placeholder="Message ${esc(msChName(MS.ch))}${isDm?"":"… (@ to mention someone)"}" oninput="msMentionCheck(this)" onkeydown="msKey(event)"></textarea>
       <button class="btn-primary" style="margin:0;min-height:42px;padding:6px 16px" onclick="msSend()">Send</button></div>`}
-    </div>`;
-  const l=document.getElementById("ms-list");l.scrollTop=l.scrollHeight;
-  const tx=document.getElementById("ms-text");if(tx){tx.value=draft;tx.focus();}
+    </div></div>`;
+  m.innerHTML=side+conv;
+  const l=document.getElementById("ms-list");if(l)l.scrollTop=l.scrollHeight;
+  const ad=document.getElementById("ms-add");
+  if(ad){ad.value=addVal;ad.focus();}else{const tx=document.getElementById("ms-text");if(tx){tx.value=draft;if(showConv)tx.focus();}}
   msMarkRead();
 }
+function msAddStart(what){MS.adding=what;renderMessages();}
+async function msAddChannel(){const el=document.getElementById("ms-add"),name=(el?.value||"").trim().replace(/^#\s*/,"");if(!name)return;
+  const ex=MS.chans.find(c=>c.name.toLowerCase()===name.toLowerCase());if(ex){MS.adding=null;return msOpen("ch:"+ex.id);}
+  const {data,error}=await sb.from("bt_msg_channels").insert({name:name.slice(0,60)}).select("id,name").single();
+  if(error)return uiAlert("Couldn't add the channel: "+error.message);
+  MS.chans.push(data);MS.chans.sort((a,b)=>a.name.localeCompare(b.name));MS.adding=null;msOpen("ch:"+data.id);}
 function msBody(t){let h=esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
   msMembers().forEach(p=>{const n=esc(p.name);h=h.split("@"+n).join(`<b style="background:var(--yellow-soft);border-radius:4px;padding:0 3px">@${n}</b>`);});return h;}
 function msListHTML(){
@@ -6535,8 +6561,7 @@ function msListHTML(){
       ${x.person_id===me&&!VIEWER.viewAs?`<button class="ms-del" title="Delete this message" style="margin:0;border:0;background:none;color:var(--text3);cursor:pointer;opacity:0" onclick="msDelete('${x.id}')">✕</button>`:""}</div>`;});
   return out;
 }
-function msOpen(ch){if(ch==="+"){const p=document.getElementById("ms-pick");p.hidden=false;document.getElementById("ms-ch").value=MS.ch;document.getElementById("ms-newhome").focus();return;}
-  MS.ch=ch;MS.mention=null;renderMessages();}
+function msOpen(ch){MS.ch=ch;MS.mention=null;MS.adding=null;MS.list=false;renderMessages();}
 function msPickHome(el){const j=[...MS.jobs.values()].find(x=>x.name===el.value);if(j)msOpen("home:"+j.id);}
 function msMentionCheck(t){
   const pre=t.value.slice(0,t.selectionStart),mm=pre.match(/(^|\s)@([\w.'-]*)$/),box=document.getElementById("ms-mention");
@@ -6556,7 +6581,7 @@ function msKey(e){
 }
 async function msSend(){
   const t=document.getElementById("ms-text"),body=(t?.value||"").trim();if(!body)return;
-  const ch=MS.ch,job=ch==="general"?null:ch.slice(5),me=msMe();
+  const ch=MS.ch,job=ch.startsWith("home:")?ch.slice(5):null,me=msMe();
   const mentions=msMembers().filter(p=>p.id!==me&&body.includes("@"+p.name)).map(p=>p.id);
   t.disabled=true;
   const {data,error}=await sb.from("bt_messages").insert({channel:ch,job_id:job,body:body.slice(0,4000),mentions}).select().single();
@@ -6565,7 +6590,7 @@ async function msSend(){
   t.value="";if(!MS.msgs.some(x=>x.id===data.id))MS.msgs.push(data);
   MS.reads.set(ch,data.created_at);sb.from("bt_msg_reads").upsert({channel:ch,read_at:data.created_at},{onConflict:"person_id,channel"}).then(()=>{});
   if(mentions.length){const who=VIEWER.real?.name||VIEWER.name;
-    sb.from("notifications").insert({title:`${who} mentioned you in ${ch==="general"?"# General":msChName(ch)}`.slice(0,200),detail:body.slice(0,500)+"\n\nReply in BuildTrack → Messages.",
+    sb.from("notifications").insert({title:`${who} mentioned you in ${msChName(ch)}`.slice(0,200),detail:body.slice(0,500)+"\n\nReply in BuildTrack → Messages.",
       job_id:job,to_people:mentions,to_roles:[],source:"BuildTrack Messages",posted_by_name:who}).then(r=>{if(r.error)console.warn("mention notice",r.error);});}
   msRefreshList();
 }
@@ -6580,7 +6605,7 @@ function msLive(){
   if(window._msCh||!VIEWER.isOps||typeof sb==="undefined"||!sb.channel)return;
   const kick=()=>{clearTimeout(msT);msT=setTimeout(async()=>{try{await msLoad();}catch(_){return;}
     if(MS.open&&document.getElementById("ms-list")){if(document.activeElement?.id==="ms-text")msRefreshList();else renderMessages();msMarkRead();}},400);};
-  window._msCh=sb.channel("bt-msgs").on("postgres_changes",{event:"*",schema:"public",table:"bt_messages"},kick).subscribe();
+  window._msCh=sb.channel("bt-msgs").on("postgres_changes",{event:"*",schema:"public",table:"bt_messages"},kick).on("postgres_changes",{event:"*",schema:"public",table:"bt_msg_channels"},kick).subscribe();
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){kick();}});
   setInterval(()=>{if(!document.hidden)kick();},60000);
   kick();

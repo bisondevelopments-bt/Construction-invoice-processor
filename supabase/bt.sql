@@ -2568,3 +2568,51 @@ exception when undefined_object then null; end $$;
 -- Operations can see who has read what, so "Switch to" shows that person's unread messages.
 drop policy if exists bt_msg_reads_ops on public.bt_msg_reads;
 create policy bt_msg_reads_ops on public.bt_msg_reads for select to authenticated using (public.my_role() = 'admin');
+
+-- Messages: channels anyone on the admin team can add ('ch:<id>'), and private direct messages ('dm:<person id>:<person id>', ids in order).
+create table if not exists public.bt_msg_channels (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (length(btrim(name)) between 1 and 60),
+  created_by uuid references public.people (id) on delete set null default public.hub_person_id(),
+  created_at timestamptz not null default now()
+);
+create unique index if not exists bt_msg_channels_name_idx on public.bt_msg_channels (lower(btrim(name)));
+alter table public.bt_msg_channels enable row level security;
+drop policy if exists bt_msg_channels_read on public.bt_msg_channels;
+create policy bt_msg_channels_read on public.bt_msg_channels for select to authenticated using (public.bt_msg_member());
+drop policy if exists bt_msg_channels_add on public.bt_msg_channels;
+create policy bt_msg_channels_add on public.bt_msg_channels for insert to authenticated with check (public.bt_msg_member() and created_by = public.hub_person_id());
+drop policy if exists bt_msg_channels_remove on public.bt_msg_channels;
+create policy bt_msg_channels_remove on public.bt_msg_channels for delete to authenticated using (public.my_role() = 'admin');
+grant select, insert, delete on public.bt_msg_channels to authenticated;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'bt_msg_channels') then
+    execute 'alter publication supabase_realtime add table public.bt_msg_channels';
+  end if;
+exception when undefined_object then null; end $$;
+
+-- Who may see a conversation: the whole admin team, except a direct message, which only its two people see.
+create or replace function public.bt_msg_can(ch text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.bt_msg_member() and (
+    ch = 'general' or ch like 'home:%'
+    or (ch like 'ch:%' and exists (select 1 from public.bt_msg_channels c where 'ch:' || c.id::text = ch))
+    or (ch ~ '^dm:[0-9a-f-]{36}:[0-9a-f-]{36}$' and public.hub_person_id()::text in (split_part(ch, ':', 2), split_part(ch, ':', 3))))
+$$;
+revoke all on function public.bt_msg_can(text) from public, anon;
+grant execute on function public.bt_msg_can(text) to authenticated;
+do $$ declare c record; begin
+  for c in select conname from pg_constraint where conrelid = 'public.bt_messages'::regclass and contype = 'c' loop
+    execute format('alter table public.bt_messages drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.bt_messages add constraint bt_messages_body_ck check (length(btrim(body)) between 1 and 4000);
+alter table public.bt_messages add constraint bt_messages_channel_ck check (
+  channel = 'general' or channel like 'ch:%' or channel ~ '^dm:[0-9a-f-]{36}:[0-9a-f-]{36}$'
+  or (channel like 'home:%' and job_id is not null and channel = 'home:' || job_id));
+alter table public.bt_messages add constraint bt_messages_job_ck check ((channel like 'home:%') = (job_id is not null));
+drop policy if exists bt_messages_read on public.bt_messages;
+create policy bt_messages_read on public.bt_messages for select to authenticated using (public.bt_msg_can(channel));
+drop policy if exists bt_messages_add on public.bt_messages;
+create policy bt_messages_add on public.bt_messages for insert to authenticated
+  with check (public.bt_msg_can(channel) and person_id = public.hub_person_id());
