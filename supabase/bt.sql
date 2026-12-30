@@ -884,7 +884,7 @@ create or replace function public.bt_receipt_token() returns text language sql v
   select replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')
 $$;
 create or replace function public.bt_wants_receipt_link(p public.people) returns boolean language sql immutable as $$
-  select p.active and (p.role in ('project_manager','field_supervisor','crew')
+  select p.active and (p.master_permanent or p.role in ('project_manager','field_supervisor','crew')   -- the owner sends receipts too
     or coalesce(p.work_role,'') in ('Project manager','Field supervisor','Excavation field supervisor'))
 $$;
 create or replace function public.bt_people_receipt_link() returns trigger
@@ -904,7 +904,7 @@ begin
   return new;
 end $$;
 drop trigger if exists bt_people_receipt_link on public.people;
-create trigger bt_people_receipt_link after insert or update of role, work_role, active on public.people
+create trigger bt_people_receipt_link after insert or update of role, work_role, active, master_permanent on public.people
   for each row execute function public.bt_people_receipt_link();
 insert into public.bt_receipt_links (person_id, token)
   select p.id, public.bt_receipt_token() from public.people p where public.bt_wants_receipt_link(p)
@@ -1409,7 +1409,7 @@ create index if not exists bt_qbtx_cust_idx on public.bt_qb_txn (qb_customer_id)
 -- PM or Operations to approve it, which opens it (then it shows on the buyer's Send a receipt page).
 -- A PO a PM or Operations makes is approved when it's made.
 alter table public.bt_purchase_orders drop constraint if exists bt_purchase_orders_status_check;
-alter table public.bt_purchase_orders add constraint bt_purchase_orders_status_check check (status in ('requested','open','closed','void'));
+alter table public.bt_purchase_orders add constraint bt_purchase_orders_status_check check (status in ('draft','requested','open','closed','void'));
 alter table public.bt_purchase_orders add column if not exists approved_by uuid references public.people (id) on delete set null;
 alter table public.bt_purchase_orders add column if not exists approved_at timestamptz;
 create or replace function public.bt_po_request(p_job text, p_kind text, p_vendor text, p_reason text, p_lines jsonb, p_notes text, p_assigned uuid)
