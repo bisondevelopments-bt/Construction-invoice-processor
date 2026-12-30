@@ -251,6 +251,7 @@
   .bt-danger{background:var(--red)!important;border-color:var(--red)!important;color:#fff!important}
   .pdf-pages{display:flex;flex-direction:column;gap:8px;padding:8px;max-height:700px;overflow:auto}
   .pdf-pages canvas{width:100%;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .ms-msg:hover .ms-del{opacity:1!important}
 </style>
 
 <style>.co-modal{position:fixed;inset:0;background:rgba(29,39,51,.55);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:4vh 14px;overflow:auto}
@@ -329,6 +330,7 @@ tr.vn-edit td{background:var(--surface2,#f6f7f8)}tr.vn-edit label{display:flex;f
     <nav>
       <div class="sub">Overview</div>
       <button class="nav-btn active" id="nav-dashboard" onclick="showTab('dashboard')"><i class="ti ti-chart-bar"></i>Dashboard</button>
+      <button class="nav-btn" id="nav-messages" onclick="showTab('messages')" hidden><i class="ti ti-message-circle"></i>Messages<span class="count" id="ms-count" hidden></span></button>
       <button class="nav-btn" id="nav-tasks" onclick="showTab('tasks')" hidden><i class="ti ti-checks"></i>Tasks<span class="count" id="tk-count" hidden></span></button>
       <button class="nav-btn" id="nav-projects" onclick="showTab('projects')"><i class="ti ti-home"></i>Projects</button>
       <button class="nav-btn" id="nav-budget" onclick="BG.mode='list';showTab('budget')"><i class="ti ti-table-import"></i>Budgets</button>
@@ -473,6 +475,7 @@ function showTab(tab){
   else if(tab==="vendors")renderVendors();
   else if(tab==="tasks")renderTasks();
   else if(tab==="receipts")renderReceipts();
+  else if(tab==="messages")renderMessages();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5402,6 +5405,7 @@ function applyRoleNav(){
   if(who){who.textContent=(VIEWER.name||"Signed in")+" · "+({admin:"Operations",accounting:"Accounting",project_manager:"Project manager",field_supervisor:"Field supervisor"}[VIEWER.role]||"");
     if(VIEWER.canSwitch){who.style.cursor="pointer";who.title="Switch to another person's view";who.setAttribute("role","button");who.tabIndex=0;who.onclick=btSwitchMenu;who.onkeydown=e=>{if(e.key==="Enter")btSwitchMenu();};who.insertAdjacentHTML("beforeend",' <span style="opacity:.6">▾</span>');}
     btViewAsBanner();}
+  const msn=document.getElementById("nav-messages");if(msn){msn.hidden=!VIEWER.isOps;if(VIEWER.isOps)setTimeout(msLive,1500);}
   if(pmMode()){
     rail.innerHTML=`<div class="sub">Project manager</div>
     <button class="nav-btn active" id="nav-invoice" onclick="showTab('invoice')"><i class="ti ti-file-invoice"></i>Invoices to approve</button>
@@ -6433,6 +6437,134 @@ async function wkSet(jobId,codeId,cur){
   if(error)return uiAlert(error.message);
   if(currentTab==="draws")renderDraws();if(PD.id)renderProjDetail();
 }
+// ─────────────────────────────────────────────────────────────────────────────
+// MESSAGES (test): the admin team's message board. General channel, plus a thread on any home.
+// ─────────────────────────────────────────────────────────────────────────────
+const MS={ch:"general",msgs:[],reads:new Map(),jobs:new Map(),loaded:false,mention:null};
+const msMe=()=>VIEWER.real?.id||VIEWER.id;
+const msMembers=()=>[...PEOPLE.values()].filter(p=>p.active&&["admin","accounting"].includes(p.role)).sort((a,b)=>a.name.localeCompare(b.name));
+const msName=id=>PEOPLE.get(id)?.goes_by||PEOPLE.get(id)?.name||"Someone";
+const msChName=ch=>ch==="general"?"General":(MS.jobs.get(ch.slice(5))?.name||"A home");
+async function msLoad(){
+  const [m,r,j]=await Promise.all([
+    sb.from("bt_messages").select("*").order("created_at").limit(5000),
+    sb.from("bt_msg_reads").select("channel,read_at"),
+    MS.jobs.size?{data:null}:sb.from("jobs").select("id,name,stage")]);
+  if(m.error)throw m.error;
+  MS.msgs=m.data||[];MS.reads=new Map((r.data||[]).map(x=>[x.channel,x.read_at]));
+  if(j.data)MS.jobs=new Map(j.data.map(x=>[x.id,x]));
+  MS.loaded=true;msBadge();
+}
+function msUnread(ch){const at=MS.reads.get(ch)||"",me=msMe();return MS.msgs.filter(x=>x.channel===ch&&x.person_id!==me&&x.created_at>at).length;}
+function msBadge(){const el=document.getElementById("ms-count");if(!el)return;
+  const chs=new Set(MS.msgs.map(x=>x.channel));let n=0;chs.forEach(c=>n+=msUnread(c));
+  el.textContent=n;el.hidden=!n;}
+async function msMarkRead(){
+  if(currentTab!=="messages"||document.hidden||!msUnread(MS.ch))return;
+  const now=new Date().toISOString();MS.reads.set(MS.ch,now);msBadge();
+  if(!VIEWER.viewAs)await sb.from("bt_msg_reads").upsert({channel:MS.ch,read_at:now},{onConflict:"person_id,channel"});
+}
+async function renderMessages(){
+  const m=document.getElementById("main-content");
+  if(!VIEWER.isOps){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-lock"></i>Messages are for Operations and accounting for now.</div>`;return;}
+  if(!MS.loaded){m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div></div>`;
+    try{await msLoad();}catch(e){m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i>Couldn't load messages: ${esc(e.message)}</div>`;return;}}
+  const last=new Map();MS.msgs.forEach(x=>last.set(x.channel,x.created_at));
+  const homes=[...last.keys()].filter(c=>c!=="general");if(MS.ch!=="general"&&!homes.includes(MS.ch))homes.push(MS.ch);
+  homes.sort((a,b)=>(last.get(b)||"9").localeCompare(last.get(a)||"9"));
+  const item=ch=>{const n=msUnread(ch),on=ch===MS.ch;
+    return `<button onclick="msOpen('${ch}')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-radius:8px;padding:8px 10px;margin:0;cursor:pointer;background:${on?"var(--yellow-soft)":"transparent"};color:inherit;font-weight:${n?700:500}">
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ch==="general"?"# General":esc(msChName(ch))}</span>${n?`<span class="count" style="margin:0;min-width:22px;padding:0 7px;border-radius:11px;background:var(--yellow);color:#1D2733;font:700 12px/20px var(--font);text-align:center">${n}</span>`:""}</button>`;};
+  const jobOpts=[...MS.jobs.values()].filter(j=>!["closed","archived"].includes(j.stage)).sort((a,b)=>a.name.localeCompare(b.name)).map(j=>`<option value="${esc(j.name)}">`).join("");
+  m.innerHTML=`<div style="display:grid;grid-template-columns:minmax(180px,240px) 1fr;gap:14px;height:calc(100vh - 90px);min-height:420px">
+    <div class="card" style="padding:8px;overflow:auto;margin:0">
+      <div class="section-label" style="margin:6px 10px">Team</div>${item("general")}
+      <div class="section-label" style="margin:14px 10px 6px">Homes</div>${homes.map(item).join("")||`<p style="color:var(--text3);font-size:13px;margin:4px 10px">No home threads yet.</p>`}
+      <input list="ms-homes" id="ms-newhome" placeholder="+ Talk about a home…" style="width:100%;margin-top:8px" onchange="msPickHome(this)"><datalist id="ms-homes">${jobOpts}</datalist>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;padding:0;margin:0;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)">
+        <b style="font-size:17px;flex:1">${MS.ch==="general"?"# General":esc(msChName(MS.ch))}</b>
+        ${MS.ch!=="general"?`<button class="btn btn-sm" style="margin:0" onclick="showTab('projects');setTimeout(()=>projOpen('${esc(MS.ch.slice(5))}'),0)">Open the home</button>`:""}
+      </div>
+      <div id="ms-list" style="flex:1;overflow:auto;padding:12px 16px">${msListHTML()}</div>
+      <div style="position:relative;padding:10px 12px;border-top:1px solid var(--border)">
+        <div id="ms-mention" hidden style="position:absolute;bottom:100%;left:12px;width:240px;background:var(--bg,#fff);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px;z-index:5"></div>
+        ${VIEWER.viewAs?`<p style="color:var(--text2);margin:4px">Switch back to yourself to send messages.</p>`:`<div style="display:flex;gap:8px;align-items:flex-end">
+        <textarea id="ms-text" rows="2" style="flex:1;resize:none;font-size:15px;padding:10px" placeholder="Message ${MS.ch==="general"?"the team":esc(msChName(MS.ch))}… (type @ to mention someone)" oninput="msMentionCheck(this)" onkeydown="msKey(event)"></textarea>
+        <button class="btn-primary" style="margin:0;min-height:44px;padding:6px 20px" onclick="msSend()">Send</button></div>`}
+      </div>
+    </div></div>`;
+  const l=document.getElementById("ms-list");l.scrollTop=l.scrollHeight;
+  document.getElementById("ms-text")?.focus();
+  msMarkRead();
+}
+function msBody(t){let h=esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
+  msMembers().forEach(p=>{const n=esc(p.name);h=h.split("@"+n).join(`<b style="background:var(--yellow-soft);border-radius:4px;padding:0 3px">@${n}</b>`);});return h;}
+function msListHTML(){
+  const rows=MS.msgs.filter(x=>x.channel===MS.ch);
+  if(!rows.length)return `<p style="color:var(--text3);text-align:center;margin-top:3rem">No messages yet. Say hello.</p>`;
+  const me=msMe(),at=MS.reads.get(MS.ch)||"";let out="",day="",prev=null,newShown=false;
+  rows.forEach(x=>{const d=new Date(x.created_at),dk=d.toDateString();
+    if(dk!==day){day=dk;prev=null;out+=`<div style="text-align:center;margin:14px 0 6px"><small style="color:var(--text3);font-weight:700">${d.toLocaleDateString([],{weekday:"long",month:"short",day:"numeric"})}</small></div>`;}
+    if(!newShown&&x.person_id!==me&&at&&x.created_at>at){newShown=true;prev=null;out+=`<div style="display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--red,#c33);font-size:12px;font-weight:700"><span style="flex:1;height:1px;background:currentColor"></span>New</div>`;}
+    const same=prev&&prev.person_id===x.person_id&&(d-new Date(prev.created_at))<5*60e3;prev=x;
+    out+=`<div class="ms-msg" style="padding:${same?"1px":"8px"} 0 1px;display:flex;gap:8px;align-items:baseline">
+      <div style="flex:1;min-width:0">${same?"":`<b>${esc(msName(x.person_id))}</b> <small style="color:var(--text3)">${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</small><br>`}
+      <span style="white-space:pre-wrap;word-wrap:break-word">${msBody(x.body)}</span>${x.edited_at?` <small style="color:var(--text3)">(edited)</small>`:""}</div>
+      ${x.person_id===me&&!VIEWER.viewAs?`<button class="ms-del" title="Delete this message" style="margin:0;border:0;background:none;color:var(--text3);cursor:pointer;opacity:0" onclick="msDelete('${x.id}')">✕</button>`:""}</div>`;});
+  return out;
+}
+function msOpen(ch){MS.ch=ch;MS.mention=null;renderMessages();}
+function msPickHome(el){const j=[...MS.jobs.values()].find(x=>x.name===el.value);if(j)msOpen("home:"+j.id);}
+function msMentionCheck(t){
+  const pre=t.value.slice(0,t.selectionStart),mm=pre.match(/(^|\s)@([\w.'-]*)$/),box=document.getElementById("ms-mention");
+  if(!mm){MS.mention=null;box.hidden=true;return;}
+  const q=mm[2].toLowerCase(),list=msMembers().filter(p=>p.id!==msMe()&&p.name.toLowerCase().split(/\s+/).some(w=>w.startsWith(q))).slice(0,6);
+  if(!list.length){MS.mention=null;box.hidden=true;return;}
+  MS.mention={start:pre.length-mm[2].length-1,list};
+  box.innerHTML=list.map((p,i)=>`<button style="display:block;width:100%;text-align:left;border:0;border-radius:6px;margin:0;padding:6px 10px;cursor:pointer;color:inherit;background:${i?"transparent":"var(--yellow-soft)"}" onmousedown="event.preventDefault();msMentionPick(${i})">${esc(p.name)}</button>`).join("");box.hidden=false;
+}
+function msMentionPick(i){const t=document.getElementById("ms-text"),p=MS.mention?.list[i];if(!t||!p)return;
+  t.value=t.value.slice(0,MS.mention.start)+"@"+p.name+" "+t.value.slice(t.selectionStart);
+  const c=MS.mention.start+p.name.length+2;t.setSelectionRange(c,c);MS.mention=null;document.getElementById("ms-mention").hidden=true;t.focus();}
+function msKey(e){
+  if(MS.mention&&(e.key==="Enter"||e.key==="Tab")){e.preventDefault();msMentionPick(0);return;}
+  if(MS.mention&&e.key==="Escape"){MS.mention=null;document.getElementById("ms-mention").hidden=true;return;}
+  if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();msSend();}
+}
+async function msSend(){
+  const t=document.getElementById("ms-text"),body=(t?.value||"").trim();if(!body)return;
+  const ch=MS.ch,job=ch==="general"?null:ch.slice(5),me=msMe();
+  const mentions=msMembers().filter(p=>p.id!==me&&body.includes("@"+p.name)).map(p=>p.id);
+  t.disabled=true;
+  const {data,error}=await sb.from("bt_messages").insert({channel:ch,job_id:job,body:body.slice(0,4000),mentions}).select().single();
+  t.disabled=false;
+  if(error){uiAlert("Couldn't send it: "+error.message);return;}
+  t.value="";if(!MS.msgs.some(x=>x.id===data.id))MS.msgs.push(data);
+  MS.reads.set(ch,data.created_at);sb.from("bt_msg_reads").upsert({channel:ch,read_at:data.created_at},{onConflict:"person_id,channel"}).then(()=>{});
+  if(mentions.length){const who=VIEWER.real?.name||VIEWER.name;
+    sb.from("notifications").insert({title:`${who} mentioned you in ${ch==="general"?"# General":msChName(ch)}`.slice(0,200),detail:body.slice(0,500)+"\n\nReply in BuildTrack → Messages.",
+      job_id:job,to_people:mentions,to_roles:[],source:"BuildTrack Messages",posted_by_name:who}).then(r=>{if(r.error)console.warn("mention notice",r.error);});}
+  msRefreshList();
+}
+async function msDelete(id){if(!await uiConfirm("Delete this message for everyone?"))return;
+  const {error}=await sb.from("bt_messages").delete().eq("id",id);if(error)return uiAlert(error.message);
+  MS.msgs=MS.msgs.filter(x=>x.id!==id);msRefreshList();}
+function msRefreshList(){const l=document.getElementById("ms-list");if(!l||currentTab!=="messages")return;
+  const atEnd=l.scrollHeight-l.scrollTop-l.clientHeight<80;l.innerHTML=msListHTML();if(atEnd)l.scrollTop=l.scrollHeight;}
+// Live: new messages show up within a second or two; the unread count in the menu follows.
+let msT=null;
+function msLive(){
+  if(window._msCh||!VIEWER.isOps||typeof sb==="undefined"||!sb.channel)return;
+  const kick=()=>{clearTimeout(msT);msT=setTimeout(async()=>{try{await msLoad();}catch(_){return;}
+    if(currentTab==="messages"){const before=document.getElementById("ms-list");if(before){msRefreshList();msMarkRead();}}},400);};
+  window._msCh=sb.channel("bt-msgs").on("postgres_changes",{event:"*",schema:"public",table:"bt_messages"},kick).subscribe();
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden){kick();}});
+  setInterval(()=>{if(!document.hidden)kick();},60000);
+  kick();
+}
+
 // Live: a task checked off in the Job Tracker, a PM's %, or a new draw refreshes these screens within a couple of seconds.
 let wkT=null;
 function wkLive(){

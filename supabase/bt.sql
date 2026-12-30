@@ -2514,3 +2514,54 @@ create policy bt_dash_ideas_read on public.bt_dash_ideas for select to authentic
 drop policy if exists bt_dash_ideas_add on public.bt_dash_ideas;
 create policy bt_dash_ideas_add on public.bt_dash_ideas for insert to authenticated with check (person_id is null or person_id = public.hub_person_id());
 grant select, insert on public.bt_dash_ideas to authenticated;
+
+
+-- Messages (test): the admin team's message board. 'general' is the team channel; 'home:<job id>' is a thread about one home.
+create or replace function public.bt_msg_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() in ('admin', 'accounting'), false)
+$$;
+revoke all on function public.bt_msg_member() from public, anon;
+grant execute on function public.bt_msg_member() to authenticated;
+create table if not exists public.bt_messages (
+  id         uuid primary key default gen_random_uuid(),
+  channel    text not null check (channel = 'general' or channel like 'home:%'),
+  job_id     text references public.jobs (id) on delete cascade,
+  body       text not null check (length(btrim(body)) between 1 and 4000),
+  mentions   uuid[] not null default '{}',
+  person_id  uuid not null references public.people (id) on delete cascade default public.hub_person_id(),
+  created_at timestamptz not null default now(),
+  edited_at  timestamptz,
+  check ((channel = 'general') = (job_id is null)),
+  check (job_id is null or channel = 'home:' || job_id)
+);
+create index if not exists bt_messages_channel_idx on public.bt_messages (channel, created_at);
+create table if not exists public.bt_msg_reads (
+  person_id uuid not null references public.people (id) on delete cascade default public.hub_person_id(),
+  channel   text not null,
+  read_at   timestamptz not null default now(),
+  primary key (person_id, channel)
+);
+alter table public.bt_messages enable row level security;
+alter table public.bt_msg_reads enable row level security;
+drop policy if exists bt_messages_read on public.bt_messages;
+create policy bt_messages_read on public.bt_messages for select to authenticated using (public.bt_msg_member());
+drop policy if exists bt_messages_add on public.bt_messages;
+create policy bt_messages_add on public.bt_messages for insert to authenticated
+  with check (public.bt_msg_member() and person_id = public.hub_person_id());
+drop policy if exists bt_messages_edit on public.bt_messages;
+create policy bt_messages_edit on public.bt_messages for update to authenticated
+  using (public.bt_msg_member() and person_id = public.hub_person_id()) with check (person_id = public.hub_person_id());
+drop policy if exists bt_messages_remove on public.bt_messages;
+create policy bt_messages_remove on public.bt_messages for delete to authenticated
+  using (public.bt_msg_member() and (person_id = public.hub_person_id() or public.my_role() = 'admin'));
+grant select, insert, update (body, edited_at), delete on public.bt_messages to authenticated;
+drop policy if exists bt_msg_reads_own on public.bt_msg_reads;
+create policy bt_msg_reads_own on public.bt_msg_reads for all to authenticated
+  using (person_id = public.hub_person_id()) with check (person_id = public.hub_person_id() and public.bt_msg_member());
+grant select, insert, update on public.bt_msg_reads to authenticated;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'bt_messages') then
+    execute 'alter publication supabase_realtime add table public.bt_messages';
+  end if;
+exception when undefined_object then null; end $$;
