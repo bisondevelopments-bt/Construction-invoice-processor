@@ -482,23 +482,23 @@ let dashData={projects:[],breakdown:[]};
 let dashSelId=null;
 let chartInst=null;
 
+// The dashboard is being rebuilt: for now it asks the team what they'd like to see, and lists their ideas.
 async function renderDashboard(){
   const m=document.getElementById("main-content");
-  m.innerHTML=`<div style="text-align:center;padding:4rem"><div class="spinner"></div><p style="color:var(--text2)">Loading live data…</p></div>`;
-  try{
-    const[proj,bva]=await Promise.all([
-      sbGet("project_summary?order=address.asc"),
-      sbGet("budget_vs_actual?budgeted=gt.0&order=project.asc,cost_code.asc"),
-    ]);
-    dashData={projects:proj,breakdown:bva};
-    if(!dashSelId&&proj.length>0)dashSelId=proj[0].id;
-    buildDashboard();
-  }catch(e){
-    m.innerHTML=`<div class="alert alert-err"><i class="ti ti-circle-x"></i><div><strong>Failed to load:</strong> ${e.message}<br><small>The database may still be loading. Try again in a moment.</small></div></div>
-    <button class="btn btn-sm" onclick="renderDashboard()" style="margin-top:8px"><i class="ti ti-refresh" style="margin-right:4px"></i>Retry</button>`;
-  }
+  let ideas=[];try{const r=await sb.from("bt_dash_ideas").select("id,text,person_id,created_at").order("created_at",{ascending:false}).limit(200);ideas=r.data||[];}catch(_){}
+  m.innerHTML=`<div style="max-width:760px;margin:3rem auto;padding:0 16px">
+    <h1 style="font-size:clamp(28px,4.5vw,44px);line-height:1.15;margin:0 0 20px">We're building out the dashboard. Any suggestions on what you would like to see here?</h1>
+    <textarea id="dash-idea" rows="3" style="width:100%;font-size:16px;padding:12px" placeholder="Type your idea…" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter')dashIdea()"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn-primary" style="min-height:40px;padding:6px 22px" onclick="dashIdea()">Submit</button></div>
+    <div id="dash-ideas" style="margin-top:24px">${ideas.map(dashIdeaHTML).join("")}</div></div>`;
 }
-
+const dashIdeaHTML=i=>`<div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;background:var(--bg2)">
+  <div style="white-space:pre-wrap;font-size:15px">${esc(i.text)}</div>
+  <small style="color:var(--text3)">${esc(PEOPLE.get(i.person_id)?.name||"Someone")} · ${new Date(i.created_at).toLocaleDateString([],{month:"short",day:"numeric"})}</small></div>`;
+async function dashIdea(){const t=document.getElementById("dash-idea"),text=(t.value||"").trim();if(!text)return t.focus();
+  const {data,error}=await sb.from("bt_dash_ideas").insert({text:text.slice(0,2000),person_id:VIEWER.id||null}).select().single();
+  if(error)return uiAlert("Couldn't save it: "+error.message);
+  t.value="";document.getElementById("dash-ideas").insertAdjacentHTML("afterbegin",dashIdeaHTML(data));}
 function getStatus(p){
   if(!p.total_budget||p.total_budget==0)return"none";
   const r=p.total_spent/p.total_budget;

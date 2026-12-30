@@ -2499,3 +2499,18 @@ begin
 end $$;
 revoke all on function public.bt_layout_use(text, text, text, text) from public, anon;
 grant execute on function public.bt_layout_use(text, text, text, text) to authenticated;
+
+
+-- Dashboard ideas: the team's suggestions for what the dashboard should show (anyone signed in can add and read).
+create table if not exists public.bt_dash_ideas (
+  id         uuid primary key default gen_random_uuid(),
+  text       text not null check (length(btrim(text)) between 1 and 2000),
+  person_id  uuid references public.people (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table public.bt_dash_ideas enable row level security;
+drop policy if exists bt_dash_ideas_read on public.bt_dash_ideas;
+create policy bt_dash_ideas_read on public.bt_dash_ideas for select to authenticated using (true);
+drop policy if exists bt_dash_ideas_add on public.bt_dash_ideas;
+create policy bt_dash_ideas_add on public.bt_dash_ideas for insert to authenticated with check (person_id is null or person_id = public.hub_person_id());
+grant select, insert on public.bt_dash_ideas to authenticated;
