@@ -1850,6 +1850,10 @@ end $$;
 
 -- What the billing inbox reader thinks a document is: invoice, receipt, payment (a paid confirmation for a bill we already have), credit.
 alter table public.bt_inbox_queue add column if not exists doc_kind text;
+alter table public.bt_invoices add column if not exists qb_kind text;            -- Bill, VendorCredit or Purchase, once pushed from BuildTrack
+alter table public.bt_invoices add column if not exists qb_pushed_at timestamptz;
+alter table public.bt_invoices add column if not exists qb_pushed_by uuid;
+alter table public.bt_invoices add column if not exists qb_pushing_at timestamptz;
 alter table public.bt_inbox_queue add column if not exists sent_back_note text;   -- why an approved invoice was sent back to the queue (cleared when it's approved again)
 alter table public.bt_inbox_queue add column if not exists sent_back_by uuid references public.people (id);
 alter table public.bt_inbox_queue add column if not exists sent_back_at timestamptz;

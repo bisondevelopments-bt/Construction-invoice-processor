@@ -28,7 +28,7 @@ const HUB_TABLE = { projects: "jobs", project_summary: "bt_job_summary", budget_
 const hubTable = t => HUB_TABLE[t] || ("bt_" + t);
 const IS_JOBS = t => t === "projects" || t === "project_summary";
 const COLS = {
-  bt_invoices: "id job_id cost_code_id po_id vendor_id vendor invoice_number invoice_date due_date amount notes variance_code status payment_status paid_date invoice_group_id document_id file_asset_id queue_id source qb_id",
+  bt_invoices: "id job_id cost_code_id po_id vendor_id vendor invoice_number invoice_date due_date amount notes variance_code status payment_status paid_date invoice_group_id document_id file_asset_id queue_id source qb_id qb_kind qb_pushed_at",
   bt_budget_lines: "id job_id cost_code_id budgeted_amount original_amount notes",
   bt_change_orders: "id job_id cost_code_id co_number description original_amount change_amount new_amount approved_by approved_date",
   bt_purchase_orders: "id po_number job_id kind vendor_id vendor cost_code_id reason lines amount status requested_by notes source split_job_ids assigned_to approved_by approved_at",

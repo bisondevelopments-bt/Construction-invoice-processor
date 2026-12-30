@@ -4562,7 +4562,7 @@ function renderQueue(){
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}${old?`<small style="display:block;color:var(--red-text);font-weight:600" title="${esc(qApNote(old))}">Old invoice · in A/P</small>`:""}${q.doc_kind==="payment"?`<small style="display:block;color:var(--blue,#185FA5);font-weight:600" title="Confirms a payment on a bill we already had. Not a new bill.">Paid confirmation</small>`:""}</td>
         ${qApr?"":`<td>${qConf(q.confidence)}</td>`}
         <td style="color:var(--text2)">${q.status==="queued"?esc(qWho(q)):q.filed_at?`<span class="pill">Filed</span> ${qFmtDate(q.filed_at)}`:q.status==="approved"?`<span class="pill pill-green">Approved</span> ${qFmtDate(q.decided_at)}`:`<span class="pill pill-red">Rejected</span> ${esc(q.reject_reason||"")}`}</td>
-        ${qApr&&!qFil?`<td style="text-align:right;white-space:nowrap">${qCanSendBack(q)?`<button class="btn btn-sm" title="Undo the approval and put it back in Waiting with a note" onclick="event.stopPropagation();qSendBackAsk('${esc(q.id)}')"><i class="ti ti-arrow-back-up"></i> Send back to queue</button> `:""}${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
+        ${qApr&&!qFil?`<td style="text-align:right;white-space:nowrap">${qQbCell(q)}${qCanSendBack(q)&&!qInQb(q)?`<button class="btn btn-sm" title="Undo the approval and put it back in Waiting with a note" onclick="event.stopPropagation();qSendBackAsk('${esc(q.id)}')"><i class="ti ti-arrow-back-up"></i> Send back to queue</button> `:""}${qCanFile()?`<button class="btn btn-sm" onclick="event.stopPropagation();qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:""}</td>`:""}
       </tr>`;}).join("")}
     </tbody></table>${qState.filter==="filed"&&oldFiledN?`<p style="margin:10px 0 0;font-size:14px;color:var(--text2)">${qState.oldFiled?"Showing everything filed.":"Showing what was filed in the last 48 hours."} <a href="#" onclick="qState.oldFiled=!qState.oldFiled;renderQueue();return false">${qState.oldFiled?"Show only the last 48 hours":`Show ${oldFiledN} filed earlier`}</a></p>`:""}
   </div>`;
@@ -4852,6 +4852,31 @@ async function qApprove(id){
 // Send back to queue: undo an approval (its invoice comes off the books) and put it back in Waiting with a note.
 // The red "Sent back" mark stays until it's approved again.
 const qBang=()=>`<span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;border:2px solid var(--red);color:var(--red-text);font-size:11px;font-weight:900;line-height:1">!</span>`;
+// Push to QuickBooks: a vendor invoice becomes a Bill, a debit/card receipt an Expense, with the file attached.
+function qInQb(q){return qSendBackInvs(q).some(i=>i.qb_id);}
+function qQbCell(q){if(!(VIEWER.isOps||VIEWER.role==="accounting"))return qInQb(q)?'<span class="pill pill-green">In QuickBooks</span> ':"";
+  if(qInQb(q)){const i=qSendBackInvs(q).find(x=>x.qb_id);return`<span class="pill pill-green" title="${esc((i.qb_kind==="Purchase"?"Expense":i.qb_kind||"Bill")+" in QuickBooks")}">In QuickBooks</span> `;}
+  return`<button class="btn btn-sm" style="border:2px solid var(--yellow);background:transparent" title="Put it in QuickBooks with the file attached" onclick="event.stopPropagation();qPushAsk('${esc(q.id)}')"><i class="ti ti-cloud-upload"></i> Push to QuickBooks</button> `;}
+async function qPushAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;
+  const m=document.createElement("div");m.style.cssText="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  m.innerHTML=`<div role="dialog" aria-label="Push to QuickBooks" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(560px,100%);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div data-b style="color:var(--text2)">Checking QuickBooks…</div></div>`;
+  document.body.appendChild(m);const box=m.querySelector("[data-b]"),close=()=>m.remove();m.addEventListener("click",e=>{if(e.target===m)close();});
+  let x;try{x=await blFn("bill_check",{id});}catch(e){box.innerHTML=`<p style="color:var(--red-text)">${esc(e.message)}</p><div style="text-align:right"><button class="btn btn-sm" data-x>Close</button></div>`;box.querySelector("[data-x]").onclick=close;return;}
+  const kindTxt=x.kind==="Expense"?"an Expense (already paid)":x.kind==="Vendor credit"?"a Vendor credit":"a Bill";
+  box.innerHTML=`<h3 style="margin:0 0 6px;font-size:18px">Push to QuickBooks</h3>
+    <p style="margin:0 0 10px;font-size:14px">Creates ${kindTxt} for <b>${fmt(Math.abs(x.total),2)}</b>${x.vendor?` from <b>${esc(x.vendor)}</b>`:""}${x.number?`, #${esc(x.number)}`:""}${x.date?`, dated ${new Date(x.date+"T12:00").toLocaleDateString()}`:""}.</p>
+    ${x.problem?`<p style="padding:8px 10px;border:1.5px solid var(--red);border-radius:8px;color:var(--red-text);font-size:13px">${esc(x.problem)}</p>`:""}
+    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px"><thead><tr style="color:var(--text2);text-align:left"><th style="padding:4px 0">Product/service</th><th>Customer:job</th><th style="text-align:right">Amount</th></tr></thead><tbody>${x.lines.map(l=>`<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px 5px 0">${esc(l.item)}</td><td style="padding:5px 6px;color:var(--text2)">${esc(l.customer)}</td><td style="text-align:right">${fmt(Math.abs(l.amount),2)}</td></tr>`).join("")}</tbody></table>
+    ${x.kind==="Expense"?`<label style="display:block;font-size:13px;margin-bottom:10px">Paid from<select id="qb-acct" style="width:100%;margin-top:4px"><option value="">Pick the bank or card account…</option>${x.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.type)})</option>`).join("")}</select></label>`:""}
+    <p style="font-size:12px;color:var(--text2);margin:0 0 10px">${x.file?"The invoice file will be attached.":"There's no file to attach."} Once it's in QuickBooks it can't be sent back to the queue from here.</p>
+    <p data-err style="color:var(--red-text);font-size:13px;margin:0 0 6px;min-height:1em"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-sm" data-x>Cancel</button><button class="btn-primary" style="min-height:34px;padding:4px 16px" data-go ${x.problem?"disabled":""}>Push to QuickBooks</button></div>`;
+  box.querySelector("[data-x]").onclick=close;
+  box.querySelector("[data-go]").onclick=async e=>{const acct=box.querySelector("#qb-acct")?.value||"";if(x.kind==="Expense"&&!acct){box.querySelector("[data-err]").textContent="Pick the account it was paid from.";return;}
+    e.target.disabled=true;e.target.textContent="Pushing…";
+    try{const r=await blFn("bill_send",{id,account:acct});close();qState.msg=(r.ok?"":"!")+r.message;
+      const {data}=await sb.from("bt_invoices").select("id,qb_id,qb_kind,qb_pushed_at").in("id",qSendBackInvs(q).map(i=>i.id));(data||[]).forEach(d=>{const i=STORE.invoices.get(String(d.id));if(i)Object.assign(i,d);});renderQueue();}
+    catch(err){e.target.disabled=false;e.target.textContent="Push to QuickBooks";box.querySelector("[data-err]").textContent=err.message;}};}
 function qCanSendBack(q){return q.status==="approved"&&!q.filed_at&&(VIEWER.isOps||VIEWER.role==="accounting"||q.decided_by===VIEWER.id);}
 function qSendBackInvs(q){const i=q.invoice_id&&STORE.invoices.get(q.invoice_id);if(!i)return[];return i.invoice_group_id?[...STORE.invoices.values()].filter(x=>x.invoice_group_id===i.invoice_group_id):[i];}
 function qSendBackAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;

@@ -12,6 +12,7 @@ import { syncBills } from "../_shared/billsync.ts";
 import { customers, syncCosts } from "../_shared/jobcosts.ts";
 import { checkInvoice, nextInvoiceNumber, pushInvoice, syncPaid } from "../_shared/invoicepush.ts";
 import { sendForReview } from "../_shared/invoicereview.ts";
+import { checkBill, pushBill } from "../_shared/billpush.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -55,6 +56,11 @@ Deno.serve(async (req) => {
     }
     if (a.action === "invoice_check" || a.action === "invoice_send") {
       try { return json(a.action === "invoice_check" ? await checkInvoice(String(a.id)) : await pushInvoice(String(a.id), me.id, String(a.number || ""))); }
+      catch (e) { return json({ message: String((e as any).message || e) }, 400); }
+    }
+
+    if (a.action === "bill_check" || a.action === "bill_send") {
+      try { return json(a.action === "bill_check" ? await checkBill(String(a.id)) : await pushBill(String(a.id), me.id, a.account ? String(a.account) : undefined)); }
       catch (e) { return json({ message: String((e as any).message || e) }, 400); }
     }
 

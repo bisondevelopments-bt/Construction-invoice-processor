@@ -69,11 +69,23 @@ export async function qbo(c: { realm_id: string; access_token: string }, path: s
   return j;
 }
 
-// Writes. Only invoicepush.ts may use this.
+// Writes. Only invoicepush.ts (customer invoices) and billpush.ts (bills, expenses, their attachments) may use these.
 export async function qboPost(c: { realm_id: string; access_token: string }, path: string, body: unknown) {
   const sep = path.includes("?") ? "&" : "?";
   const r = await fetch(API + c.realm_id + path + sep + "minorversion=75", { method: "POST", headers: { Authorization: "Bearer " + c.access_token, Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error("QuickBooks said: " + (j?.Fault?.Error?.[0]?.Detail || j?.Fault?.Error?.[0]?.Message || r.status));
+  return j;
+}
+
+// Attach a file to a QuickBooks transaction (multipart upload).
+export async function qboUpload(c: { realm_id: string; access_token: string }, meta: unknown, bytes: Uint8Array, name: string, type: string) {
+  const fd = new FormData();
+  fd.append("file_metadata_01", new Blob([JSON.stringify(meta)], { type: "application/json" }), "attachment.json");
+  fd.append("file_content_01", new Blob([bytes], { type }), name);
+  const r = await fetch(API + c.realm_id + "/upload?minorversion=75", { method: "POST", headers: { Authorization: "Bearer " + c.access_token, Accept: "application/json" }, body: fd });
+  const j = await r.json().catch(() => ({}));
+  const f = j?.AttachableResponse?.[0]?.Fault;
+  if (!r.ok || f) throw new Error("QuickBooks said: " + (f?.Error?.[0]?.Detail || j?.Fault?.Error?.[0]?.Detail || r.status));
   return j;
 }
