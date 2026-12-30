@@ -5,7 +5,8 @@
 //   { action: "me",   t }                                   → { name, homes: [{ id, name, sub, mine }] }
 //   { action: "read", t, file: base64, type }               → what Claude reads: vendor, amount, date, cost code …
 //   { action: "send", t, file, type, name, job_id, note, read } → puts it on the queue
-//   { action: "check", t, file, type, payee, amount, number, job_id, note } → a check written in the field, on the queue as paid by check
+//   { action: "read_check", t, file, type }                → what Claude reads off a check: payee, amount, number, date, memo
+//   { action: "check", t, file, type, payee, amount, number, date, job_ids, note } → a check written in the field, on the queue as paid by check
 //   { action: "draw_me", t }                                → draw page: { name, homes, recent } (only links with draws on)
 //   { action: "draw", t, job_id, amount, date, what, note } → records a draw in bt_draws
 // Secrets: ANTHROPIC_API_KEY (already set for the hub), optional AI_MODEL_DEFAULT.
@@ -71,6 +72,35 @@ function decode(file: unknown, type: unknown) {
   return { type: t, bytes, b64: s };
 }
 
+// A photo of a check someone wrote: who to, how much, the check number, date and memo.
+// The memo line (bottom left) usually says which job(s) it's for: match that to the homes list.
+async function readCheck(f: { type: string; b64: string }, list: Row[] = []) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("No ANTHROPIC_API_KEY on the server.");
+  const block = f.type === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.b64 } }
+    : { type: "image", source: { type: "base64", media_type: f.type, data: f.b64 } };
+  const prompt = `This is a photo of a paper check written by Bison Developments (a home builder) to pay someone.
+Return ONLY a JSON object, no markdown:
+{"isCheck":true or false,"payee":"the name on the 'Pay to the order of' line, as written, or null","amount":number or null (the numeric amount in the box; if only the written-out words are readable, use those),"checkNumber":"the check number printed in the top right corner (it also appears in the MICR line at the bottom), or null","date":"YYYY-MM-DD or null","memo":"the memo / for line in the bottom left, exactly as written, or null","purpose":"what the check paid for, from the memo, leaving out the job/address part (e.g. memo 'Coley Lot 5 - framing draw' -> 'framing draw'), or null","jobIds":["id of each home below that the memo refers to"]}
+The memo often names the job(s): an address, street, lot number, subdivision, or the owner's name, sometimes several separated by commas or "&". Match them to these homes (id: name · subdivision). Only include a home when the memo clearly points to it; [] if none or unsure.
+${list.map((h: Row) => `${h.id}: ${h.name}${h.sub ? " · " + h.sub : ""}`).join("\n")}
+Use null for anything you can't read clearly. Never guess.`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 1200, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Claude couldn't read it: " + (j?.error?.message || r.status));
+  let t = (j.content || []).filter((c: Row) => c.type === "text").map((c: Row) => c.text).join("").replace(/```json|```/g, "").trim();
+  const a = t.indexOf("{"), b = t.lastIndexOf("}"); if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  const d = JSON.parse(t);
+  const ids = new Set(list.map((h: Row) => String(h.id)));
+  const jobIds = Array.isArray(d.jobIds) ? [...new Set(d.jobIds.map(String))].filter((id) => ids.has(id)).slice(0, 20) : [];
+  return { jobIds, purpose: clip(d.purpose, 200) || null, isCheck: d.isCheck !== false, payee: clip(d.payee, 120) || null, amount: money(d.amount), number: clip(d.checkNumber, 20).replace(/[^0-9A-Za-z-]/g, "") || null, date: isoDate(d.date) || null, memo: clip(d.memo, 200) || null };
+}
+
 async function readWithClaude(f: { type: string; b64: string }, homeName: string | null, codes: string[]) {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) throw new Error("No ANTHROPIC_API_KEY on the server.");
@@ -133,6 +163,11 @@ Deno.serve(async (req) => {
     const canCheck = ["admin", "project_manager", "field_supervisor"].includes(person.role);
     if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id, body.test === true), pos: await waitingPOs(sb, person.id), can_check: canCheck });
 
+    if (body.action === "read_check") {
+      if (!canCheck) return json({ error: "Checks are sent in by project managers, field supervisors and Operations." }, 403);
+      return json({ read: await readCheck(decode(body.file, body.type), await homes(sb, person.id, body.test === true)) });
+    }
+
     // A check they wrote: who to, how much, which home, what for, and a photo of it. It goes on the invoice queue as already paid by check.
     if (body.action === "check") {
       if (!canCheck) return json({ error: "Checks are sent in by project managers, field supervisors and Operations." }, 403);
@@ -154,7 +189,7 @@ Deno.serve(async (req) => {
       const path = `bt/${crypto.randomUUID()}.${ext}`;
       const up = await sb.storage.from("documents").upload(path, f.bytes, { contentType: f.type, upsert: false });
       if (up.error) throw up.error;
-      const today = new Date().toISOString().slice(0, 10);
+      const today = isoDate(body.date) || new Date().toISOString().slice(0, 10);
       const ins = await sb.from("bt_inbox_queue").insert({
         status: "queued", channel: "receipt", paid_by: "check", submitted_by: person.id, received_at: new Date().toISOString(),
         source: { from: person.name, subject: "Check sent from a phone", via: "receipt link", what: "Check", ...(split.length > 1 ? { split_homes: split.map((j: Row) => j.id) } : {}) },
