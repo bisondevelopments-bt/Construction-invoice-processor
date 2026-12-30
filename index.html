@@ -4612,7 +4612,7 @@ function qReviewHTML(q){
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
         <div><h2 style="font-size:22px">${esc(q.vendor||"Unknown vendor")}</h2>
         <p style="color:var(--text2);font-size:14px;margin-top:2px">${q.source?.from?`From ${esc(q.source.from)}`:"Added by hand"}${q.source?.subject?` · “${esc(q.source.subject)}”`:""}</p></div>
-        <div style="display:flex;gap:6px;flex-shrink:0">${q.status==="approved"&&!q.filed_at&&qCanFile()?`<button class="btn btn-sm btn-primary" onclick="qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:q.filed_at&&qCanFile()?`<button class="btn btn-sm" onclick="qFile('${esc(q.id)}',true)">Move back to Approved</button>`:""}
+        <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;align-items:center">${q.status==="approved"&&!q.filed_at?qQbCell(q)+(qCanSendBack(q)&&!qInQb(q)?`<button class="btn btn-sm" title="Undo the approval and put it back in Waiting with a note" onclick="qSendBackAsk('${esc(q.id)}')"><i class="ti ti-arrow-back-up"></i> Send back to queue</button>`:""):""}${q.status==="approved"&&!q.filed_at&&qCanFile()?`<button class="btn btn-sm btn-primary" onclick="qFile('${esc(q.id)}')"><i class="ti ti-check"></i> Filed</button>`:q.filed_at&&qCanFile()?`<button class="btn btn-sm" onclick="qFile('${esc(q.id)}',true)">Move back to Approved</button>`:""}
         <button class="btn btn-sm" onclick="qState.selId=null;qState.edit=null;renderQueue()" aria-label="Close review"><i class="ti ti-x"></i></button></div>
       </div>
       <div class="q-why"><b>Claude's read</b> ${qConf(q.confidence)}<p>${esc(q.reason||"No explanation saved.")}</p></div>${open?qCodesList(e.split?"":e.cat_id):""}
@@ -4856,7 +4856,7 @@ const qBang=()=>`<span aria-hidden="true" style="display:inline-flex;align-items
 function qInQb(q){return qSendBackInvs(q).some(i=>i.qb_id);}
 function qQbCell(q){if(!(VIEWER.isOps||VIEWER.role==="accounting"))return qInQb(q)?'<span class="pill pill-green">In QuickBooks</span> ':"";
   if(qInQb(q)){const i=qSendBackInvs(q).find(x=>x.qb_id);return`<span class="pill pill-green" title="${esc((i.qb_kind==="Purchase"?"Expense":i.qb_kind||"Bill")+" in QuickBooks")}">In QuickBooks</span> `;}
-  return`<button class="btn btn-sm" style="border:2px solid var(--yellow);background:transparent" title="Put it in QuickBooks with the file attached" onclick="event.stopPropagation();qPushAsk('${esc(q.id)}')"><i class="ti ti-cloud-upload"></i> Push to QuickBooks</button> `;}
+  return`<button class="btn btn-sm" style="border:2px solid var(--yellow);background:transparent" title="Put it in QuickBooks with the file attached" onclick="event&&event.stopPropagation();qPushAsk('${esc(q.id)}')"><i class="ti ti-cloud-upload"></i> Push to QuickBooks</button> `;}
 async function qPushAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;
   const m=document.createElement("div");m.style.cssText="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
   m.innerHTML=`<div role="dialog" aria-label="Push to QuickBooks" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(560px,100%);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div data-b style="color:var(--text2)">Checking QuickBooks…</div></div>`;
