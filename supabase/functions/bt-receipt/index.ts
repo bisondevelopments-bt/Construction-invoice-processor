@@ -5,6 +5,7 @@
 //   { action: "me",   t }                                   → { name, homes: [{ id, name, sub, mine }] }
 //   { action: "read", t, file: base64, type }               → what Claude reads: vendor, amount, date, cost code …
 //   { action: "send", t, file, type, name, job_id, note, read } → puts it on the queue
+//   { action: "check", t, file, type, payee, amount, number, job_id, note } → a check written in the field, on the queue as paid by check
 //   { action: "draw_me", t }                                → draw page: { name, homes, recent } (only links with draws on)
 //   { action: "draw", t, job_id, amount, date, what, note } → records a draw in bt_draws
 // Secrets: ANTHROPIC_API_KEY (already set for the hub), optional AI_MODEL_DEFAULT.
@@ -24,7 +25,7 @@ const clip = (v: unknown, n: number) => String(v ?? "").slice(0, n).trim();
 async function who(sb: Row, t: unknown) {
   const token = String(t || "");
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  const { data } = await sb.from("bt_receipt_links").select("person_id,active,draws,sent_count,last_used_at,people(id,name,goes_by,active)").eq("token", token).maybeSingle();
+  const { data } = await sb.from("bt_receipt_links").select("person_id,active,draws,sent_count,last_used_at,people(id,name,goes_by,active,role)").eq("token", token).maybeSingle();
   if (!data?.active || !data.people?.active) return null;
   return data;
 }
@@ -128,7 +129,40 @@ Deno.serve(async (req) => {
       return json({ ok: true, home: job.name, amount, date, what, recent: await recent() });
     }
 
-    if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id, body.test === true), pos: await waitingPOs(sb, person.id) });
+    // Checks written in the field: project managers, field supervisors and Operations.
+    const canCheck = ["admin", "project_manager", "field_supervisor"].includes(person.role);
+    if (body.action === "me") return json({ name: person.name, goes_by: person.goes_by || null, homes: await homes(sb, person.id, body.test === true), pos: await waitingPOs(sb, person.id), can_check: canCheck });
+
+    // A check they wrote: who to, how much, which home, what for, and a photo of it. It goes on the invoice queue as already paid by check.
+    if (body.action === "check") {
+      if (!canCheck) return json({ error: "Checks are sent in by project managers, field supervisors and Operations." }, 403);
+      const since = new Date(Date.now() - 864e5).toISOString();
+      const { count } = await sb.from("bt_inbox_queue").select("id", { count: "exact", head: true }).eq("channel", "receipt").eq("submitted_by", person.id).gte("received_at", since);
+      if ((count || 0) >= PER_DAY) return json({ error: "That's a lot for one day. Call the office." }, 429);
+      const payee = clip(body.payee, 120), amount = money(body.amount), note = clip(body.note, 500), num = clip(body.number, 20).replace(/[^0-9A-Za-z-]/g, "");
+      if (payee.length < 2) return json({ error: "Who was the check written to?" }, 400);
+      if (amount === null || !(amount > 0)) return json({ error: "How much was the check for?" }, 400);
+      if (note.length < 3) return json({ error: "Say what it was for." }, 400);
+      const { data: job } = await sb.from("jobs").select("id,name").eq("id", String(body.job_id || "admin")).maybeSingle();
+      if (!job) return json({ error: "Pick the project again." }, 400);
+      const f = decode(body.file, body.type);
+      const ext = f.type === "application/pdf" ? "pdf" : (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+      const path = `bt/${crypto.randomUUID()}.${ext}`;
+      const up = await sb.storage.from("documents").upload(path, f.bytes, { contentType: f.type, upsert: false });
+      if (up.error) throw up.error;
+      const today = new Date().toISOString().slice(0, 10);
+      const ins = await sb.from("bt_inbox_queue").insert({
+        status: "queued", channel: "receipt", paid_by: "check", submitted_by: person.id, received_at: new Date().toISOString(),
+        source: { from: person.name, subject: "Check sent from a phone", via: "receipt link", what: "Check" },
+        file_asset_id: path, file_name: `check${num ? "-" + num : ""}.${ext}`, file_type: f.type,
+        vendor: payee, invoice_number: num || null, invoice_date: today, amount, job_id: job.id,
+        line_items: [{ description: note, amount }], confidence: "high", reason: null,
+        notes: [`Check written by ${person.name}${num ? `, check #${num}` : ""}.`, job.id === "admin" ? "Shop / office (no home)." : "", `For: ${note}`].filter(Boolean).join(" "),
+      }).select("id").single();
+      if (ins.error) throw ins.error;
+      await sb.from("bt_receipt_links").update({ last_used_at: new Date().toISOString(), sent_count: (link.sent_count || 0) + 1 }).eq("person_id", person.id);
+      return json({ ok: true, id: ins.data.id, payee, amount, home: job.id === "admin" ? "Shop / office" : job.name, number: num || null });
+    }
 
     // "Generate PO": they make their own PO for a home (no amount needed), then give the number at the store.
     if (body.action === "po") {

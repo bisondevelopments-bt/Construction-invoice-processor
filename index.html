@@ -4560,7 +4560,7 @@ function renderQueue(){
       return`<tr class="clickable-row${q.id===qState.selId?" selected":""}" onclick="qOpen('${esc(q.id)}')">
         ${qApr?`<td style="white-space:nowrap;font-weight:600;color:var(--blue-text)">${qpo?esc(qpo.po_number):'<span style="color:var(--text2);font-weight:400">—</span>'}</td>`:""}
         ${qApr?`<td style="white-space:nowrap">${q.invoice_number?esc(q.invoice_number):'<span style="color:var(--text2)">—</span>'}</td>`:`<td style="white-space:nowrap">${qFmtDate(q.received_at||q.created_at)}</td>`}
-        <td>${q.status==="queued"&&q.sent_back_at?`<div class="q-sentback" style="display:flex;align-items:center;gap:5px;color:var(--red-text);font-weight:800;font-size:13px;margin-bottom:2px" title="${esc("Sent back: "+(q.sent_back_note||""))}">${qBang()} Sent back</div>`:""}<b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
+        <td>${q.status==="queued"&&q.sent_back_at?`<div class="q-sentback" style="display:flex;align-items:center;gap:5px;color:var(--red-text);font-weight:800;font-size:13px;margin-bottom:2px" title="${esc("Sent back: "+(q.sent_back_note||""))}">${qBang()} Sent back</div>`:""}<b>${esc(q.vendor||"Unknown vendor")}</b>${!qApr&&q.invoice_number?`<small style="display:block;color:var(--text2)">#${esc(q.invoice_number)}</small>`:""}${(()=>{const w=qSender(q);return q.paid_by==="check"?`<small style="display:block;color:var(--green-text,#1a7f37)">Check written in the field${w.name?" · "+esc(w.name):""}</small>`:q.paid_by==="debit"?`<small style="display:block;color:var(--green-text,#1a7f37)">Receipt · paid by debit${w.name?" · "+esc(w.name):""}</small>`:w.name?`<small style="display:block;color:var(--green-text,#1a7f37)">${w.email?"Emailed in by ":"Submitted by "}${esc(w.name)}</small>`:"";})()}${qApr?"":(()=>{const s=q.po_id?{po:STORE.purchase_orders.get(q.po_id)}:(q.status==="queued"?qSuggestPO(q):null);return s&&s.po?`<small style="display:block;color:var(--blue-text);font-weight:600">PO ${esc(s.po.po_number)}</small>`:"";})()}</td>
         <td>${projName(q.project_id)}</td>
         <td>${codeName(q.cost_code_id)}</td>
         <td style="text-align:right;white-space:nowrap"><b>${fmt(num(q.amount),2)}</b>${dup?`<small style="display:block;color:var(--red-text);font-weight:600">Possible duplicate</small>`:""}${old?`<small style="display:block;color:var(--red-text);font-weight:600" title="${esc(qApNote(old))}">Old invoice · in A/P</small>`:""}${q.doc_kind==="payment"?`<small style="display:block;color:var(--blue,#185FA5);font-weight:600" title="Confirms a payment on a bill we already had. Not a new bill.">Paid confirmation</small>`:""}</td>
@@ -4831,7 +4831,7 @@ async function qApprove(id){
       poId=newPO.id;
     }
     const base={vendor:e.vendor.trim(),invoice_number:e.invoice_number.trim()||null,invoice_date:e.invoice_date||null,due_date:e.due_date||null,
-      status:"approved",payment_status:q.paid_by==="debit"?"paid":"unpaid",paid_date:q.paid_by==="debit"?(e.invoice_date||null):null,
+      status:"approved",payment_status:qPrepaid(q)?"paid":"unpaid",paid_date:qPrepaid(q)?(e.invoice_date||null):null,
       source:"inbox_queue",queue_id:q.id,file_asset_id:q.file?.asset_id||null};
     let inv;
     if(splits){
@@ -4866,27 +4866,29 @@ async function qPushAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;
   m.innerHTML=`<div role="dialog" aria-label="Push to QuickBooks" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(560px,100%);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div data-b style="color:var(--text2)">Checking QuickBooks…</div></div>`;
   document.body.appendChild(m);const box=m.querySelector("[data-b]"),close=()=>m.remove();m.addEventListener("click",e=>{if(e.target===m)close();});
   let x;try{x=await blFn("bill_check",{id});}catch(e){box.innerHTML=`<p style="color:var(--red-text)">${esc(e.message)}</p><div style="text-align:right"><button class="btn btn-sm" data-x>Close</button></div>`;box.querySelector("[data-x]").onclick=close;return;}
-  const kindTxt=x.kind==="Expense"?"an Expense (already paid)":x.kind==="Vendor credit"?"a Vendor credit":"a Bill";
+  const kindTxt=x.kind==="Check"?"a Check (already written)":x.kind==="Expense"?"an Expense (already paid)":x.kind==="Vendor credit"?"a Vendor credit":"a Bill";
   box.innerHTML=`<h3 style="margin:0 0 6px;font-size:18px">Push to QuickBooks</h3>
     <p style="margin:0 0 10px;font-size:14px">Creates ${kindTxt} for <b>${fmt(Math.abs(x.total),2)}</b>${x.vendor?` from <b>${esc(x.vendor)}</b>`:""}${x.number?`, #${esc(x.number)}`:""}${x.date?`, dated ${new Date(x.date+"T12:00").toLocaleDateString()}`:""}.</p>
     ${x.problem?`<p style="padding:8px 10px;border:1.5px solid var(--red);border-radius:8px;color:var(--red-text);font-size:13px">${esc(x.problem)}</p>`:""}
     <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px"><thead><tr style="color:var(--text2);text-align:left"><th style="padding:4px 0">Product/service</th><th>Customer:job</th><th style="text-align:right">Amount</th></tr></thead><tbody>${x.lines.map(l=>`<tr style="border-top:1px solid var(--border)"><td style="padding:5px 6px 5px 0">${esc(l.item)}</td><td style="padding:5px 6px;color:var(--text2)">${esc(l.customer)}</td><td style="text-align:right">${fmt(Math.abs(l.amount),2)}</td></tr>`).join("")}</tbody></table>
-    ${x.kind==="Expense"?`<label style="display:block;font-size:13px;margin-bottom:10px">Paid from<select id="qb-acct" style="width:100%;margin-top:4px"><option value="">Pick the bank or card account…</option>${x.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.type)})</option>`).join("")}</select></label>`:""}
+    ${x.kind==="Expense"||x.kind==="Check"?`<label style="display:block;font-size:13px;margin-bottom:10px">${x.kind==="Check"?"Written on":"Paid from"}<select id="qb-acct" style="width:100%;margin-top:4px"><option value="">${x.kind==="Check"?"Pick the bank account…":"Pick the bank or card account…"}</option>${x.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.type)})</option>`).join("")}</select></label>`:""}
     <p style="font-size:12px;color:var(--text2);margin:0 0 10px">${x.file?"The invoice file will be attached.":"There's no file to attach."} Once it's in QuickBooks it can't be sent back to the queue from here.</p>
     <p data-err style="color:var(--red-text);font-size:13px;margin:0 0 6px;min-height:1em"></p>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-sm" data-x>Cancel</button><button class="btn-primary" style="min-height:34px;padding:4px 16px" data-go ${x.problem?"disabled":""}>Push to QuickBooks</button></div>`;
   box.querySelector("[data-x]").onclick=close;
-  box.querySelector("[data-go]").onclick=async e=>{const acct=box.querySelector("#qb-acct")?.value||"";if(x.kind==="Expense"&&!acct){box.querySelector("[data-err]").textContent="Pick the account it was paid from.";return;}
+  box.querySelector("[data-go]").onclick=async e=>{const acct=box.querySelector("#qb-acct")?.value||"";if((x.kind==="Expense"||x.kind==="Check")&&!acct){box.querySelector("[data-err]").textContent=x.kind==="Check"?"Pick the bank account the check is written on.":"Pick the account it was paid from.";return;}
     e.target.disabled=true;e.target.textContent="Pushing…";
     try{const r=await blFn("bill_send",{id,account:acct});close();qState.msg=(r.ok?"":"!")+r.message;
       const {data}=await sb.from("bt_invoices").select("id,qb_id,qb_kind,qb_pushed_at").in("id",qSendBackInvs(q).map(i=>i.id));(data||[]).forEach(d=>{const i=STORE.invoices.get(String(d.id));if(i)Object.assign(i,d);});renderQueue();}
     catch(err){e.target.disabled=false;e.target.textContent="Push to QuickBooks";box.querySelector("[data-err]").textContent=err.message;}};}
+// Already paid when it reaches the queue: a debit-card receipt, or a check written in the field.
+function qPrepaid(q){return q.paid_by==="debit"||q.paid_by==="check";}
 function qCanSendBack(q){return q.status==="approved"&&!q.filed_at&&(VIEWER.isOps||VIEWER.role==="accounting"||q.decided_by===VIEWER.id);}
 function qSendBackInvs(q){const i=q.invoice_id&&STORE.invoices.get(q.invoice_id);if(!i)return[];return i.invoice_group_id?[...STORE.invoices.values()].filter(x=>x.invoice_group_id===i.invoice_group_id):[i];}
 function qSendBackAsk(id){const q=STORE.inbox_queue.get(id);if(!q)return;
   const invs=qSendBackInvs(q);
   if(invs.some(i=>i.qb_id))return uiAlert("This one is already in QuickBooks as a bill, so it can't come back here. Fix it in QuickBooks, or ask accounting.");
-  if(invs.some(i=>i.payment_status==="paid"&&q.paid_by!=="debit"))return uiAlert("This one is already marked paid. Undo the payment in Accounts Payable first.");
+  if(invs.some(i=>i.payment_status==="paid"&&!qPrepaid(q)))return uiAlert("This one is already marked paid. Undo the payment in Accounts Payable first.");
   const m=document.createElement("div");m.style.cssText="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
   m.innerHTML=`<div role="dialog" aria-labelledby="sb-h" style="background:var(--bg,#fff);color:var(--text);border-radius:12px;width:min(480px,100%);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
     <h3 id="sb-h" style="margin:0 0 4px;font-size:18px">Why is it being sent back?</h3>
@@ -4973,7 +4975,7 @@ function feedMatch(r){
     if(q.status==="rejected"||Math.abs(num(q.amount)-amt)>0.01)continue;
     const qd=q.invoice_date||String(q.received_at||"").slice(0,10);if(!qd)continue;
     const days=Math.abs((new Date(qd+"T12:00:00")-d)/864e5);if(days>7)continue;
-    const score=days-(q.paid_by==="debit"?3:0);
+    const score=days-(qPrepaid(q)?3:0);
     if(score<bestScore){best=q;bestScore=score;}
   }
   return best;
@@ -5003,7 +5005,7 @@ async function renderFeed(){
       <td><b>${esc(r.merchant||r.description||"")}</b><small style="display:block;color:var(--text2)">${esc(r.original_description||"")}${r.suggested_category?` · QuickBooks suggests ${esc(r.suggested_category)}`:""}</small></td>
       <td style="text-align:right;white-space:nowrap;font-weight:600">${num(r.amount)<0?"":"+ "}${fmt(Math.abs(num(r.amount)),2)}</td>
       <td>${q?`<span class="pill ${q.status==="approved"?"pill-green":"pill-amber"}">${q.status==="approved"?"Approved":"Waiting"}</span> ${esc(q.vendor||"")}
-        <small style="display:block;color:var(--text2)">${esc([home(q),code(q)].filter(Boolean).join(" · ")||"No home or cost code yet")}${q.paid_by==="debit"&&q.source?.from?` · from ${esc(q.source.from)}`:""}</small>`
+        <small style="display:block;color:var(--text2)">${esc([home(q),code(q)].filter(Boolean).join(" · ")||"No home or cost code yet")}${qPrepaid(q)&&q.source?.from?` · from ${esc(q.source.from)}`:""}</small>`
         :`<span style="color:var(--amber-text,#9a6700)">No receipt yet</span>`}</td></tr>`).join("")
       ||`<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text2)">${FEED.rows?.length?"Nothing in this list.":"Nothing loaded yet. Click Refresh from QuickBooks."}</td></tr>`}
     </tbody></table></div>`;

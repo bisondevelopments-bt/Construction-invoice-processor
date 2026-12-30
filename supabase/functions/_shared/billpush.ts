@@ -1,5 +1,6 @@
 // Push an approved vendor invoice or receipt to QuickBooks, the way it's done by hand:
-//   a vendor invoice still owed -> a Bill (a credit -> a Vendor Credit); a receipt already paid by debit/card -> an Expense.
+//   a vendor invoice still owed -> a Bill (a credit -> a Vendor Credit); a receipt already paid by debit/card -> an Expense;
+//   a check someone wrote in the field -> a Check from the bank account.
 // Each line goes on the cost code's product/service (e.g. "3304 Plumbing Package") for the home's customer:job.
 // The invoice's file is attached. Nothing is sent until a person has seen the check and clicked Push.
 import { admin, connection, qbo, qboPost, qboUpload } from "./qbo.ts";
@@ -21,7 +22,7 @@ async function load(queueId: string) {
   if (!first) throw new Error("That invoice is gone. Refresh the page.");
   const invs = first.invoice_group_id ? must(await sb.from("bt_invoices").select("*").eq("invoice_group_id", first.invoice_group_id)) : [first];
   if (invs.some((i: any) => i.qb_id)) throw new Error("This one is already in QuickBooks.");
-  const receipt = q.paid_by === "debit";
+  const check = q.paid_by === "check", receipt = q.paid_by === "debit" || check;
   const total = Math.round(invs.reduce((t: number, i: any) => t + Number(i.amount), 0) * 100) / 100;
   if (Math.abs(total) < 0.005) throw new Error("The amount is $0, so there's nothing to put in QuickBooks.");
 
@@ -56,9 +57,9 @@ async function load(queueId: string) {
     return { inv: i, amount: Number(i.amount), code, item, cust };
   });
   // Receipts come out of a bank or card account, picked on each push.
-  const accounts = receipt ? (await all(c, "Account", "Active = true")).filter((a: any) => a.AccountType === "Bank" || a.AccountType === "Credit Card")
+  const accounts = receipt ? (await all(c, "Account", "Active = true")).filter((a: any) => a.AccountType === "Bank" || (!check && a.AccountType === "Credit Card"))
     .map((a: any) => ({ id: String(a.Id), name: a.FullyQualifiedName || a.Name, type: a.AccountType })) : [];
-  const kind = receipt ? "Expense" : total < 0 ? "Vendor credit" : "Bill";
+  const kind = check ? "Check" : receipt ? "Expense" : total < 0 ? "Vendor credit" : "Bill";
   return { c, sb, q, invs, first, receipt, total, vendor, vendorProblem, lines, accounts, kind };
 }
 
@@ -77,7 +78,7 @@ export async function pushBill(queueId: string, personId: string, accountId?: st
   const x = await load(queueId);
   if (!x.vendor) throw new Error(x.vendorProblem || "Vendor not found in QuickBooks.");
   const acct = x.receipt ? x.accounts.find((a) => a.id === String(accountId || "")) : null;
-  if (x.receipt && !acct) throw new Error("Pick the bank or card account it was paid from.");
+  if (x.receipt && !acct) throw new Error(x.kind === "Check" ? "Pick the bank account the check came out of." : "Pick the bank or card account it was paid from.");
   const ids = x.invs.map((i: any) => i.id), sb = x.sb, c = x.c;
   // One sender at a time.
   const stale = new Date(Date.now() - 180_000).toISOString();
@@ -104,7 +105,7 @@ export async function pushBill(queueId: string, personId: string, accountId?: st
       const base: any = { TxnDate: x.first.invoice_date || undefined, PrivateNote: marker, Line: x.lines.map(line) };
       if (x.first.invoice_number) base.DocNumber = String(x.first.invoice_number).slice(0, 21);
       const body = x.receipt
-        ? { ...base, PaymentType: acct!.type === "Credit Card" ? "CreditCard" : "Cash", AccountRef: { value: acct!.id }, EntityRef: { type: "Vendor", value: String(x.vendor.Id) }, ...(credit ? { Credit: true } : {}) }
+        ? { ...base, PaymentType: x.kind === "Check" ? "Check" : acct!.type === "Credit Card" ? "CreditCard" : "Cash", AccountRef: { value: acct!.id }, EntityRef: { type: "Vendor", value: String(x.vendor.Id) }, ...(credit ? { Credit: true } : {}) }
         : { ...base, VendorRef: { value: String(x.vendor.Id) }, ...(x.first.due_date && entity === "Bill" ? { DueDate: x.first.due_date } : {}) };
       made = (await qboPost(c, `/${entity.toLowerCase()}?requestid=bt-${queueId}`, body))[entity];
     }
