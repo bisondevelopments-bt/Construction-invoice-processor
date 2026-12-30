@@ -6474,7 +6474,7 @@ function msFab(){
   const nav=document.getElementById("nav-messages");if(nav)nav.hidden=!VIEWER.isOps;const nw=document.getElementById("ms-navwrap");if(nw)nw.hidden=!VIEWER.isOps;
   if(!VIEWER.isOps){document.getElementById("ms-panel")?.remove();return;}
   if(document.getElementById("ms-panel"))return;
-  document.body.insertAdjacentHTML("beforeend",`<div id="ms-panel" role="dialog" aria-label="Messages" hidden style="display:none;position:fixed;z-index:901;width:min(720px,calc(100vw - 24px));background:var(--bg,#fff);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);flex-direction:row;overflow:hidden"></div>`);
+  document.body.insertAdjacentHTML("beforeend",`<div id="ms-panel" role="dialog" aria-label="Messages" hidden style="display:none;position:fixed;z-index:901;width:min(620px,calc(100vw - 24px));background:var(--bg,#fff);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);flex-direction:row;overflow:hidden"></div>`);
   setTimeout(msLive,1500);
 }
 function msPlace(){const p=document.getElementById("ms-panel"),b=document.getElementById("nav-messages");if(!p||!b)return;
@@ -6486,11 +6486,10 @@ async function msToggle(open){
   MS.open=open??p.hidden;p.hidden=!MS.open;p.style.display=MS.open?"flex":"none";
   const b=document.getElementById("nav-messages");b?.setAttribute("aria-expanded",MS.open);b?.classList.toggle("active",MS.open);
   if(MS.open){document.getElementById("rail")?.classList.remove("open");msPlace();renderMessages();}
-  else if(typeof currentTab!=="undefined")document.getElementById("nav-"+currentTab)?.classList.add("active");
+  else{msRail(null);if(typeof currentTab!=="undefined")document.getElementById("nav-"+currentTab)?.classList.add("active");}
 }
 addEventListener("resize",()=>{if(MS.open)msPlace();});
-// Clicking anywhere else closes it, like a dropdown (not while a confirm box is up).
-document.addEventListener("mousedown",e=>{if(MS.open&&!e.target.closest("#ms-panel,#nav-messages,.bt-modal"))msToggle(false);});
+// It stays open while you work on the page; ✕ (or Messages again, or Esc) closes it.
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&MS.open&&!MS.mention&&!MS.adding&&!document.querySelector(".bt-modal"))msToggle(false);});
 const MS_I={hash:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M10 7l-1.5 10M15.5 7L14 17M7 10h11M6 14h11"/></svg>`,
   dm:`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20l1.3-3.9A9 8 0 1 1 7.7 19L3 20"/></svg>`,
@@ -6513,7 +6512,7 @@ async function renderMessages(){
   const addBox=MS.adding==="channel"?`<div style="padding:4px 8px 4px 26px"><input id="ms-add" placeholder="Channel name, e.g. Payables" maxlength="60" style="width:100%;margin:0;font-size:14px" onkeydown="if(event.key==='Enter')msAddChannel();if(event.key==='Escape'){event.stopPropagation();MS.adding=null;renderMessages();}"></div>`
     :MS.adding==="home"?`<div style="padding:4px 8px 4px 26px"><input id="ms-add" list="ms-homes" placeholder="Type a home's name…" style="width:100%;margin:0;font-size:14px" onchange="msPickHome(this)" onkeydown="if(event.key==='Escape'){event.stopPropagation();MS.adding=null;renderMessages();}"><datalist id="ms-homes">${jobOpts}</datalist></div>`:"";
   const narrow=innerWidth<640,showList=!narrow||MS.list,showConv=!narrow||!MS.list;
-  const side=`<div style="width:${narrow?"100%":"220px"};flex:none;background:var(--rail,#1D2733);color:#E9EDF0;overflow:auto;padding:6px 8px 14px;display:${showList?"block":"none"}">
+  const side=`<div style="width:100%;${narrow?"flex:none;background:var(--rail,#1D2733);overflow:auto;padding:6px 8px 14px;":""}color:#E9EDF0;display:${showList?"block":"none"}">
     ${head(MS_I.hash,"Channels")}${item("general","General")}${MS.chans.map(c=>item("ch:"+c.id,c.name)).join("")}
     ${MS.adding==="channel"?addBox:addBtn("channel","Add channels")}
     ${head(MS_I.home,"Homes")}${homes.map(c=>item(c,msChName(c))).join("")}
@@ -6533,11 +6532,21 @@ async function renderMessages(){
       <textarea id="ms-text" rows="2" style="flex:1;resize:none;font-size:15px;padding:8px 10px;margin:0" placeholder="Message ${esc(msChName(MS.ch))}${isDm?"":"… (@ to mention someone)"}" oninput="msMentionCheck(this)" onkeydown="msKey(event)"></textarea>
       <button class="btn-primary" style="margin:0;min-height:42px;padding:6px 16px" onclick="msSend()">Send</button></div>`}
     </div></div>`;
-  m.innerHTML=side+conv;
+  if(narrow){msRail(null);m.innerHTML=side+conv;}else{msRail(side);m.innerHTML=conv;}
   const l=document.getElementById("ms-list");if(l)l.scrollTop=l.scrollHeight;
   const ad=document.getElementById("ms-add");
   if(ad){ad.value=addVal;ad.focus();}else{const tx=document.getElementById("ms-text");if(tx){tx.value=draft;if(showConv)tx.focus();}}
   msMarkRead();
+}
+// While Messages is open, the left menu shows the channels and direct messages instead of the pages.
+function msRail(html){
+  const nav=document.querySelector("#rail nav"),wrap=document.getElementById("ms-navwrap");if(!nav||!wrap)return;
+  let box=document.getElementById("ms-raillist");
+  const kids=[...nav.children].filter(k=>k!==wrap&&k!==box);
+  if(html==null){box?.remove();kids.forEach(k=>{if(k.dataset.msHid){k.style.display=k.dataset.msHid==="-"?"":k.dataset.msHid;delete k.dataset.msHid;}});return;}
+  kids.forEach(k=>{if(!k.dataset.msHid){k.dataset.msHid=k.style.display||"-";k.style.display="none";}});
+  if(!box){box=document.createElement("div");box.id="ms-raillist";wrap.after(box);}
+  box.innerHTML=html;
 }
 function msAddStart(what){MS.adding=what;renderMessages();}
 async function msAddChannel(){const el=document.getElementById("ms-add"),name=(el?.value||"").trim().replace(/^#\s*/,"");if(!name)return;
