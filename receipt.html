@@ -112,42 +112,76 @@ async function readable(file){
   return new File([Array.isArray(out)?out[0]:out],"receipt.jpg",{type:"image/jpeg"});
 }
 // ── Scanner: find the receipt or check in the photo, crop off the background and straighten it, on the phone ──
-// Paper is lighter than what it sits on: find the biggest light shape, take its four corners, and flatten it to a rectangle.
-// If it can't find a clear shape (white paper on a white counter), the photo is kept as taken.
+// Like a scanner app: find the straight edges where the paper meets the table, pick the best four-sided shape
+// (a side can be the photo's own edge when the paper runs off it), then flatten it to a rectangle.
+// If no clear paper shape is found, the photo is kept as taken.
 function scanLoad(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
 function scanSolve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let k=i+1;k<n;k++)if(Math.abs(A[k][i])>Math.abs(A[m][i]))m=k;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
   if(Math.abs(A[i][i])<1e-12)return null;for(let k=i+1;k<n;k++){const f=A[k][i]/A[i][i];for(let j=i;j<n;j++)A[k][j]-=f*A[i][j];b[k]-=f*b[i];}}
   const x=new Array(n);for(let i=n-1;i>=0;i--){let t=b[i];for(let j=i+1;j<n;j++)t-=A[i][j]*x[j];x[i]=t/A[i][i];}return x;}
+function scanQuad(g,w,h){
+  // edges (Sobel)
+  const gx=new Float32Array(w*h),gy=new Float32Array(w*h),mag=new Float32Array(w*h);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,
+    a=g[i-w-1],b=g[i-w],c=g[i-w+1],d=g[i-1],f=g[i+1],p=g[i+w-1],q=g[i+w],r=g[i+w+1];
+    gx[i]=(c+2*f+r)-(a+2*d+p);gy[i]=(p+2*q+r)-(a+2*b+c);mag[i]=Math.hypot(gx[i],gy[i]);}
+  const sorted=Float32Array.from(mag).sort(),thr=Math.max(24,sorted[Math.floor(sorted.length*.9)]);
+  // straight lines (Hough), each edge pixel voting only near its own direction
+  const NT=180,diag=Math.ceil(Math.hypot(w,h)),NR=2*diag+1,acc=new Float32Array(NT*NR),cs=[],sn=[];
+  for(let t=0;t<NT;t++){cs[t]=Math.cos(t*Math.PI/NT);sn[t]=Math.sin(t*Math.PI/NT);}
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(mag[i]<thr)continue;
+    let a=Math.atan2(gy[i],gx[i]);if(a<0)a+=Math.PI;const t0=Math.round(a*NT/Math.PI);
+    for(let dt=-3;dt<=3;dt++){const t=((t0+dt)%NT+NT)%NT;const rr=Math.round(x*cs[t]+y*sn[t])+diag;acc[t*NR+rr]+=1;}}
+  const peaks=[];const minV=Math.min(w,h)*.18;
+  for(let t=0;t<NT;t++)for(let r=0;r<NR;r++){const v=acc[t*NR+r];if(v<minV)continue;let top=true;
+    for(let dt=-5;dt<=5&&top;dt++)for(let dr=-6;dr<=6;dr++){if(!dt&&!dr)continue;const tt=((t+dt)%NT+NT)%NT,r2=dt+t<0||dt+t>=NT?NR-1-(r+dr):r+dr;if(r2<0||r2>=NR)continue;if(acc[tt*NR+r2]>v){top=false;break;}}
+    if(top)peaks.push({th:t*Math.PI/NT,rho:r-diag,v});}
+  peaks.sort((a,b)=>b.v-a.v);
+  const lines=peaks.filter(l=>{const c=Math.abs(Math.cos(l.th)),s2=Math.abs(Math.sin(l.th)),r=Math.abs(l.rho);
+    return !((c>.995&&(r<4||Math.abs(r-(w-1))<4))||(s2>.995&&(r<4||Math.abs(r-(h-1))<4)));}).slice(0,26);
+  const vert=l=>Math.abs(Math.cos(l.th))>Math.SQRT1_2;
+  const V=lines.filter(vert),Hz=lines.filter(l=>!vert(l));
+  V.push({th:0,rho:0,border:1},{th:0,rho:w-1,border:1});Hz.push({th:Math.PI/2,rho:0,border:1},{th:Math.PI/2,rho:h-1,border:1});
+  const meet=(l1,l2)=>{const a=Math.cos(l1.th),b=Math.sin(l1.th),c=Math.cos(l2.th),d=Math.sin(l2.th),det=a*d-b*c;if(Math.abs(det)<1e-6)return null;return [(l1.rho*d-b*l2.rho)/det,(a*l2.rho-l1.rho*c)/det];};
+  const xAt=(l,y)=>(l.rho-y*Math.sin(l.th))/Math.cos(l.th),yAt=(l,x)=>(l.rho-x*Math.cos(l.th))/Math.sin(l.th);
+  const at=(x,y)=>{x=Math.round(x);y=Math.round(y);return x>=0&&y>=0&&x<w&&y<h?y*w+x:-1;};
+  // how well a side is backed by a real edge, and whether the paper side is lighter than the outside
+  const side=(A,B,inx,iny)=>{const L=Math.hypot(B[0]-A[0],B[1]-A[1]),n=Math.max(12,Math.round(L/2)),nx=(B[1]-A[1])/L,ny=-(B[0]-A[0])/L;let ok=0,din=0,dout=0,cnt=0,seen=0,jump=0,prev=null;
+    const sgn=(nx*(inx-A[0])+ny*(iny-A[1]))>0?1:-1;
+    for(let k=1;k<n;k++){const x=A[0]+(B[0]-A[0])*k/n,y=A[1]+(B[1]-A[1])*k/n;let best=0;if(x<2||y<2||x>w-3||y>h-3)continue;seen++;
+      for(let o=-2;o<=2;o++){const i=at(x+nx*o,y+ny*o);if(i<0)continue;if(mag[i]>=thr){const cosd=Math.abs((gx[i]*nx+gy[i]*ny)/(mag[i]||1));if(cosd>.85){best=1;break;}}}
+      ok+=best;const i1=at(x+sgn*nx*4,y+sgn*ny*4),i2=at(x-sgn*nx*4,y-sgn*ny*4);if(i1>=0&&i2>=0){din+=g[i1];dout+=g[i2];if(prev!==null)jump+=Math.abs(g[i2]-prev);prev=g[i2];cnt++;}}
+    return {L,seen:seen/(n-1),sup:seen?ok/seen:0,con:cnt?(din-dout)/cnt:0,even:cnt>1?jump/(cnt-1):99};};
+  let best=null;
+  for(let i=0;i<V.length;i++)for(let j=i+1;j<V.length;j++){let lf=V[i],rt=V[j];
+    if(xAt(lf,h/2)>xAt(rt,h/2))[lf,rt]=[rt,lf];if(xAt(rt,h/2)-xAt(lf,h/2)<w*.15)continue;
+    for(let a=0;a<Hz.length;a++)for(let b=a+1;b<Hz.length;b++){let tp=Hz[a],bt=Hz[b];
+      if(yAt(tp,w/2)>yAt(bt,w/2))[tp,bt]=[bt,tp];if(yAt(bt,w/2)-yAt(tp,w/2)<h*.15)continue;
+      if(lf.border+rt.border+tp.border+bt.border>2)continue;   // at least two real paper edges
+      const P=[meet(tp,lf),meet(tp,rt),meet(bt,rt),meet(bt,lf)];if(P.some(p=>!p||p[0]<-w*.03||p[0]>w*1.03||p[1]<-h*.03||p[1]>h*1.03))continue;
+      const area=Math.abs(P.reduce((s,p,k)=>{const q=P[(k+1)%4];return s+p[0]*q[1]-q[0]*p[1];},0))/2;if(area<w*h*.1||area>w*h*.97)continue;
+      // convex, corners in order
+      let sg=0,bad=false;for(let k=0;k<4;k++){const p=P[k],q=P[(k+1)%4],r=P[(k+2)%4],cr=(q[0]-p[0])*(r[1]-q[1])-(q[1]-p[1])*(r[0]-q[0]);if(!sg)sg=Math.sign(cr);else if(Math.sign(cr)!==sg){bad=true;break;}}if(bad)continue;
+      const cx=(P[0][0]+P[1][0]+P[2][0]+P[3][0])/4,cy=(P[0][1]+P[1][1]+P[2][1]+P[3][1])/4,Ls=[lf,rt,tp,bt];
+      let score=0,real=0,fail=false;const S=[[P[0],P[1],tp],[P[1],P[2],rt],[P[2],P[3],bt],[P[3],P[0],lf]];
+      for(const [A,B,l] of S){const s=side(A,B,cx,cy);if(l.border){score+=.2*s.L;continue;}
+        if(s.seen<.4||s.sup<.45||s.con<5||s.even>8){fail=true;break;}real++;score+=s.sup*s.L*s.seen;}
+      if(fail||real<2)continue;
+      score+=.25*Math.sqrt(area);
+      if(!best||score>best.score)best={P,score};}}
+  return best&&best.P;
+}
 async function scanCrop(dataUrl){
-  const img=await scanLoad(dataUrl),W=img.width,H=img.height,k=Math.min(1,320/Math.max(W,H)),w=Math.max(8,Math.round(W*k)),h=Math.max(8,Math.round(H*k));
+  const img=await scanLoad(dataUrl),W=img.width,H=img.height,k=Math.min(1,400/Math.max(W,H)),w=Math.max(16,Math.round(W*k)),h=Math.max(16,Math.round(H*k));
   const sc=document.createElement("canvas");sc.width=w;sc.height=h;const sx=sc.getContext("2d");sx.drawImage(img,0,0,w,h);
-  const px=sx.getImageData(0,0,w,h).data,g=new Float32Array(w*h),hist=new Array(256).fill(0);
-  for(let i=0;i<w*h;i++){const v=(px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114)|0;g[i]=v;hist[v]++;}
-  // Otsu: the brightness that best splits paper from background
-  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sb=0,wb=0,best=0,t=128;
-  for(let i=0;i<256;i++){wb+=hist[i];if(!wb)continue;const wf=w*h-wb;if(!wf)break;sb+=i*hist[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)*(mb-mf);if(v>best){best=v;t=i;}}
-  const on=new Uint8Array(w*h);for(let i=0;i<w*h;i++)on[i]=g[i]>t?1:0;
-  // close small gaps (text, creases) so the paper is one shape
-  const grow=(a,r,val)=>{const o=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let f=!val;for(let dy=-r;dy<=r&&f!==val;dy++)for(let dx=-r;dx<=r;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;if(!!a[Y*w+X]===val){f=val;break;}}o[y*w+x]=f?1:0;}return o;};
-  const m=grow(grow(on,2,true),2,false);
-  // biggest light shape
-  const lab=new Int32Array(w*h),q=new Int32Array(w*h);let bestN=0,bestL=0,L=0;
-  for(let s=0;s<w*h;s++){if(!m[s]||lab[s])continue;L++;let hd=0,tl=0;q[tl++]=s;lab[s]=L;let n=0;
-    while(hd<tl){const p=q[hd++];n++;const x=p%w,y=(p/w)|0;if(x>0&&m[p-1]&&!lab[p-1]){lab[p-1]=L;q[tl++]=p-1;}if(x<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=L;q[tl++]=p+1;}
-      if(y>0&&m[p-w]&&!lab[p-w]){lab[p-w]=L;q[tl++]=p-w;}if(y<h-1&&m[p+w]&&!lab[p+w]){lab[p+w]=L;q[tl++]=p+w;}}
-    if(n>bestN){bestN=n;bestL=L;}}
-  const frac=bestN/(w*h);if(frac<.08||frac>.9)return null;
-  // its four corners
-  let c=[[0,0,Infinity],[0,0,-Infinity],[0,0,-Infinity],[0,0,Infinity]],edge=0;   // top-left, top-right, bottom-right, bottom-left
-  for(let p=0;p<w*h;p++){if(lab[p]!==bestL)continue;const x=p%w,y=(p/w)|0;if(x===0||y===0||x===w-1||y===h-1)edge++;
-    const s1=x+y,s2=x-y;if(s1<c[0][2])c[0]=[x,y,s1];if(s2>c[1][2])c[1]=[x,y,s2];if(s1>c[2][2])c[2]=[x,y,s1];if(s2<c[3][2])c[3]=[x,y,s2];}
-  if(edge>(w+h)*0.9)return null;   // runs along most of the photo's border: not a clear paper shape
-  let P=c.map(([x,y])=>[x,y]);
-  const area=Math.abs(P.reduce((a,p,i)=>{const n=P[(i+1)%4];return a+p[0]*n[1]-n[0]*p[1];},0))/2;
-  if(area<w*h*.08||bestN/area<.7)return null;   // the shape isn't a four-cornered piece of paper
+  const px=sx.getImageData(0,0,w,h).data;let g=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)g[i]=px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114;
+  // soften fabric, wood grain and carpet texture (two small blurs)
+  for(let pass=0;pass<2;pass++){const o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;s+=g[Y*w+X];n++;}o[y*w+x]=s/n;}g=o;}
+  let P=scanQuad(g,w,h);if(!P)return null;
   // a little margin so no edge text is cut, then back to full size
   const cx=P.reduce((a,p)=>a+p[0],0)/4,cy=P.reduce((a,p)=>a+p[1],0)/4;
-  P=P.map(([x,y])=>[Math.min(W,Math.max(0,(cx+(x-cx)*1.03)/k)),Math.min(H,Math.max(0,(cy+(y-cy)*1.03)/k))]);
+  P=P.map(([x,y])=>[Math.min(W,Math.max(0,(cx+(x-cx)*1.02)/k)),Math.min(H,Math.max(0,(cy+(y-cy)*1.02)/k))]);
   const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   let ow=(d(P[0],P[1])+d(P[3],P[2]))/2,oh=(d(P[0],P[3])+d(P[1],P[2]))/2;const f=Math.min(1,1800/Math.max(ow,oh));ow=Math.round(ow*f);oh=Math.round(oh*f);
   if(ow<60||oh<60)return null;
