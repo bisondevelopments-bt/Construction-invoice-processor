@@ -164,6 +164,13 @@ async function scanCrop(dataUrl){
 }
 async function scanTry(d){if(d.type==="application/pdf"||!d.preview)return d;try{const s=await scanCrop(d.preview);return s?{...s,orig:d}:d;}catch(_){return d;}}
 
+// Tap the photo to see it full screen; tap anywhere (or ✕) to close. Pinch to zoom works on the phone.
+function viewPic(src){if(!src)return;document.getElementById("pic-full")?.remove();
+  const d=document.createElement("div");d.id="pic-full";d.setAttribute("role","dialog");d.setAttribute("aria-label","Photo");
+  d.style.cssText="position:fixed;inset:0;z-index:1000;background:#000;display:flex;align-items:center;justify-content:center;touch-action:pinch-zoom";
+  d.innerHTML=`<img src="${src}" alt="Your photo" style="max-width:100%;max-height:100%;object-fit:contain"><button type="button" aria-label="Close" style="position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:46px;height:46px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(0,0,0,.6);color:#fff;font-size:22px;line-height:1">✕</button>`;
+  const close=()=>{d.remove();document.removeEventListener("keydown",esc1);};const esc1=e=>{if(e.key==="Escape")close();};
+  d.onclick=close;document.addEventListener("keydown",esc1);document.body.appendChild(d);}
 async function shrink(file){
   try{file=await readable(file);}catch(e){throw new Error("Couldn't open that photo. Try again.");}
   return new Promise((res,rej)=>{
@@ -226,7 +233,7 @@ function render(){
   const list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
   const on=id=>S.homes_on.includes(id);
   const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="pick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
-  a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
+  a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt · tap to see it bigger" role="button" tabindex="0" style="cursor:zoom-in" onclick="viewPic(this.src)">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${S.reading?`<b>Reading it…</b><br><span class="dim">Pick the home while Claude reads it.</span>`:r?`<b>${esc(r.vendor||"Receipt")}</b><br>${money(r.amount)||"Amount not found"}${r.date?" · "+esc(r.date):""}<br>${r.isReceipt?`<span class="ok">Read by Claude</span>`:`<span class="warn">This may not be a receipt</span>`}`:`<b>Receipt</b><br><span class="dim">Claude will read it when you send.</span>`}
       <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button>${S.orig&&!S.reading?` · <button type="button" onclick="S.b64=S.orig.b64;S.type=S.orig.type;S.preview=S.orig.preview;S.orig=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Use the whole photo</button>`:""}</div></div>
     ${!S.reading?`<div class="row"><div><label for="v">Store<span style="color:#F5B700;font-weight:700"> *</span></label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
@@ -261,7 +268,7 @@ function ckHTML(){
   const on=id=>CK.homes.includes(id);
   const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="ckPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   const dis=CK.reading?"disabled":"";
-  return head()+`<div class="card">${CK.preview?`<img src="${CK.preview}" alt="Your check">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
+  return head()+`<div class="card">${CK.preview?`<img src="${CK.preview}" alt="Your check · tap to see it bigger" role="button" tabindex="0" style="cursor:zoom-in" onclick="viewPic(this.src)">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${CK.reading?`<b>Reading the check…</b><br><span class="dim">Pick the project while Claude reads it.</span>`:r?(r.isCheck?`<b>Read by Claude</b><br><span class="dim">Check what it filled in and add anything missing.</span>`:`<span class="warn">This may not be a check</span>`):`<b>Check</b><br><span class="dim">Claude couldn't read it. Fill it in below.</span>`}
       <br><button type="button" onclick="CK.step='photo';CK.b64='';CK.preview='';CK.read=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button>${CK.orig&&!CK.reading?` · <button type="button" onclick="CK.b64=CK.orig.b64;CK.type=CK.orig.type;CK.preview=CK.orig.preview;CK.orig=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Use the whole photo</button>`:""}</div></div>
     <div><label for="ck-p">Who was it written to?${ckReq}</label><input id="ck-p" ${dis} value="${esc(CK.payee)}" oninput="CK.payee=this.value" autocomplete="off" placeholder="${CK.reading?"Reading…":"Smith Concrete"}"></div>
