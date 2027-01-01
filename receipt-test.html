@@ -111,6 +111,59 @@ async function readable(file){
   await heicLib;const out=await window.heic2any({blob:file,toType:"image/jpeg",quality:0.85});
   return new File([Array.isArray(out)?out[0]:out],"receipt.jpg",{type:"image/jpeg"});
 }
+// ── Scanner: find the receipt or check in the photo, crop off the background and straighten it, on the phone ──
+// Paper is lighter than what it sits on: find the biggest light shape, take its four corners, and flatten it to a rectangle.
+// If it can't find a clear shape (white paper on a white counter), the photo is kept as taken.
+function scanLoad(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
+function scanSolve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let k=i+1;k<n;k++)if(Math.abs(A[k][i])>Math.abs(A[m][i]))m=k;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
+  if(Math.abs(A[i][i])<1e-12)return null;for(let k=i+1;k<n;k++){const f=A[k][i]/A[i][i];for(let j=i;j<n;j++)A[k][j]-=f*A[i][j];b[k]-=f*b[i];}}
+  const x=new Array(n);for(let i=n-1;i>=0;i--){let t=b[i];for(let j=i+1;j<n;j++)t-=A[i][j]*x[j];x[i]=t/A[i][i];}return x;}
+async function scanCrop(dataUrl){
+  const img=await scanLoad(dataUrl),W=img.width,H=img.height,k=Math.min(1,320/Math.max(W,H)),w=Math.max(8,Math.round(W*k)),h=Math.max(8,Math.round(H*k));
+  const sc=document.createElement("canvas");sc.width=w;sc.height=h;const sx=sc.getContext("2d");sx.drawImage(img,0,0,w,h);
+  const px=sx.getImageData(0,0,w,h).data,g=new Float32Array(w*h),hist=new Array(256).fill(0);
+  for(let i=0;i<w*h;i++){const v=(px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114)|0;g[i]=v;hist[v]++;}
+  // Otsu: the brightness that best splits paper from background
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sb=0,wb=0,best=0,t=128;
+  for(let i=0;i<256;i++){wb+=hist[i];if(!wb)continue;const wf=w*h-wb;if(!wf)break;sb+=i*hist[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)*(mb-mf);if(v>best){best=v;t=i;}}
+  const on=new Uint8Array(w*h);for(let i=0;i<w*h;i++)on[i]=g[i]>t?1:0;
+  // close small gaps (text, creases) so the paper is one shape
+  const grow=(a,r,val)=>{const o=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let f=!val;for(let dy=-r;dy<=r&&f!==val;dy++)for(let dx=-r;dx<=r;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;if(!!a[Y*w+X]===val){f=val;break;}}o[y*w+x]=f?1:0;}return o;};
+  const m=grow(grow(on,2,true),2,false);
+  // biggest light shape
+  const lab=new Int32Array(w*h),q=new Int32Array(w*h);let bestN=0,bestL=0,L=0;
+  for(let s=0;s<w*h;s++){if(!m[s]||lab[s])continue;L++;let hd=0,tl=0;q[tl++]=s;lab[s]=L;let n=0;
+    while(hd<tl){const p=q[hd++];n++;const x=p%w,y=(p/w)|0;if(x>0&&m[p-1]&&!lab[p-1]){lab[p-1]=L;q[tl++]=p-1;}if(x<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=L;q[tl++]=p+1;}
+      if(y>0&&m[p-w]&&!lab[p-w]){lab[p-w]=L;q[tl++]=p-w;}if(y<h-1&&m[p+w]&&!lab[p+w]){lab[p+w]=L;q[tl++]=p+w;}}
+    if(n>bestN){bestN=n;bestL=L;}}
+  const frac=bestN/(w*h);if(frac<.08||frac>.9)return null;
+  // its four corners
+  let c=[[0,0,Infinity],[0,0,-Infinity],[0,0,-Infinity],[0,0,Infinity]],edge=0;   // top-left, top-right, bottom-right, bottom-left
+  for(let p=0;p<w*h;p++){if(lab[p]!==bestL)continue;const x=p%w,y=(p/w)|0;if(x===0||y===0||x===w-1||y===h-1)edge++;
+    const s1=x+y,s2=x-y;if(s1<c[0][2])c[0]=[x,y,s1];if(s2>c[1][2])c[1]=[x,y,s2];if(s1>c[2][2])c[2]=[x,y,s1];if(s2<c[3][2])c[3]=[x,y,s2];}
+  if(edge>(w+h)*0.9)return null;   // runs along most of the photo's border: not a clear paper shape
+  let P=c.map(([x,y])=>[x,y]);
+  const area=Math.abs(P.reduce((a,p,i)=>{const n=P[(i+1)%4];return a+p[0]*n[1]-n[0]*p[1];},0))/2;
+  if(area<w*h*.08||bestN/area<.7)return null;   // the shape isn't a four-cornered piece of paper
+  // a little margin so no edge text is cut, then back to full size
+  const cx=P.reduce((a,p)=>a+p[0],0)/4,cy=P.reduce((a,p)=>a+p[1],0)/4;
+  P=P.map(([x,y])=>[Math.min(W,Math.max(0,(cx+(x-cx)*1.03)/k)),Math.min(H,Math.max(0,(cy+(y-cy)*1.03)/k))]);
+  const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  let ow=(d(P[0],P[1])+d(P[3],P[2]))/2,oh=(d(P[0],P[3])+d(P[1],P[2]))/2;const f=Math.min(1,1800/Math.max(ow,oh));ow=Math.round(ow*f);oh=Math.round(oh*f);
+  if(ow<60||oh<60)return null;
+  // flatten: map each output pixel back into the photo
+  const D=[[0,0],[ow,0],[ow,oh],[0,oh]],A=[],B=[];
+  for(let i=0;i<4;i++){const [u,v]=D[i],[x,y]=P[i];A.push([u,v,1,0,0,0,-u*x,-v*x]);B.push(x);A.push([0,0,0,u,v,1,-u*y,-v*y]);B.push(y);}
+  const hm=scanSolve(A,B);if(!hm)return null;
+  const fc=document.createElement("canvas");fc.width=W;fc.height=H;const fx=fc.getContext("2d");fx.drawImage(img,0,0);const src=fx.getImageData(0,0,W,H).data;
+  const oc=document.createElement("canvas");oc.width=ow;oc.height=oh;const ox=oc.getContext("2d"),out=ox.createImageData(ow,oh),o=out.data;
+  for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const z=hm[6]*u+hm[7]*v+1,x=(hm[0]*u+hm[1]*v+hm[2])/z,y=(hm[3]*u+hm[4]*v+hm[5])/z;
+    const X=Math.min(W-1,Math.max(0,x|0)),Y=Math.min(H-1,Math.max(0,y|0)),si=(Y*W+X)*4,di=(v*ow+u)*4;o[di]=src[si];o[di+1]=src[si+1];o[di+2]=src[si+2];o[di+3]=255;}
+  ox.putImageData(out,0,0);const url=oc.toDataURL("image/jpeg",.88);
+  return {b64:url.split(",")[1],type:"image/jpeg",preview:url};
+}
+async function scanTry(d){if(d.type==="application/pdf"||!d.preview)return d;try{const s=await scanCrop(d.preview);return s?{...s,orig:d}:d;}catch(_){return d;}}
+
 async function shrink(file){
   try{file=await readable(file);}catch(e){throw new Error("Couldn't open that photo. Try again.");}
   return new Promise((res,rej)=>{
@@ -176,7 +229,7 @@ function render(){
   const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="pick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${S.reading?`<b>Reading it…</b><br><span class="dim">Pick the home while Claude reads it.</span>`:r?`<b>${esc(r.vendor||"Receipt")}</b><br>${money(r.amount)||"Amount not found"}${r.date?" · "+esc(r.date):""}<br>${r.isReceipt?`<span class="ok">Read by Claude</span>`:`<span class="warn">This may not be a receipt</span>`}`:`<b>Receipt</b><br><span class="dim">Claude will read it when you send.</span>`}
-      <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button></div></div>
+      <br><button type="button" onclick="retake()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button>${S.orig&&!S.reading?` · <button type="button" onclick="S.b64=S.orig.b64;S.type=S.orig.type;S.preview=S.orig.preview;S.orig=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Use the whole photo</button>`:""}</div></div>
     ${!S.reading?`<div class="row"><div><label for="v">Store<span style="color:#F5B700;font-weight:700"> *</span></label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
     ${S.rkind==="Fuel"?"":`
     <div><label>Which home?<span style="color:#F5B700;font-weight:700"> *</span> <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
@@ -211,7 +264,7 @@ function ckHTML(){
   const dis=CK.reading?"disabled":"";
   return head()+`<div class="card">${CK.preview?`<img src="${CK.preview}" alt="Your check">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
       <div class="t">${CK.reading?`<b>Reading the check…</b><br><span class="dim">Pick the project while Claude reads it.</span>`:r?(r.isCheck?`<b>Read by Claude</b><br><span class="dim">Check what it filled in and add anything missing.</span>`:`<span class="warn">This may not be a check</span>`):`<b>Check</b><br><span class="dim">Claude couldn't read it. Fill it in below.</span>`}
-      <br><button type="button" onclick="CK.step='photo';CK.b64='';CK.preview='';CK.read=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button></div></div>
+      <br><button type="button" onclick="CK.step='photo';CK.b64='';CK.preview='';CK.read=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Retake</button>${CK.orig&&!CK.reading?` · <button type="button" onclick="CK.b64=CK.orig.b64;CK.type=CK.orig.type;CK.preview=CK.orig.preview;CK.orig=null;render()" style="background:none;border:0;color:#9FB0BE;padding:4px 0 0;font-size:13px;text-decoration:underline">Use the whole photo</button>`:""}</div></div>
     <div><label for="ck-p">Who was it written to?${ckReq}</label><input id="ck-p" ${dis} value="${esc(CK.payee)}" oninput="CK.payee=this.value" autocomplete="off" placeholder="${CK.reading?"Reading…":"Smith Concrete"}"></div>
     <div class="row"><div><label for="ck-a">How much?${ckReq}</label><input id="ck-a" ${dis} inputmode="decimal" value="${esc(CK.amount)}" oninput="CK.amount=this.value" placeholder="${CK.reading?"Reading…":"$0.00"}"></div>
       <div style="max-width:140px"><label for="ck-n">Check #</label><input id="ck-n" ${dis} inputmode="numeric" value="${esc(CK.number)}" oninput="CK.number=this.value" placeholder="${CK.reading?"…":"Optional"}"></div></div>
@@ -225,7 +278,7 @@ function ckHTML(){
 function ckKeep(el){const y=window.scrollY,l=document.querySelector(".homes"),ly=l?l.scrollTop:0,p=el?el.selectionStart:null;render();window.scrollTo(0,y);const n=document.querySelector(".homes");if(n)n.scrollTop=ly;
   if(el){const i=$("ck-find");if(i){i.focus();try{i.setSelectionRange(p,p)}catch(_){}}}}
 async function ckGot(file){if(!file)return;CK.msg="";
-  try{const d=await shrink(file);Object.assign(CK,{b64:d.b64,type:d.type,preview:d.preview,step:"form",read:null,reading:true});}catch(e){CK.msg=e.message;render();return;}
+  try{const d=await scanTry(await shrink(file));Object.assign(CK,{b64:d.b64,type:d.type,preview:d.preview,orig:d.orig||null,step:"form",read:null,reading:true});}catch(e){CK.msg=e.message;render();return;}
   render();window.scrollTo(0,0);const mine=CK.b64;
   try{const j=await call({action:"read_check",file:CK.b64,type:CK.type,test:TEST});if(CK.b64!==mine)return;CK.read=j.read;
     // fill only what they haven't typed
@@ -322,7 +375,7 @@ function again(){Object.assign(S,{mode:"rkind",rkind:"",truck:"",file:null,b64:"
 async function got(file){
   if(!file)return;
   S.msg="";
-  try{const d=await shrink(file);Object.assign(S,{file,b64:d.b64,type:d.type,preview:d.preview,read:null,reading:true});}
+  try{const d=await scanTry(await shrink(file));Object.assign(S,{file,b64:d.b64,type:d.type,preview:d.preview,orig:d.orig||null,read:null,reading:true});}
   catch(e){S.msg=e.message;render();return;}
   render();
   const mine=S.b64;
