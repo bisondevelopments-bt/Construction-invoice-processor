@@ -32,10 +32,28 @@ async function who(sb: Row, t: unknown) {
 }
 
 async function homes(sb: Row, personId: string, withTest = false) {
-  const { data } = await sb.from("jobs").select("id,name,subdivision,stage,pm_id,supervisor_id").not("stage", "in", "(closed,archived)");
+  const [{ data }, recent] = await Promise.all([
+    sb.from("jobs").select("id,name,subdivision,stage,pm_id,supervisor_id").not("stage", "in", "(closed,archived)"),
+    recentHomes(sb, personId)]);
   return (data || []).filter((j: Row) => withTest || !/\btest\b/i.test(j.name || ""))
-    .map((j: Row) => ({ id: j.id, name: j.name, sub: j.subdivision || "", mine: j.pm_id === personId || j.supervisor_id === personId }))
+    .map((j: Row) => ({ id: j.id, name: j.name, sub: j.subdivision || "", mine: j.pm_id === personId || j.supervisor_id === personId,
+      ...(recent.has(j.id) ? { recent: recent.get(j.id) } : {}) }))
     .sort((a: Row, b: Row) => (Number(b.mine) - Number(a.mine)) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+}
+
+// The homes this person sent something for most recently (receipts, checks, POs), newest first: rank 1, 2, 3…
+async function recentHomes(sb: Row, personId: string) {
+  const since = new Date(Date.now() - 90 * 864e5).toISOString();
+  const [q, p] = await Promise.all([
+    sb.from("bt_inbox_queue").select("job_id,source,received_at").eq("submitted_by", personId).gte("received_at", since).order("received_at", { ascending: false }).limit(40),
+    sb.from("bt_purchase_orders").select("job_id,split_job_ids,created_at").eq("requested_by", personId).gte("created_at", since).order("created_at", { ascending: false }).limit(40)]);
+  const ev: [string, string[]][] = [
+    ...(q.data || []).map((r: Row): [string, string[]] => [r.received_at, r.source?.split_homes?.length ? r.source.split_homes : [r.job_id]]),
+    ...(p.data || []).map((r: Row): [string, string[]] => [r.created_at, r.split_job_ids?.length ? r.split_job_ids : [r.job_id]])];
+  ev.sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+  const out = new Map<string, number>();
+  for (const [, ids] of ev) for (const id of ids) if (id && id !== "admin" && !out.has(id) && out.size < 5) out.set(id, out.size + 1);
+  return out;
 }
 
 // The POs waiting on this person (last 30 days, still open) that no receipt or invoice has been sent with yet.

@@ -85,7 +85,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=n=>n==null||n===""||isNaN(+n)?"":"$"+(+n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 
 // Practice mode (?demo=1): sample homes, nothing is saved or sent anywhere.
-const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
+const DEMO_HOMES=[{id:"d1",name:"659 Annie Hollow Rd (Lot 7)",sub:"Annie Hollow",mine:true,recent:1},{id:"d2",name:"171 Coley Ct (Lot 5)",sub:"Coley Court",mine:true},{id:"d3",name:"88 Dog Branch Road (Lot 9)",sub:"",mine:false}];
 async function demoCall(b){await new Promise(r=>setTimeout(r,b.action==="read"?1200:400));
   if(b.action==="me")return{name:"Practice",goes_by:"there",homes:DEMO_HOMES,pos:[],can_check:true};
   if(b.action==="read_check")return{read:{isCheck:true,payee:"Smith Concrete",amount:1250,number:"1043",date:new Date().toISOString().slice(0,10),memo:"Annie Hollow 7 & Coley 5 - footers",purpose:"footers",jobIds:["d1","d2"]}};
@@ -224,7 +224,6 @@ function render(){
   }
   const r=S.read, f=S.find.trim().toLowerCase();
   const list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
-  const mine=list.filter(h=>h.mine), rest=list.filter(h=>!h.mine);
   const on=id=>S.homes_on.includes(id);
   const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="pick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   a.innerHTML=head()+`<div class="card">${S.preview?`<img src="${S.preview}" alt="Your receipt">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
@@ -233,7 +232,7 @@ function render(){
     ${!S.reading?`<div class="row"><div><label for="v">Store<span style="color:#F5B700;font-weight:700"> *</span></label><input id="v" value="${esc(S.vendor)}" oninput="S.vendor=this.value" autocomplete="off"></div><div style="max-width:130px"><label for="m">Total</label><input id="m" inputmode="decimal" value="${esc(S.amount)}" oninput="S.amount=this.value"></div></div>`:""}
     ${S.rkind==="Fuel"?"":`
     <div><label>Which home?<span style="color:#F5B700;font-weight:700"> *</span> <span style="color:#D5DCE2">Select all that apply</span></label>${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(S.find)}" oninput="S.find=this.value;keep(this)" id="find">`:""}
-      <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
+      <div class="homes">${homeList(list,btn)}
       <button type="button" class="home shop ${on("shop")?"on":""}" aria-pressed="${on("shop")}" onclick="pick('shop')"><span class="chk">${on("shop")?"✓":""}</span>Administrative (shop / office)</button>
       <button type="button" class="home shop ${on("tools")?"on":""}" aria-pressed="${on("tools")}" onclick="pick('tools')"><span class="chk">${on("tools")?"✓":""}</span>Tools (not for one home)</button>
       <button type="button" class="home shop ${on("warranty")?"on":""}" aria-pressed="${on("warranty")}" onclick="pick('warranty')"><span class="chk">${on("warranty")?"✓":""}</span>Warranty</button></div>
@@ -259,7 +258,7 @@ function ckHTML(){
       <button class="ghost" onclick="$('lib').click()">Upload a picture</button>${err}
       <div class="qnav"><button class="ghost" onclick="S.mode='';render()">Back</button></div></div>`;
   const r=CK.read,f=CK.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
-  const mine=list.filter(h=>h.mine),rest=list.filter(h=>!h.mine),on=id=>CK.homes.includes(id);
+  const on=id=>CK.homes.includes(id);
   const btn=h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="ckPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`;
   const dis=CK.reading?"disabled":"";
   return head()+`<div class="card">${CK.preview?`<img src="${CK.preview}" alt="Your check">`:`<div style="width:64px;height:80px;border-radius:6px;background:#2a323a;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9FB0BE">PDF</div>`}
@@ -269,7 +268,7 @@ function ckHTML(){
     <div class="row"><div><label for="ck-a">How much?${ckReq}</label><input id="ck-a" ${dis} inputmode="decimal" value="${esc(CK.amount)}" oninput="CK.amount=this.value" placeholder="${CK.reading?"Reading…":"$0.00"}"></div>
       <div style="max-width:140px"><label for="ck-n">Check #</label><input id="ck-n" ${dis} inputmode="numeric" value="${esc(CK.number)}" oninput="CK.number=this.value" placeholder="${CK.reading?"…":"Optional"}"></div></div>
     <div><label>What project?${ckReq} <span style="color:#D5DCE2">Select all that apply</span></label>${CK.auto&&CK.homes.length?`<p class="dim" style="font-size:13px;margin:2px 0 6px;color:#F5B700">Picked from the memo on the check. Change it if it's wrong.</p>`:""}${S.homes.length>8?`<input class="search" placeholder="Search homes" value="${esc(CK.find)}" oninput="CK.find=this.value;ckKeep(this)" id="ck-find">`:""}
-      <div class="homes">${mine.length?`<p class="dim" style="font-size:12px;margin:2px 2px 0;text-transform:uppercase;letter-spacing:.04em">Your homes</p>`:""}${mine.map(btn).join("")}${mine.length&&rest.length?`<p class="dim" style="font-size:12px;margin:4px 2px 0">Other homes</p>`:""}${bySub(rest,btn)}
+      <div class="homes">${homeList(list,btn)}
       <button type="button" class="home shop ${on("admin")?"on":""}" aria-pressed="${on("admin")}" onclick="ckPick('admin')"><span class="chk">${on("admin")?"✓":""}</span>Administrative (shop / office)</button></div>
       ${CK.homes.length>1?`<p class="split">Split evenly between ${CK.homes.length} homes${num(CK.amount)?` · about ${money(num(CK.amount)/CK.homes.length)} each`:""}</p>`:""}</div>
     <div class="sendbar"><div style="margin-bottom:10px"><label for="ck-w">What was it for?${ckReq}</label><input id="ck-w" ${dis} value="${esc(CK.note)}" oninput="CK.note=this.value" autocomplete="off" placeholder="${CK.reading?"Reading…":"Footer pour"}"></div>
@@ -299,6 +298,12 @@ async function ckSend(){
 function installed(){try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;}catch(_){return false;}}
 function hideTip(){try{return localStorage.getItem("bt-receipt-tip")==="1";}catch(_){return false;}}
 // Homes grouped by subdivision (scattered lots last), then street and number, with a small header per group.
+// This person's recent homes first (the ones they last sent a receipt, check or PO for), then their homes, then the rest.
+function homeList(list,row){
+  const lab=t=>`<p class="dim" style="font-size:12px;margin:4px 2px 0;text-transform:uppercase;letter-spacing:.04em">${t}</p>`;
+  const recent=list.filter(h=>h.recent).sort((a,b)=>a.recent-b.recent),mine=list.filter(h=>h.mine&&!h.recent),rest=list.filter(h=>!h.mine&&!h.recent);
+  return (recent.length?lab("Recent")+recent.map(row).join(""):"")+(mine.length?lab("Your homes")+mine.map(row).join(""):"")
+    +((recent.length||mine.length)&&rest.length?`<p class="dim" style="font-size:12px;margin:6px 2px 0">Other homes</p>`:"")+bySub(rest,row);}
 function bySub(list,row){
   const k=h=>{const m=String(h.name||"").match(/^\s*(\d+)\s+(.*)$/);return m?[m[2].toLowerCase(),+m[1]]:[String(h.name||"").toLowerCase(),0];};
   const g=h=>h.sub||"Scattered lots";
@@ -349,7 +354,7 @@ function gpHTML(){
   if(k==="homes"){const f=GP.find.trim().toLowerCase(),list=S.homes.filter(h=>!f||(h.name+" "+h.sub).toLowerCase().includes(f));
     const on=id=>GP.homes.includes(id);
     return top+`<div class="q">${step}<p class="qh">Which home is it for?</p><p class="dim" style="margin-top:-8px">Select all that apply</p>${S.homes.length>8?`<input placeholder="Search homes" value="${esc(GP.find)}" oninput="GP.find=this.value;gpKeep(this)" id="gpfind">`:""}
-      <div class="homes" style="max-height:none">${bySub(list,h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`)}</div>
+      <div class="homes" style="max-height:none">${homeList(list,h=>`<button type="button" class="home ${on(h.id)?"on":""}" aria-pressed="${on(h.id)}" onclick="gpPick('${esc(h.id)}')"><span class="chk">${on(h.id)?"✓":""}</span>${esc(h.name)}${h.sub?`<small>${esc(h.sub)}</small>`:""}</button>`)}</div>
       ${GP.homes.length>1?`<p class="split">One PO for ${GP.homes.length} homes. The bill will be split evenly between them.</p>`:""}
       <div class="sendbar" style="margin-top:auto">${err}${nav}</div></div>`;}
   if(k==="vendor")return GP.flow==="material"?field("Where are you buying it?","Home Depot"):field("Which gas station?","Pilot on Hwy 70");
